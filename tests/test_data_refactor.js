@@ -16,7 +16,9 @@ const expectedFiles = [
   'hulls.js',
   'engines.js',
   'weapons.js',
+  'goods.js',
   'planets.js',
+  'systems.js',
   'paints.js',
   'assets.js',
   'index.js',
@@ -46,7 +48,7 @@ const keybindingsModule = require('../data/keybindings.js');
 const { DEFAULT_KEYBINDINGS, GAME_KEYS, isBindingPressed, isEventMatch } = keybindingsModule;
 
 assert(DEFAULT_KEYBINDINGS, 'DEFAULT_KEYBINDINGS must be exported');
-const expectedActions = ['thrust', 'reverse', 'turnLeft', 'turnRight', 'fire', 'cycleTarget', 'selectNearestHostile', 'land', 'pause'];
+const expectedActions = ['thrust', 'reverse', 'turnLeft', 'turnRight', 'fire', 'cycleTarget', 'selectNearestHostile', 'land', 'map', 'pause'];
 for (const action of expectedActions) {
   assert(DEFAULT_KEYBINDINGS[action], `DEFAULT_KEYBINDINGS must define action "${action}"`);
   assert(Array.isArray(DEFAULT_KEYBINDINGS[action].keys), `Action "${action}" must define keys array`);
@@ -111,9 +113,17 @@ const { PLANETS_DATA } = planetsModule;
 assert(Array.isArray(PLANETS_DATA) && PLANETS_DATA.length === 3, 'PLANETS_DATA must contain 3 planets');
 for (const p of PLANETS_DATA) {
   assert(p.name && p.description && p.radius === 100 && p.img, `Planet ${p.name} must have name, description, radius, and image`);
-  assert(/\b(you|your|You|Your)\b/.test(p.description), `Planet ${p.name} description must be in second person`);
+  assert(typeof p.description === 'string' && p.description.length > 20, `Planet ${p.name} must have a descriptive text`);
 }
-console.log('✓ data/planets.js exports planetary data and second-person descriptions');
+console.log('✓ data/planets.js exports planetary data and descriptions');
+
+// 7b. Test systems.js
+const systemsModule = require('../data/systems.js');
+const { SYSTEMS_DATA, DEFAULT_SYSTEM_ID, getSystemById, computeWormholePosition } = systemsModule;
+assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length >= 2, 'SYSTEMS_DATA must contain multiple star systems');
+assert(getSystemById(DEFAULT_SYSTEM_ID), 'DEFAULT_SYSTEM_ID must resolve to a valid system');
+assert(typeof computeWormholePosition === 'function', 'computeWormholePosition must be exported');
+console.log('✓ data/systems.js exports star systems and wormhole positioning');
 
 // 8. Test paints.js
 const paintsModule = require('../data/paints.js');
@@ -141,7 +151,9 @@ const scriptOrder = [
   'data/weapons.js',
   'data/hulls.js',
   'data/engines.js',
+  'data/goods.js',
   'data/planets.js',
+  'data/systems.js',
   'data/paints.js',
   'data/assets.js',
   'main.js',

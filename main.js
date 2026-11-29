@@ -88,12 +88,18 @@ const statusHullName = document.getElementById("status-hull-name");
 const statusEngineName = document.getElementById("status-engine-name");
 const statusSpeedVal = document.getElementById("status-speed-val");
 const statusMassVal = document.getElementById("status-mass-val");
+const statusSystemName = document.getElementById("status-system-name");
+const statusCreditsVal = document.getElementById("status-credits-val");
+const statusCargoVal = document.getElementById("status-cargo-val");
+const statusCargoList = document.getElementById("status-cargo-list");
 
 let onTabPressed = null;
 let onSelectNearestHostile = null;
 let onLandPressed = null;
+let onPauseMapOpened = null;
 let isLanded = false;
 let isGamePaused = false;
+let activePauseTab = 'controls';
 let currentLandedPlanet = null;
 
 let notificationTimeout = null;
@@ -128,7 +134,38 @@ function showGameNotification(message) {
   }, 5000);
 }
 
-function pauseGame() {
+function setPauseTab(tabName) {
+  const normalized = tabName === 'map' ? 'map' : 'controls';
+  activePauseTab = normalized;
+
+  const controlsTabBtn = document.getElementById('pause-tab-controls');
+  const mapTabBtn = document.getElementById('pause-tab-map');
+  const controlsPanel = document.getElementById('pause-panel-controls');
+  const mapPanel = document.getElementById('pause-panel-map');
+
+  if (controlsTabBtn) {
+    if (normalized === 'controls') controlsTabBtn.classList.add('active');
+    else controlsTabBtn.classList.remove('active');
+  }
+  if (mapTabBtn) {
+    if (normalized === 'map') mapTabBtn.classList.add('active');
+    else mapTabBtn.classList.remove('active');
+  }
+  if (controlsPanel) {
+    if (normalized === 'controls') controlsPanel.classList.remove('hidden');
+    else controlsPanel.classList.add('hidden');
+  }
+  if (mapPanel) {
+    if (normalized === 'map') mapPanel.classList.remove('hidden');
+    else mapPanel.classList.add('hidden');
+  }
+
+  if (normalized === 'map' && typeof onPauseMapOpened === 'function') {
+    onPauseMapOpened();
+  }
+}
+
+function pauseGame(tabName = 'controls') {
   isGamePaused = true;
   for (const k in keyState) {
     keyState[k] = false;
@@ -137,6 +174,7 @@ function pauseGame() {
   if (modal) {
     modal.classList.remove('hidden');
   }
+  setPauseTab(tabName);
 }
 
 function unpauseGame() {
@@ -150,11 +188,11 @@ function unpauseGame() {
   }
 }
 
-function togglePause() {
+function togglePause(tabName = 'controls') {
   if (isGamePaused) {
     unpauseGame();
   } else {
-    pauseGame();
+    pauseGame(tabName);
   }
 }
 
@@ -169,12 +207,18 @@ if (typeof window !== 'undefined') {
     set: (val) => { isGamePaused = val; },
     configurable: true
   });
+  Object.defineProperty(window, 'activePauseTab', {
+    get: () => activePauseTab,
+    set: (val) => { setPauseTab(val); },
+    configurable: true
+  });
   Object.defineProperty(window, 'currentLandedPlanet', {
     get: () => currentLandedPlanet,
     set: (val) => { currentLandedPlanet = val; },
     configurable: true
   });
   window.showGameNotification = showGameNotification;
+  window.setPauseTab = setPauseTab;
   window.pauseGame = pauseGame;
   window.unpauseGame = unpauseGame;
   window.togglePause = togglePause;
@@ -192,6 +236,14 @@ const DEFAULT_SHIELD_REGEN_RATE = typeof globalThis.DEFAULT_SHIELD_REGEN_RATE !=
 const PIVOT_SIZE = typeof globalThis.PIVOT_SIZE !== 'undefined' ? globalThis.PIVOT_SIZE : 3; // px - size of pivot highlight for high-res visibility
 const PIVOT_HALF = typeof globalThis.PIVOT_HALF !== 'undefined' ? globalThis.PIVOT_HALF : Math.floor(PIVOT_SIZE / 2);
 const LANDING_SPEED_LIMIT = typeof globalThis.LANDING_SPEED_LIMIT !== 'undefined' ? globalThis.LANDING_SPEED_LIMIT : 10;
+const WORMHOLE_DISTANCE = typeof globalThis.WORMHOLE_DISTANCE !== 'undefined' ? globalThis.WORMHOLE_DISTANCE : 10000;
+const WORMHOLE_DISTANCE_SCATTER = typeof globalThis.WORMHOLE_DISTANCE_SCATTER !== 'undefined' ? globalThis.WORMHOLE_DISTANCE_SCATTER : 800;
+const WORMHOLE_ANGLE_SCATTER = typeof globalThis.WORMHOLE_ANGLE_SCATTER !== 'undefined' ? globalThis.WORMHOLE_ANGLE_SCATTER : 0.06;
+const WORMHOLE_RADIUS = typeof globalThis.WORMHOLE_RADIUS !== 'undefined' ? globalThis.WORMHOLE_RADIUS : 100;
+const WORMHOLE_FUEL_COST = typeof globalThis.WORMHOLE_FUEL_COST !== 'undefined' ? globalThis.WORMHOLE_FUEL_COST : 1;
+const WORMHOLE_CULL_MARGIN = typeof globalThis.WORMHOLE_CULL_MARGIN !== 'undefined' ? globalThis.WORMHOLE_CULL_MARGIN : 160;
+const STARTING_CREDITS = typeof globalThis.STARTING_CREDITS !== 'undefined' ? globalThis.STARTING_CREDITS : 2000;
+const DEFAULT_FUEL_PRICE = typeof globalThis.DEFAULT_FUEL_PRICE !== 'undefined' ? globalThis.DEFAULT_FUEL_PRICE : 60;
 let showHitboxes = false;
 let showPivots = false;
 
@@ -280,7 +332,22 @@ function handleKeydown(event) {
   // Escape pauses or unpauses the game
   if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
     event.preventDefault();
-    togglePause();
+    togglePause('controls');
+    return;
+  }
+
+  // M opens the pause screen directly to the Galaxy Map tab (or closes if already on Map)
+  if (code === 'KeyM' || key === 'm' || event.keyCode === 77) {
+    event.preventDefault();
+    if (isGamePaused) {
+      if (activePauseTab === 'map') {
+        unpauseGame();
+      } else {
+        setPauseTab('map');
+      }
+    } else if (!isLanded) {
+      pauseGame('map');
+    }
     return;
   }
 
@@ -372,8 +439,276 @@ const FACTION_PAINTS = (typeof globalThis.FACTION_PAINTS !== 'undefined') ? glob
 const WEAPONS_DATA = (typeof globalThis.WEAPONS_DATA !== 'undefined') ? globalThis.WEAPONS_DATA : {};
 const HULLS_DATA = (typeof globalThis.HULLS_DATA !== 'undefined') ? globalThis.HULLS_DATA : [];
 const ENGINES_DATA = (typeof globalThis.ENGINES_DATA !== 'undefined') ? globalThis.ENGINES_DATA : [];
+const GOODS_DATA = (typeof globalThis.GOODS_DATA !== 'undefined' && Array.isArray(globalThis.GOODS_DATA)) ? globalThis.GOODS_DATA : [];
 const PLANETS_DATA = (typeof globalThis.PLANETS_DATA !== 'undefined') ? globalThis.PLANETS_DATA : [];
+const DEFAULT_SYSTEM_ID = (typeof globalThis.DEFAULT_SYSTEM_ID !== 'undefined') ? globalThis.DEFAULT_SYSTEM_ID : 'spice';
+const SYSTEMS_DATA = (typeof globalThis.SYSTEMS_DATA !== 'undefined' && Array.isArray(globalThis.SYSTEMS_DATA) && globalThis.SYSTEMS_DATA.length > 0)
+  ? globalThis.SYSTEMS_DATA
+  : [
+      {
+        id: DEFAULT_SYSTEM_ID,
+        name: 'Spice',
+        x: 0,
+        y: 0,
+        starColor: '#fbbf24',
+        description: 'A bustling trade hub.',
+        connections: [],
+        planets: PLANETS_DATA,
+      },
+    ];
 const ASSET_PATHS = (typeof globalThis.ASSET_PATHS !== 'undefined') ? globalThis.ASSET_PATHS : [];
+
+const _importedGetSystemById = (typeof globalThis.getSystemById === 'function') ? globalThis.getSystemById : null;
+const _importedComputeWormholePosition = (typeof globalThis.computeWormholePosition === 'function') ? globalThis.computeWormholePosition : null;
+const _importedGetGoodById = (typeof globalThis.getGoodById === 'function') ? globalThis.getGoodById : null;
+
+function getGoodByIdLocal(id) {
+  if (_importedGetGoodById && _importedGetGoodById !== getGoodByIdLocal) {
+    const found = _importedGetGoodById(id);
+    if (found) return found;
+  }
+  return GOODS_DATA.find((g) => g.id === id) || null;
+}
+
+function getShipCargoCapacity(ship) {
+  if (!ship || !ship.data || !ship.data.hull) return 0;
+  return ship.data.hull.cargoCapacity != null ? ship.data.hull.cargoCapacity : 0;
+}
+
+function getShipCargoMass(ship) {
+  if (!ship || !ship.data || !ship.data.cargo) return 0;
+  let total = 0;
+  for (const goodId in ship.data.cargo) {
+    const entry = ship.data.cargo[goodId];
+    if (!entry || entry.quantity <= 0) continue;
+    const good = getGoodByIdLocal(goodId);
+    const unitMass = (entry.unitMass != null) ? entry.unitMass : (good && good.unitMass != null ? good.unitMass : 0);
+    total += entry.quantity * unitMass;
+  }
+  return total;
+}
+
+function getShipCargoEntries(ship) {
+  if (!ship || !ship.data || !ship.data.cargo) return [];
+  const entries = [];
+  for (const goodId in ship.data.cargo) {
+    const entry = ship.data.cargo[goodId];
+    if (!entry || entry.quantity <= 0) continue;
+    const good = getGoodByIdLocal(goodId);
+    const name = (good && good.name) ? good.name : (entry.name || goodId);
+    const unitMass = (entry.unitMass != null) ? entry.unitMass : (good && good.unitMass != null ? good.unitMass : 0);
+    entries.push({
+      goodId,
+      name,
+      quantity: entry.quantity,
+      unitMass,
+      totalMass: entry.quantity * unitMass,
+      avgPrice: entry.avgPrice != null ? entry.avgPrice : (good ? good.basePrice : 0),
+    });
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  return entries;
+}
+
+function getShipTotalMass(ship) {
+  if (!ship || !ship.data || !ship.data.hull || !ship.data.engine) return 0;
+  const mounts = getEngineMounts(ship.data.hull);
+  const engineCount = mounts.length || 1;
+  return ship.data.hull.mass + ship.data.engine.mass * engineCount + getShipCargoMass(ship);
+}
+
+function recalculateShipPhysics(ship) {
+  if (!ship || !ship.data || !ship.data.hull || !ship.data.engine) return;
+  const hull = ship.data.hull;
+  const engine = ship.data.engine;
+  const mounts = getEngineMounts(hull);
+  const engineCount = mounts.length || 1;
+  const totalEngineMass = engine.mass * engineCount;
+  const cargoMass = getShipCargoMass(ship);
+  const totalMass = hull.mass + totalEngineMass + cargoMass;
+  const totalThrust = engine.thrust * engineCount;
+
+  const accel = (totalThrust * 1000) / totalMass; // m/s/s
+  const maxSpeed = accel * ACCEL_LIMIT; // px/s
+  const timeToTurnAround = Math.PI / (TURN_RATE * 60);
+  const distanceRequiredToStop = (maxSpeed * maxSpeed) / (2 * accel);
+  const stoppingDistance = (maxSpeed * timeToTurnAround) + distanceRequiredToStop;
+
+  ship.data.cargoCapacity = getShipCargoCapacity(ship);
+  ship.data.cargoMass = cargoMass;
+  ship.data.totalMass = totalMass;
+  ship.data.accel = accel;
+  ship.data.maxSpeed = maxSpeed;
+  ship.data.timeToTurnAround = timeToTurnAround;
+  ship.data.distanceRequiredToStop = distanceRequiredToStop;
+  ship.data.stoppingDistance = stoppingDistance;
+
+  if (typeof checkSpeed === 'function') {
+    const clamped = checkSpeed(ship.data.vx || 0, ship.data.vy || 0, maxSpeed);
+    ship.data.vx = clamped.vx;
+    ship.data.vy = clamped.vy;
+  }
+}
+
+function getSystemByIdLocal(id) {
+  if (_importedGetSystemById && _importedGetSystemById !== getSystemByIdLocal) {
+    const found = _importedGetSystemById(id);
+    if (found) return found;
+  }
+  return SYSTEMS_DATA.find((s) => s.id === id) || SYSTEMS_DATA[0] || null;
+}
+
+function computeWormholePositionLocal(sourceSystem, targetSystem) {
+  if (_importedComputeWormholePosition && _importedComputeWormholePosition !== computeWormholePositionLocal) {
+    return _importedComputeWormholePosition(sourceSystem, targetSystem);
+  }
+  if (!sourceSystem || !targetSystem) return null;
+  const dx = targetSystem.x - sourceSystem.x;
+  const dy = targetSystem.y - sourceSystem.y;
+  const baseAngle = Math.atan2(dy, dx);
+  const distance = WORMHOLE_DISTANCE;
+  const worldX = Math.cos(baseAngle) * distance;
+  const worldY = Math.sin(baseAngle) * distance;
+  return {
+    worldX,
+    worldY,
+    x: GAME_WIDTH / 2 + worldX,
+    y: GAME_HEIGHT / 2 + worldY,
+    distance,
+    angle: baseAngle,
+    baseAngle,
+    radius: WORMHOLE_RADIUS,
+  };
+}
+
+let cachedWormholeTextures = null;
+
+function getWormholeTextures() {
+  if (cachedWormholeTextures) return cachedWormholeTextures;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+
+  const makeTex = (size, drawFn) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext && canvas.getContext('2d');
+    if (ctx) {
+      try {
+        drawFn(ctx, size);
+      } catch (e) {
+        // Safe fallback for minimal mock 2D contexts
+      }
+    }
+    const tex = (typeof PIXI !== 'undefined' && PIXI.Texture && typeof PIXI.Texture.from === 'function')
+      ? PIXI.Texture.from(canvas)
+      : null;
+    return { canvas, texture: tex };
+  };
+
+  // 1. Gravitational lensing outer halo (240x240, ~planet diameter 200px + soft aura)
+  const halo = makeTex(240, (ctx, size) => {
+    const c = size / 2;
+    if (typeof ctx.createRadialGradient === 'function') {
+      const grad = ctx.createRadialGradient(c, c, 12, c, c, c);
+      grad.addColorStop(0.0, 'rgba(6, 2, 22, 0.92)');
+      grad.addColorStop(0.28, 'rgba(24, 9, 64, 0.78)');
+      grad.addColorStop(0.55, 'rgba(139, 92, 246, 0.34)');
+      grad.addColorStop(0.76, 'rgba(56, 189, 248, 0.28)');
+      grad.addColorStop(0.88, 'rgba(192, 132, 252, 0.16)');
+      grad.addColorStop(1.0, 'rgba(15, 23, 42, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(c, c, c, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Subtle Einstein-ring caustics
+    for (let i = 0; i < 4; i++) {
+      const start = (i * Math.PI) / 2 + 0.25;
+      ctx.beginPath();
+      ctx.arc(c, c, 94 + (i % 2) * 5, start, start + 0.95);
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(192, 132, 252, 0.38)' : 'rgba(56, 189, 248, 0.32)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  });
+
+  // 2. Swirling spacetime rift core (220x220)
+  const vortex = makeTex(220, (ctx, size) => {
+    const c = size / 2;
+    const arms = 6;
+    for (let a = 0; a < arms; a++) {
+      const baseTheta = (a * Math.PI * 2) / arms;
+      ctx.beginPath();
+      for (let step = 0; step <= 48; step++) {
+        const t = step / 48;
+        const r = 100 * (1 - t * 0.72);
+        const theta = baseTheta + t * 2.9;
+        const x = c + Math.cos(theta) * r;
+        const y = c + Math.sin(theta) * r;
+        if (step === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = a % 2 === 0 ? 'rgba(168, 85, 247, 0.42)' : 'rgba(56, 189, 248, 0.36)';
+      ctx.lineWidth = a % 2 === 0 ? 3 : 2;
+      ctx.stroke();
+    }
+
+    // Dark warped event-horizon center
+    if (typeof ctx.createRadialGradient === 'function') {
+      const coreGrad = ctx.createRadialGradient(c, c, 4, c, c, 44);
+      coreGrad.addColorStop(0.0, 'rgba(2, 1, 10, 0.98)');
+      coreGrad.addColorStop(0.65, 'rgba(17, 7, 46, 0.85)');
+      coreGrad.addColorStop(0.88, 'rgba(168, 85, 247, 0.35)');
+      coreGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0.0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(c, c, 44, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // 3. Counter-rotating shimmer interference bands (220x220)
+  const shimmer = makeTex(220, (ctx, size) => {
+    const c = size / 2;
+    for (let i = 0; i < 8; i++) {
+      const r = 38 + i * 8;
+      const start = i * 0.85;
+      ctx.beginPath();
+      ctx.arc(c, c, r, start, start + Math.PI * 0.75);
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(216, 180, 254, 0.32)' : 'rgba(125, 211, 252, 0.28)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+  });
+
+  // 4. Ripple displacement map for subtle PixiJS DisplacementFilter warping (128x128)
+  const displacement = makeTex(128, (ctx, size) => {
+    if (typeof ctx.createImageData === 'function' && typeof ctx.putImageData === 'function') {
+      const imgData = ctx.createImageData(size, size);
+      const data = imgData.data;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const idx = (y * size + x) * 4;
+          const u = (x / size) * Math.PI * 4;
+          const v = (y / size) * Math.PI * 4;
+          data[idx] = Math.round(128 + 100 * Math.sin(u + Math.cos(v)));
+          data[idx + 1] = Math.round(128 + 100 * Math.cos(v + Math.sin(u)));
+          data[idx + 2] = 128;
+          data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+  });
+
+  cachedWormholeTextures = {
+    haloTexture: halo.texture,
+    vortexTexture: vortex.texture,
+    shimmerTexture: shimmer.texture,
+    displacementTexture: displacement.texture,
+  };
+  return cachedWormholeTextures;
+}
 
 // Preloaded HTMLImageElements for direct pixel manipulation in memory
 const rawImages = {};
@@ -748,6 +1083,11 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
     maxEnergy: 100,
     jumpFuel: 3,
     maxJumpFuel: 3,
+    credits: STARTING_CREDITS,
+    cargo: {},
+    cargoCapacity: (hull && hull.cargoCapacity != null) ? hull.cargoCapacity : 0,
+    cargoMass: 0,
+    totalMass: hull.mass + totalEngineMass,
     hull,
     engine: engineData,
     paint: paintColor,
@@ -1224,123 +1564,350 @@ function setup() {
     app.stage.addChild(planetContainer);
   }
 
-  const planetTextureContainers = new Map();
-  const planets = [];
-  for (const def of PLANETS_DATA) {
-    let texture = null;
-    if (typeof PIXI !== 'undefined') {
-      if (PIXI.Assets && typeof PIXI.Assets.get === 'function') {
-        texture = PIXI.Assets.get(def.img);
-      }
-      if (!texture && PIXI.Texture && typeof PIXI.Texture.from === 'function') {
-        texture = PIXI.Texture.from(def.img);
-      }
-    }
-
-    let particleOrSprite;
-    let pContainer = null;
-
-    if (hasParticleSupport) {
-      if (!planetTextureContainers.has(def.img)) {
-        const pc = new PIXI.ParticleContainer({
-          texture: texture,
-          dynamicProperties: {
-            position: true,
-            rotation: false,
-            vertex: false,
-            uvs: false,
-            color: false,
-          }
-        });
-        if (planetContainer) {
-          planetContainer.addChild(pc);
-        } else if (app && app.stage && typeof app.stage.addChild === 'function') {
-          app.stage.addChild(pc);
-        }
-        planetTextureContainers.set(def.img, pc);
-      }
-      pContainer = planetTextureContainers.get(def.img);
-
-      const particle = new PIXI.Particle({
-        texture: texture,
-        x: def.x,
-        y: def.y,
-        anchorX: 0.5,
-        anchorY: 0.5,
-      });
-
-      // Provide compatibility properties for radar, targeting, and inspection
-      particle.pivot = {
-        x: def.radius,
-        y: def.radius,
-        set: (px, py) => { particle.pivot.x = px; particle.pivot.y = py; }
-      };
-      particle.position = {
-        get x() { return particle.x; },
-        set x(v) { particle.x = v; },
-        get y() { return particle.y; },
-        set y(v) { particle.y = v; },
-        set: (x, y) => { particle.x = x; particle.y = y; }
-      };
-      particle.visible = true;
-
-      pContainer.addParticle(particle);
-      particleOrSprite = particle;
-    } else if (typeof PIXI !== 'undefined' && typeof PIXI.Sprite === 'function') {
-      const sprite = new PIXI.Sprite(texture);
-      if (sprite.pivot && typeof sprite.pivot.set === 'function') {
-        sprite.pivot.set(def.radius, def.radius);
-      }
-      if (sprite.position && typeof sprite.position.set === 'function') {
-        sprite.position.set(def.x, def.y);
-      } else {
-        sprite.x = def.x;
-        sprite.y = def.y;
-      }
-      if (planetContainer) {
-        planetContainer.addChild(sprite);
-      } else if (app && app.stage && typeof app.stage.addChild === 'function') {
-        app.stage.addChild(sprite);
-      }
-      particleOrSprite = sprite;
-    } else {
-      particleOrSprite = {
-        x: def.x,
-        y: def.y,
-        pivot: { x: def.radius, y: def.radius, set: (px, py) => { particleOrSprite.pivot.x = px; particleOrSprite.pivot.y = py; } },
-        position: {
-          get x() { return particleOrSprite.x; },
-          set x(v) { particleOrSprite.x = v; },
-          get y() { return particleOrSprite.y; },
-          set y(v) { particleOrSprite.y = v; },
-          set: (x, y) => { particleOrSprite.x = x; particleOrSprite.y = y; }
-        },
-        visible: true,
-      };
-    }
-
-    const planetObj = {
-      sprite: particleOrSprite,
-      particle: particleOrSprite,
-      container: pContainer,
-      data: {
-        id: nextShipId++,
-        name: def.name,
-        description: def.description,
-        isPlanet: true,
-        isDestroyed: false,
-        radius: def.radius,
-        img: def.img,
-        vx: 0,
-        vy: 0,
-        shield: 0,
-        maxShield: 0,
-        hullHealth: 0,
-        maxHullHealth: 0,
-      }
-    };
-    planets.push(planetObj);
+  // Wormhole container underneath ships and projectiles (alongside planets)
+  const wormholeContainer = (typeof PIXI !== 'undefined' && typeof PIXI.Container === 'function') ? new PIXI.Container() : null;
+  if (wormholeContainer && app && app.stage && typeof app.stage.addChild === 'function') {
+    app.stage.addChild(wormholeContainer);
   }
+
+  const planetTextureContainers = new Map();
+  const planetMarketsByKey = new Map();
+  const planets = [];
+  const wormholes = [];
+
+  let currentSystem = getSystemByIdLocal(DEFAULT_SYSTEM_ID);
+  let currentSystemId = currentSystem ? currentSystem.id : DEFAULT_SYSTEM_ID;
+  let selectedMapSystemId = currentSystemId;
+  let wormholeAnimTime = 0;
+
+  function createWormholeVisual(def) {
+    const x = def.x;
+    const y = def.y;
+    const radius = def.radius || WORMHOLE_RADIUS;
+
+    if (typeof PIXI === 'undefined' || typeof PIXI.Container !== 'function') {
+      const stub = {
+        x,
+        y,
+        visible: true,
+        pivot: { x: 0, y: 0, set: (px, py) => { stub.pivot.x = px; stub.pivot.y = py; } },
+        position: {
+          get x() { return stub.x; },
+          set x(v) { stub.x = v; },
+          get y() { return stub.y; },
+          set y(v) { stub.y = v; },
+          set: (nx, ny) => { stub.x = nx; stub.y = ny; }
+        },
+        _wormholeVisual: { phase: 0, radius },
+      };
+      return stub;
+    }
+
+    const container = new PIXI.Container();
+    if (container.position && typeof container.position.set === 'function') {
+      container.position.set(x, y);
+    }
+    container.x = x;
+    container.y = y;
+
+    const textures = getWormholeTextures();
+    let haloSprite = null;
+    let vortexSprite = null;
+    let shimmerSprite = null;
+    let displacementSprite = null;
+
+    if (textures && typeof PIXI.Sprite === 'function') {
+      if (textures.haloTexture) {
+        haloSprite = new PIXI.Sprite(textures.haloTexture);
+        if (haloSprite.anchor && typeof haloSprite.anchor.set === 'function') haloSprite.anchor.set(0.5);
+        container.addChild(haloSprite);
+      }
+      if (textures.vortexTexture) {
+        vortexSprite = new PIXI.Sprite(textures.vortexTexture);
+        if (vortexSprite.anchor && typeof vortexSprite.anchor.set === 'function') vortexSprite.anchor.set(0.5);
+        container.addChild(vortexSprite);
+      }
+      if (textures.shimmerTexture) {
+        shimmerSprite = new PIXI.Sprite(textures.shimmerTexture);
+        if (shimmerSprite.anchor && typeof shimmerSprite.anchor.set === 'function') shimmerSprite.anchor.set(0.5);
+        shimmerSprite.alpha = 0.65;
+        container.addChild(shimmerSprite);
+      }
+      // Subtle spacetime ripple displacement filter when supported by PixiJS WebGL renderer
+      if (textures.displacementTexture && typeof PIXI.DisplacementFilter === 'function') {
+        try {
+          displacementSprite = new PIXI.Sprite(textures.displacementTexture);
+          if (displacementSprite.anchor && typeof displacementSprite.anchor.set === 'function') {
+            displacementSprite.anchor.set(0.5);
+          }
+          displacementSprite.scale && typeof displacementSprite.scale.set === 'function' && displacementSprite.scale.set(2.2);
+          displacementSprite.renderable = false;
+          container.addChild(displacementSprite);
+          const filter = new PIXI.DisplacementFilter({
+            sprite: displacementSprite,
+            scale: { x: 14, y: 14 },
+          });
+          container.filters = [filter];
+        } catch (e) {
+          displacementSprite = null;
+        }
+      }
+    }
+
+    const ringGraphics = typeof PIXI.Graphics === 'function' ? new PIXI.Graphics() : null;
+    if (ringGraphics) {
+      container.addChild(ringGraphics);
+    }
+
+    container._wormholeVisual = {
+      haloSprite,
+      vortexSprite,
+      shimmerSprite,
+      displacementSprite,
+      ringGraphics,
+      phase: (def.angle || 0) * 3.1,
+      radius,
+    };
+
+    if (wormholeContainer && typeof wormholeContainer.addChild === 'function') {
+      wormholeContainer.addChild(container);
+    } else if (app && app.stage && typeof app.stage.addChild === 'function') {
+      app.stage.addChild(container);
+    }
+
+    return container;
+  }
+
+  function clearSystemCelestials() {
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      if (!p) continue;
+      if (p.container && typeof p.container.removeParticle === 'function' && p.particle) {
+        p.container.removeParticle(p.particle);
+      } else if (p.sprite && p.sprite.parent && typeof p.sprite.parent.removeChild === 'function') {
+        p.sprite.parent.removeChild(p.sprite);
+      }
+    }
+    planets.length = 0;
+
+    for (const pc of planetTextureContainers.values()) {
+      pc.visible = false;
+    }
+
+    for (let i = 0; i < wormholes.length; i++) {
+      const w = wormholes[i];
+      if (!w || !w.sprite) continue;
+      if (w.sprite.parent && typeof w.sprite.parent.removeChild === 'function') {
+        w.sprite.parent.removeChild(w.sprite);
+      }
+      if (typeof w.sprite.destroy === 'function') {
+        w.sprite.destroy({ children: true });
+      }
+    }
+    wormholes.length = 0;
+  }
+
+  function populateSystemCelestials(sys, offsetX = 0, offsetY = 0) {
+    clearSystemCelestials();
+    if (!sys) return;
+
+    const systemPlanets = Array.isArray(sys.planets) ? sys.planets : [];
+    for (const def of systemPlanets) {
+      const spawnX = def.x + offsetX;
+      const spawnY = def.y + offsetY;
+      let texture = null;
+      if (typeof PIXI !== 'undefined') {
+        if (PIXI.Assets && typeof PIXI.Assets.get === 'function') {
+          texture = PIXI.Assets.get(def.img);
+        }
+        if (!texture && PIXI.Texture && typeof PIXI.Texture.from === 'function') {
+          texture = PIXI.Texture.from(def.img);
+        }
+      }
+
+      let particleOrSprite;
+      let pContainer = null;
+
+      if (hasParticleSupport) {
+        if (!planetTextureContainers.has(def.img)) {
+          const pc = new PIXI.ParticleContainer({
+            texture: texture,
+            dynamicProperties: {
+              position: true,
+              rotation: false,
+              vertex: false,
+              uvs: false,
+              color: false,
+            }
+          });
+          if (planetContainer) {
+            planetContainer.addChild(pc);
+          } else if (app && app.stage && typeof app.stage.addChild === 'function') {
+            app.stage.addChild(pc);
+          }
+          planetTextureContainers.set(def.img, pc);
+        }
+        pContainer = planetTextureContainers.get(def.img);
+        pContainer.visible = true;
+
+        const particle = new PIXI.Particle({
+          texture: texture,
+          x: spawnX,
+          y: spawnY,
+          anchorX: 0.5,
+          anchorY: 0.5,
+        });
+
+        // Provide compatibility properties for radar, targeting, and inspection
+        particle.pivot = {
+          x: def.radius,
+          y: def.radius,
+          set: (px, py) => { particle.pivot.x = px; particle.pivot.y = py; }
+        };
+        particle.position = {
+          get x() { return particle.x; },
+          set x(v) { particle.x = v; },
+          get y() { return particle.y; },
+          set y(v) { particle.y = v; },
+          set: (nx, ny) => { particle.x = nx; particle.y = ny; }
+        };
+        particle.visible = true;
+
+        pContainer.addParticle(particle);
+        particleOrSprite = particle;
+      } else if (typeof PIXI !== 'undefined' && typeof PIXI.Sprite === 'function') {
+        const sprite = new PIXI.Sprite(texture);
+        if (sprite.pivot && typeof sprite.pivot.set === 'function') {
+          sprite.pivot.set(def.radius, def.radius);
+        }
+        if (sprite.position && typeof sprite.position.set === 'function') {
+          sprite.position.set(spawnX, spawnY);
+        } else {
+          sprite.x = spawnX;
+          sprite.y = spawnY;
+        }
+        if (planetContainer) {
+          planetContainer.addChild(sprite);
+        } else if (app && app.stage && typeof app.stage.addChild === 'function') {
+          app.stage.addChild(sprite);
+        }
+        particleOrSprite = sprite;
+      } else {
+        particleOrSprite = {
+          x: spawnX,
+          y: spawnY,
+          pivot: { x: def.radius, y: def.radius, set: (px, py) => { particleOrSprite.pivot.x = px; particleOrSprite.pivot.y = py; } },
+          position: {
+            get x() { return particleOrSprite.x; },
+            set x(v) { particleOrSprite.x = v; },
+            get y() { return particleOrSprite.y; },
+            set y(v) { particleOrSprite.y = v; },
+            set: (nx, ny) => { particleOrSprite.x = nx; particleOrSprite.y = ny; }
+          },
+          visible: true,
+        };
+      }
+
+      const marketKey = `${sys.id}:${def.name}`;
+      if (!planetMarketsByKey.has(marketKey)) {
+        const clonedMarket = Array.isArray(def.market)
+          ? def.market.map((m) => ({
+              goodId: m.goodId,
+              price: m.price,
+              quantity: m.quantity,
+            }))
+          : [];
+        planetMarketsByKey.set(marketKey, clonedMarket);
+      }
+
+      const planetObj = {
+        sprite: particleOrSprite,
+        particle: particleOrSprite,
+        container: pContainer,
+        data: {
+          id: nextShipId++,
+          name: def.name,
+          description: def.description,
+          isPlanet: true,
+          isDestroyed: false,
+          radius: def.radius,
+          img: def.img,
+          settled: def.settled === true,
+          fuelPrice: def.settled === true ? (def.fuelPrice != null ? def.fuelPrice : DEFAULT_FUEL_PRICE) : null,
+          market: planetMarketsByKey.get(marketKey),
+          vx: 0,
+          vy: 0,
+          shield: 0,
+          maxShield: 0,
+          hullHealth: 0,
+          maxHullHealth: 0,
+        }
+      };
+      planets.push(planetObj);
+    }
+
+    // Spawn wormholes leading to each connected system (~10,000m in galaxy-map direction)
+    const connections = Array.isArray(sys.connections) ? sys.connections : [];
+    for (const targetId of connections) {
+      const targetSys = getSystemByIdLocal(targetId);
+      if (!targetSys) continue;
+      const pos = computeWormholePositionLocal(sys, targetSys);
+      if (!pos) continue;
+
+      const whDef = {
+        x: pos.x + offsetX,
+        y: pos.y + offsetY,
+        worldX: pos.worldX,
+        worldY: pos.worldY,
+        distance: pos.distance,
+        angle: pos.angle,
+        baseAngle: pos.baseAngle,
+        radius: pos.radius || WORMHOLE_RADIUS,
+        targetSystemId: targetSys.id,
+        targetSystemName: targetSys.name,
+        name: `Wormhole (${targetSys.name})`,
+      };
+
+      const whVisual = createWormholeVisual(whDef);
+      const wormholeObj = {
+        sprite: whVisual,
+        data: {
+          id: nextShipId++,
+          name: whDef.name,
+          targetSystemId: whDef.targetSystemId,
+          targetSystemName: whDef.targetSystemName,
+          sourceSystemId: sys.id,
+          isWormhole: true,
+          isPlanet: false,
+          isDestroyed: false,
+          radius: whDef.radius,
+          worldX: whDef.worldX,
+          worldY: whDef.worldY,
+          distance: whDef.distance,
+          angle: whDef.angle,
+          baseAngle: whDef.baseAngle,
+          fuelCost: WORMHOLE_FUEL_COST,
+          vx: 0,
+          vy: 0,
+          shield: 0,
+          maxShield: 0,
+          hullHealth: 0,
+          maxHullHealth: 0,
+        },
+      };
+      wormholes.push(wormholeObj);
+    }
+
+    if (statusSystemName) {
+      statusSystemName.textContent = sys.name;
+    }
+    const pauseSystemBadge = document.getElementById('pause-system-badge');
+    if (pauseSystemBadge) {
+      pauseSystemBadge.textContent = `SYSTEM: ${sys.name.toUpperCase()}`;
+    }
+  }
+
+  populateSystemCelestials(currentSystem, 0, 0);
 
   if (hasParticleSupport) {
     // Projectile container underneath ships (for hardpoints with onTop = false), positioned above planets
@@ -1387,8 +1954,14 @@ function setup() {
     const hullName = data.hull ? data.hull.name : '';
     const engineName = data.engine ? data.engine.name : '';
     const maxSpeed = Math.round(data.maxSpeed || 0);
+    const credits = Math.round(data.credits != null ? data.credits : STARTING_CREDITS);
+    const cargoEntries = getShipCargoEntries(playerShip);
+    const cargoMass = getShipCargoMass(playerShip);
+    const cargoCapacity = getShipCargoCapacity(playerShip);
+    const totalMass = getShipTotalMass(playerShip);
+    const cargoSig = cargoEntries.map((c) => `${c.goodId}:${c.quantity}`).join(',');
 
-    const statusKey = `${Math.ceil(currentShield)}_${maxShield}_${shieldPct.toFixed(1)}_${Math.ceil(currentArmor)}_${maxArmor}_${armorPct.toFixed(1)}_${Math.round(currentEnergy)}_${currentFuel}_${maxFuel}_${hullName}_${engineName}_${maxSpeed}_${isGodMode}`;
+    const statusKey = `${Math.ceil(currentShield)}_${maxShield}_${shieldPct.toFixed(1)}_${Math.ceil(currentArmor)}_${maxArmor}_${armorPct.toFixed(1)}_${Math.round(currentEnergy)}_${currentFuel}_${maxFuel}_${hullName}_${engineName}_${maxSpeed}_${totalMass}_${credits}_${cargoCapacity}_${cargoSig}_${isGodMode}`;
     if (statusKey === prevStatusKey) return;
     prevStatusKey = statusKey;
 
@@ -1422,10 +1995,35 @@ function setup() {
     }
     if (statusSpeedVal) statusSpeedVal.textContent = `${maxSpeed} px/s`;
     if (statusMassVal && data.hull && data.engine) {
-      const mounts = getEngineMounts(data.hull);
-      const engineCount = mounts.length || 1;
-      const totalMass = data.hull.mass + data.engine.mass * engineCount;
-      statusMassVal.textContent = `${totalMass.toLocaleString()} kg`;
+      statusMassVal.textContent = `${Math.round(totalMass).toLocaleString()} kg`;
+    }
+    if (statusCreditsVal) {
+      statusCreditsVal.textContent = `${credits.toLocaleString()} cr`;
+    }
+    if (statusCargoVal) {
+      statusCargoVal.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg`;
+    }
+    if (statusCargoList) {
+      statusCargoList.innerHTML = '';
+      if (cargoEntries.length === 0) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'cargo-empty';
+        emptyEl.textContent = 'Empty';
+        statusCargoList.appendChild(emptyEl);
+      } else {
+        for (const item of cargoEntries) {
+          const row = document.createElement('div');
+          row.className = 'cargo-item-row';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = item.name;
+          const qtySpan = document.createElement('span');
+          qtySpan.className = 'cargo-item-qty';
+          qtySpan.textContent = `x${item.quantity}`;
+          row.appendChild(nameSpan);
+          row.appendChild(qtySpan);
+          statusCargoList.appendChild(row);
+        }
+      }
     }
 
     const playerStatusBadge = document.getElementById("player-status-badge");
@@ -2623,23 +3221,9 @@ function setup() {
 
     const currentEngineMounts = getEngineMounts(currentHull);
     const currentEngineCount = currentEngineMounts.length || 1;
-    const totalEngineMass = currentEngine.mass * currentEngineCount;
-    const totalThrust = currentEngine.thrust * currentEngineCount;
 
-    // Recalculate acceleration and stopping distance metrics
-    playerShip.data.accel = (totalThrust * 1000) / (currentHull.mass + totalEngineMass);
-    const maxSpeed = playerShip.data.accel * ACCEL_LIMIT;
-    const timeToTurnAround = Math.PI / (TURN_RATE * 60);
-    const distanceRequiredToStop = (maxSpeed * maxSpeed) / (2 * playerShip.data.accel);
-    playerShip.data.maxSpeed = maxSpeed;
-    playerShip.data.timeToTurnAround = timeToTurnAround;
-    playerShip.data.distanceRequiredToStop = distanceRequiredToStop;
-    playerShip.data.stoppingDistance = (maxSpeed * timeToTurnAround) + distanceRequiredToStop;
-
-    // Clamp existing player velocity if switching to an engine with a lower top speed
-    const clampedPlayerSpeed = checkSpeed(playerShip.data.vx, playerShip.data.vy, maxSpeed);
-    playerShip.data.vx = clampedPlayerSpeed.vx;
-    playerShip.data.vy = clampedPlayerSpeed.vy;
+    // Recalculate acceleration, maxSpeed, stopping distance, and velocity clamp including cargo mass
+    recalculateShipPhysics(playerShip);
 
     // Update ship container pivot for new hull center
     playerShip.sprite.pivot.set(currentHull.pivot.x, currentHull.pivot.y);
@@ -2768,6 +3352,13 @@ function setup() {
       for (let i = 0; i < planets.length; i++) {
         if (planets[i] && !planets[i].data.isDestroyed) {
           list.push(planets[i]);
+        }
+      }
+    }
+    if (typeof wormholes !== 'undefined' && wormholes) {
+      for (let i = 0; i < wormholes.length; i++) {
+        if (wormholes[i] && !wormholes[i].data.isDestroyed) {
+          list.push(wormholes[i]);
         }
       }
     }
@@ -2986,6 +3577,394 @@ function setup() {
     return selectClosestShipToRadarPoint(clickX, clickY);
   }
 
+  let activePlanetTab = 'overview';
+
+  function getPlanetMarketPrice(planet, goodId) {
+    if (planet && planet.data && Array.isArray(planet.data.market)) {
+      const item = planet.data.market.find((m) => m.goodId === goodId);
+      if (item && item.price != null) return item.price;
+    }
+    const good = getGoodByIdLocal(goodId);
+    return good && good.basePrice != null ? good.basePrice : 0;
+  }
+
+  function formatAvgPrice(val) {
+    if (!Number.isFinite(val)) return '0';
+    return Math.abs(val - Math.round(val)) < 0.05 ? String(Math.round(val)) : val.toFixed(1);
+  }
+
+  function setPlanetTab(tabName) {
+    const normalized = tabName === 'trade' ? 'trade' : 'overview';
+    activePlanetTab = normalized;
+
+    const overviewBtn = document.getElementById('planet-tab-overview');
+    const tradeBtn = document.getElementById('planet-tab-trade');
+    const overviewPanel = document.getElementById('planet-panel-overview');
+    const tradePanel = document.getElementById('planet-panel-trade');
+
+    if (overviewBtn) {
+      if (normalized === 'overview') overviewBtn.classList.add('active');
+      else overviewBtn.classList.remove('active');
+    }
+    if (tradeBtn) {
+      if (normalized === 'trade') tradeBtn.classList.add('active');
+      else tradeBtn.classList.remove('active');
+    }
+    if (overviewPanel) {
+      if (normalized === 'overview') overviewPanel.classList.remove('hidden');
+      else overviewPanel.classList.add('hidden');
+    }
+    if (tradePanel) {
+      if (normalized === 'trade') tradePanel.classList.remove('hidden');
+      else tradePanel.classList.add('hidden');
+    }
+
+    if (currentLandedPlanet) {
+      renderPlanetModal();
+    }
+  }
+
+  function buyCargo(planet, goodId, quantity = 1) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const qty = Math.floor(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, reason: 'quantity' };
+    }
+    const market = Array.isArray(targetPlanet.data.market) ? targetPlanet.data.market : [];
+    const marketItem = market.find((m) => m.goodId === goodId);
+    if (!marketItem || marketItem.quantity < qty) {
+      return { ok: false, reason: 'stock' };
+    }
+    const good = getGoodByIdLocal(goodId);
+    const unitMass = good && good.unitMass != null ? good.unitMass : 0;
+    const goodName = good && good.name ? good.name : goodId;
+    const unitPrice = marketItem.price;
+    const totalCost = unitPrice * qty;
+
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < totalCost) {
+      showGameNotification('Not enough credits to purchase this cargo.');
+      return { ok: false, reason: 'credits' };
+    }
+
+    const currentCargoMass = getShipCargoMass(playerShip);
+    const capacity = getShipCargoCapacity(playerShip);
+    if (currentCargoMass + unitMass * qty > capacity) {
+      showGameNotification('Not enough cargo space available.');
+      return { ok: false, reason: 'capacity' };
+    }
+
+    playerShip.data.credits = credits - totalCost;
+    marketItem.quantity -= qty;
+
+    if (!playerShip.data.cargo) playerShip.data.cargo = {};
+    const prev = playerShip.data.cargo[goodId];
+    const oldQty = prev ? prev.quantity : 0;
+    const oldAvg = prev ? prev.avgPrice : 0;
+    const newQty = oldQty + qty;
+    const newAvg = ((oldQty * oldAvg) + (qty * unitPrice)) / newQty;
+
+    playerShip.data.cargo[goodId] = {
+      goodId,
+      name: goodName,
+      unitMass,
+      quantity: newQty,
+      avgPrice: newAvg,
+    };
+
+    recalculateShipPhysics(playerShip);
+    updatePlayerStatusUI();
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, goodId, quantity: qty, unitPrice, totalCost, avgPrice: newAvg };
+  }
+
+  function sellCargo(planet, goodId, quantity = 1) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data || !playerShip.data.cargo) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const qty = Math.floor(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, reason: 'quantity' };
+    }
+    const entry = playerShip.data.cargo[goodId];
+    if (!entry || entry.quantity < qty) {
+      return { ok: false, reason: 'inventory' };
+    }
+
+    const unitPrice = getPlanetMarketPrice(targetPlanet, goodId);
+    const totalRevenue = unitPrice * qty;
+    const profit = (unitPrice - entry.avgPrice) * qty;
+
+    playerShip.data.credits = (playerShip.data.credits != null ? playerShip.data.credits : 0) + totalRevenue;
+    entry.quantity -= qty;
+    if (entry.quantity <= 0) {
+      delete playerShip.data.cargo[goodId];
+    }
+
+    if (!Array.isArray(targetPlanet.data.market)) {
+      targetPlanet.data.market = [];
+    }
+    let marketItem = targetPlanet.data.market.find((m) => m.goodId === goodId);
+    if (marketItem) {
+      marketItem.quantity += qty;
+    } else {
+      targetPlanet.data.market.push({ goodId, price: unitPrice, quantity: qty });
+    }
+
+    recalculateShipPhysics(playerShip);
+    updatePlayerStatusUI();
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, goodId, quantity: qty, unitPrice, totalRevenue, profit };
+  }
+
+  function refuelShip(planet) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    if (targetPlanet.data.settled !== true) {
+      showGameNotification('Refueling is only available on settled planets.');
+      return { ok: false, reason: 'unsettled' };
+    }
+
+    const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
+    const maxFuel = Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 3);
+    if (currentFuel >= maxFuel) {
+      return { ok: false, reason: 'full' };
+    }
+
+    const fuelPrice = targetPlanet.data.fuelPrice != null ? targetPlanet.data.fuelPrice : DEFAULT_FUEL_PRICE;
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < fuelPrice) {
+      showGameNotification('Not enough credits to purchase jump fuel.');
+      return { ok: false, reason: 'credits' };
+    }
+
+    playerShip.data.credits = credits - fuelPrice;
+    playerShip.data.jumpFuel = Math.min(maxFuel, currentFuel + 1);
+    updatePlayerStatusUI();
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, fuelPrice, jumpFuel: playerShip.data.jumpFuel, credits: playerShip.data.credits };
+  }
+
+  function renderPlanetModal() {
+    const planet = currentLandedPlanet;
+    if (!planet || !planet.data || !playerShip || !playerShip.data) return;
+
+    const credits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+    const cargoMass = getShipCargoMass(playerShip);
+    const cargoCapacity = getShipCargoCapacity(playerShip);
+    const remainingMass = Math.max(0, cargoCapacity - cargoMass);
+    const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
+    const maxFuel = Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 3);
+
+    const settledBadge = document.getElementById('planet-settled-badge');
+    const creditsEl = document.getElementById('trade-player-credits');
+    const cargoUsageEl = document.getElementById('trade-cargo-usage');
+    const fuelStatusEl = document.getElementById('planet-fuel-status');
+    const refuelBtn = document.getElementById('planet-refuel-btn');
+
+    if (settledBadge) {
+      if (planet.data.settled) {
+        settledBadge.textContent = 'SETTLED PORT';
+        settledBadge.className = 'planet-settled-badge settled';
+      } else {
+        settledBadge.textContent = 'UNSETTLED WORLD';
+        settledBadge.className = 'planet-settled-badge unsettled';
+      }
+    }
+    if (creditsEl) creditsEl.textContent = `${credits.toLocaleString()} cr`;
+    if (cargoUsageEl) cargoUsageEl.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg`;
+    if (fuelStatusEl) fuelStatusEl.textContent = `${currentFuel} / ${maxFuel}`;
+
+    if (refuelBtn) {
+      if (planet.data.settled) {
+        const fuelPrice = planet.data.fuelPrice != null ? planet.data.fuelPrice : DEFAULT_FUEL_PRICE;
+        refuelBtn.classList.remove('hidden');
+        if (currentFuel >= maxFuel) {
+          refuelBtn.textContent = `Refuel (Full — ${fuelPrice} cr)`;
+          refuelBtn.disabled = true;
+        } else {
+          refuelBtn.textContent = `Refuel (+1 Fuel — ${fuelPrice} cr)`;
+          refuelBtn.disabled = credits < fuelPrice;
+        }
+      } else {
+        refuelBtn.classList.add('hidden');
+        refuelBtn.disabled = true;
+      }
+    }
+
+    // Render left column: Planet Market
+    const planetListEl = document.getElementById('trade-planet-list');
+    if (planetListEl) {
+      planetListEl.innerHTML = '';
+      const market = Array.isArray(planet.data.market) ? planet.data.market : [];
+      if (market.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No goods available at this location.';
+        planetListEl.appendChild(empty);
+      } else {
+        for (const item of market) {
+          const good = getGoodByIdLocal(item.goodId);
+          const name = good ? good.name : item.goodId;
+          const unitMass = good && good.unitMass != null ? good.unitMass : 0;
+          const maxAffordable = item.price > 0 ? Math.floor(credits / item.price) : item.quantity;
+          const maxByMass = unitMass > 0 ? Math.floor(remainingMass / unitMass) : item.quantity;
+          const maxBuy = Math.max(0, Math.min(item.quantity, maxAffordable, maxByMass));
+
+          const row = document.createElement('div');
+          row.className = 'trade-row';
+
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'trade-good-name';
+          titleEl.textContent = `${name} (${unitMass} kg)`;
+
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+
+          const priceSpan = document.createElement('span');
+          priceSpan.className = 'trade-price-tag';
+          priceSpan.textContent = `${item.price.toLocaleString()} cr`;
+
+          const qtySpan = document.createElement('span');
+          qtySpan.textContent = `Avail: ${item.quantity}`;
+
+          meta.appendChild(priceSpan);
+          meta.appendChild(qtySpan);
+          info.appendChild(titleEl);
+          info.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'trade-row-actions';
+
+          const buyOneBtn = document.createElement('button');
+          buyOneBtn.type = 'button';
+          buyOneBtn.className = 'trade-btn';
+          buyOneBtn.textContent = 'Buy 1';
+          buyOneBtn.disabled = maxBuy < 1;
+          buyOneBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            buyCargo(planet, item.goodId, 1);
+          });
+
+          const buyMaxBtn = document.createElement('button');
+          buyMaxBtn.type = 'button';
+          buyMaxBtn.className = 'trade-btn';
+          buyMaxBtn.textContent = 'Max';
+          buyMaxBtn.disabled = maxBuy < 1;
+          buyMaxBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            if (maxBuy > 0) buyCargo(planet, item.goodId, maxBuy);
+          });
+
+          actions.appendChild(buyOneBtn);
+          actions.appendChild(buyMaxBtn);
+          row.appendChild(info);
+          row.appendChild(actions);
+          planetListEl.appendChild(row);
+        }
+      }
+    }
+
+    // Render right column: Player Inventory with average paid price & profit/loss indicator
+    const playerListEl = document.getElementById('trade-player-list');
+    if (playerListEl) {
+      playerListEl.innerHTML = '';
+      const entries = getShipCargoEntries(playerShip);
+      if (entries.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'Your cargo hold is empty.';
+        playerListEl.appendChild(empty);
+      } else {
+        for (const entry of entries) {
+          const sellPrice = getPlanetMarketPrice(planet, entry.goodId);
+          const diff = sellPrice - entry.avgPrice;
+          const diffRounded = Math.round(diff * 10) / 10;
+
+          const row = document.createElement('div');
+          row.className = 'trade-row';
+
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'trade-good-name';
+          titleEl.textContent = `${entry.name} x${entry.quantity} (${entry.totalMass.toLocaleString()} kg)`;
+
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+
+          const avgSpan = document.createElement('span');
+          avgSpan.textContent = `Avg Paid: ${formatAvgPrice(entry.avgPrice)} cr`;
+
+          const sellSpan = document.createElement('span');
+          sellSpan.className = 'trade-price-tag';
+          sellSpan.textContent = `Sell: ${sellPrice.toLocaleString()} cr`;
+
+          const pnlSpan = document.createElement('span');
+          if (diffRounded > 0) {
+            pnlSpan.className = 'profit-pos';
+            pnlSpan.textContent = `+${formatAvgPrice(diffRounded)} cr`;
+          } else if (diffRounded < 0) {
+            pnlSpan.className = 'profit-neg';
+            pnlSpan.textContent = `${formatAvgPrice(diffRounded)} cr`;
+          } else {
+            pnlSpan.className = 'profit-flat';
+            pnlSpan.textContent = '0 cr';
+          }
+
+          meta.appendChild(avgSpan);
+          meta.appendChild(sellSpan);
+          meta.appendChild(pnlSpan);
+          info.appendChild(titleEl);
+          info.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'trade-row-actions';
+
+          const sellOneBtn = document.createElement('button');
+          sellOneBtn.type = 'button';
+          sellOneBtn.className = 'trade-btn';
+          sellOneBtn.textContent = 'Sell 1';
+          sellOneBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            sellCargo(planet, entry.goodId, 1);
+          });
+
+          const sellAllBtn = document.createElement('button');
+          sellAllBtn.type = 'button';
+          sellAllBtn.className = 'trade-btn';
+          sellAllBtn.textContent = 'All';
+          sellAllBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            sellCargo(planet, entry.goodId, entry.quantity);
+          });
+
+          actions.appendChild(sellOneBtn);
+          actions.appendChild(sellAllBtn);
+          row.appendChild(info);
+          row.appendChild(actions);
+          playerListEl.appendChild(row);
+        }
+      }
+    }
+  }
+
   function landOnPlanet(planet) {
     if (!planet) return;
     isLanded = true;
@@ -3002,6 +3981,7 @@ function setup() {
           if (se.engineReverseSprite) se.engineReverseSprite.visible = false;
         }
       }
+      updatePlayerStatusUI();
     }
 
     for (const k in keyState) {
@@ -3027,6 +4007,10 @@ function setup() {
         img.style.display = 'none';
       }
     }
+
+    setPlanetTab('overview');
+    renderPlanetModal();
+
     if (modal) {
       modal.classList.remove('hidden');
     }
@@ -3042,6 +4026,116 @@ function setup() {
     }
   }
 
+  function loadSystem(targetSystemId, fromSystemId = null) {
+    const nextSys = getSystemByIdLocal(targetSystemId);
+    if (!nextSys) return false;
+
+    // Clear active projectiles
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      removeProjectile(projectiles[i]);
+    }
+    projectiles.length = 0;
+
+    // Clear NPC ships and derelict ship from the previous system
+    for (let i = ships.length - 1; i >= 0; i--) {
+      const s = ships[i];
+      if (s && s.sprite) {
+        if (s.sprite.parent && typeof s.sprite.parent.removeChild === 'function') {
+          s.sprite.parent.removeChild(s.sprite);
+        }
+        if (typeof s.sprite.destroy === 'function') {
+          s.sprite.destroy({ children: true });
+        }
+      }
+    }
+    ships.length = 0;
+
+    if (derelictShip) {
+      if (derelictShip.sprite) {
+        if (derelictShip.sprite.parent && typeof derelictShip.sprite.parent.removeChild === 'function') {
+          derelictShip.sprite.parent.removeChild(derelictShip.sprite);
+        }
+        if (typeof derelictShip.sprite.destroy === 'function') {
+          derelictShip.sprite.destroy({ children: true });
+        }
+      }
+      derelictShip = null;
+    }
+
+    isFighting = false;
+    if (typeof window !== 'undefined') window.isFighting = false;
+    if (fightBtn) {
+      fightBtn.classList.remove('active');
+      fightBtn.textContent = 'Fight!';
+    }
+
+    currentSystem = nextSys;
+    currentSystemId = nextSys.id;
+    selectedMapSystemId = nextSys.id;
+
+    // Determine emergence offset: emerge at the return wormhole leading back to fromSystemId
+    let offsetX = 0;
+    let offsetY = 0;
+    if (fromSystemId) {
+      const prevSys = getSystemByIdLocal(fromSystemId);
+      if (prevSys && Array.isArray(nextSys.connections) && nextSys.connections.includes(fromSystemId)) {
+        const returnPos = computeWormholePositionLocal(nextSys, prevSys);
+        if (returnPos) {
+          offsetX = -returnPos.worldX;
+          offsetY = -returnPos.worldY;
+        }
+      }
+    }
+
+    populateSystemCelestials(nextSys, offsetX, offsetY);
+
+    if (playerShip && playerShip.data) {
+      playerShip.data.vx = 0;
+      playerShip.data.vy = 0;
+      if (playerShip.data.engineLitSprite) playerShip.data.engineLitSprite.visible = false;
+      if (playerShip.data.engineReverseSprite) playerShip.data.engineReverseSprite.visible = false;
+      if (Array.isArray(playerShip.data.subEngines)) {
+        for (const se of playerShip.data.subEngines) {
+          if (se.engineLitSprite) se.engineLitSprite.visible = false;
+          if (se.engineReverseSprite) se.engineReverseSprite.visible = false;
+        }
+      }
+    }
+
+    for (const k in keyState) {
+      keyState[k] = false;
+    }
+
+    currentTargetId = null;
+    getCurrentTarget();
+    updateShipCount();
+    updatePlayerStatusUI();
+    return true;
+  }
+
+  function enterWormhole(wormhole) {
+    if (!wormhole || !wormhole.data || !wormhole.data.targetSystemId) return false;
+    const fuelCost = wormhole.data.fuelCost != null ? wormhole.data.fuelCost : WORMHOLE_FUEL_COST;
+    const currentFuel = (playerShip && playerShip.data && playerShip.data.jumpFuel != null) ? playerShip.data.jumpFuel : 0;
+
+    if (currentFuel < fuelCost) {
+      showGameNotification("You don't have enough jump fuel to enter this wormhole.");
+      return false;
+    }
+
+    const fromId = currentSystemId;
+    const destId = wormhole.data.targetSystemId;
+    const destSys = getSystemByIdLocal(destId);
+    if (!destSys) return false;
+
+    playerShip.data.jumpFuel = Math.max(0, currentFuel - fuelCost);
+    const transitioned = loadSystem(destId, fromId);
+    if (transitioned) {
+      showGameNotification(`Jumped to ${destSys.name}.`);
+    }
+    return transitioned;
+  }
+
   function attemptLanding() {
     if (isGamePaused || isLanded) return false;
     if (!playerShip || !playerShip.sprite) return false;
@@ -3050,6 +4144,7 @@ function setup() {
     const playerPivotY = playerShip.sprite.y;
 
     let targetPlanet = null;
+    let targetWormhole = null;
     let minOverlapDist = Infinity;
 
     if (typeof planets !== 'undefined' && planets) {
@@ -3060,13 +4155,32 @@ function setup() {
         const py = p.sprite.y != null ? p.sprite.y : (p.particle ? p.particle.y : p.data.y);
         const dist = Math.hypot(playerPivotX - px, playerPivotY - py);
         const planetRadius = (p.data && p.data.radius) || 100;
-        if (dist <= planetRadius) {
-          if (dist < minOverlapDist) {
-            minOverlapDist = dist;
-            targetPlanet = p;
-          }
+        if (dist <= planetRadius && dist < minOverlapDist) {
+          minOverlapDist = dist;
+          targetPlanet = p;
+          targetWormhole = null;
         }
       }
+    }
+
+    if (typeof wormholes !== 'undefined' && wormholes) {
+      for (let i = 0; i < wormholes.length; i++) {
+        const w = wormholes[i];
+        if (!w || !w.sprite || (w.data && w.data.isDestroyed)) continue;
+        const wx = w.sprite.x;
+        const wy = w.sprite.y;
+        const dist = Math.hypot(playerPivotX - wx, playerPivotY - wy);
+        const whRadius = (w.data && w.data.radius) || WORMHOLE_RADIUS;
+        if (dist <= whRadius && dist < minOverlapDist) {
+          minOverlapDist = dist;
+          targetWormhole = w;
+          targetPlanet = null;
+        }
+      }
+    }
+
+    if (targetWormhole) {
+      return enterWormhole(targetWormhole);
     }
 
     if (!targetPlanet) {
@@ -3086,11 +4200,283 @@ function setup() {
 
   onLandPressed = attemptLanding;
 
+  // Galaxy Map rendering & interaction inside the Pause Modal
+  function getGalaxyMapProjection(width, height) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const s of SYSTEMS_DATA) {
+      if (s.x < minX) minX = s.x;
+      if (s.x > maxX) maxX = s.x;
+      if (s.y < minY) minY = s.y;
+      if (s.y > maxY) maxY = s.y;
+    }
+    const padX = 76;
+    const padY = 54;
+    const spanX = Math.max(1, maxX - minX);
+    const spanY = Math.max(1, maxY - minY);
+    const usableW = Math.max(1, width - padX * 2);
+    const usableH = Math.max(1, height - padY * 2);
+    const scale = Math.min(usableW / spanX, usableH / spanY);
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    return {
+      toCanvas: (gx, gy) => ({
+        cx: width / 2 + (gx - midX) * scale,
+        cy: height / 2 + (gy - midY) * scale,
+      }),
+    };
+  }
+
+  function updateGalaxyMapInfo(sysId) {
+    const sys = getSystemByIdLocal(sysId || currentSystemId);
+    if (!sys) return;
+
+    const nameEl = document.getElementById('map-info-name');
+    const metaEl = document.getElementById('map-info-meta');
+    const descEl = document.getElementById('map-info-desc');
+    const routesEl = document.getElementById('map-info-routes');
+
+    const planetCount = Array.isArray(sys.planets) ? sys.planets.length : 0;
+    const isCurrent = sys.id === currentSystemId;
+    const isConnectedToCurrent = !isCurrent && currentSystem && Array.isArray(currentSystem.connections) && currentSystem.connections.includes(sys.id);
+
+    if (nameEl) nameEl.textContent = sys.name.toUpperCase();
+    if (metaEl) {
+      const statusTag = isCurrent
+        ? 'CURRENT SYSTEM'
+        : (isConnectedToCurrent ? 'DIRECT WORMHOLE (1 FUEL)' : 'CHARTED SYSTEM');
+      metaEl.textContent = `${statusTag} • ${planetCount} PLANET${planetCount === 1 ? '' : 'S'}`;
+    }
+    if (descEl) {
+      descEl.textContent = sys.description || '';
+    }
+    if (routesEl) {
+      const connList = (sys.connections || [])
+        .map((cid) => {
+          const target = getSystemByIdLocal(cid);
+          if (!target) return null;
+          const pos = computeWormholePositionLocal(sys, target);
+          const brgRad = pos ? Math.atan2(Math.cos(pos.angle), -Math.sin(pos.angle)) : 0;
+          const brgDeg = Math.round(((brgRad * 180) / Math.PI + 360) % 360);
+          return `${target.name} (${String(brgDeg).padStart(3, '0')}°)`;
+        })
+        .filter(Boolean);
+      routesEl.textContent = connList.length > 0
+        ? `Wormholes: ${connList.join('  •  ')}`
+        : 'Wormholes: None';
+    }
+  }
+
+  function drawGalaxyMap() {
+    const mapCanvas = document.getElementById('galaxy-map-canvas');
+    if (!mapCanvas) return;
+    const ctx = mapCanvas.getContext && mapCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const width = mapCanvas.width || 632;
+    const height = mapCanvas.height || 295;
+    const proj = getGalaxyMapProjection(width, height);
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#030814';
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle tactical grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.lineWidth = 1;
+    for (let gx = 40; gx < width; gx += 48) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, height);
+      ctx.stroke();
+    }
+    for (let gy = 30; gy < height; gy += 48) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(width, gy);
+      ctx.stroke();
+    }
+
+    // Draw wormhole hyperlane connections (deduplicated undirected edges)
+    const drawnEdges = new Set();
+    for (const sys of SYSTEMS_DATA) {
+      const p1 = proj.toCanvas(sys.x, sys.y);
+      for (const connId of (sys.connections || [])) {
+        const edgeKey = [sys.id, connId].sort().join('--');
+        if (drawnEdges.has(edgeKey)) continue;
+        drawnEdges.add(edgeKey);
+
+        const other = getSystemByIdLocal(connId);
+        if (!other) continue;
+        const p2 = proj.toCanvas(other.x, other.y);
+
+        const touchesCurrent = sys.id === currentSystemId || other.id === currentSystemId;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(p1.cx, p1.cy);
+        ctx.lineTo(p2.cx, p2.cy);
+        if (touchesCurrent) {
+          ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+          ctx.lineWidth = 2;
+          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6, 4]);
+        } else {
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+          ctx.lineWidth = 1.5;
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Draw star system nodes and labels
+    for (const sys of SYSTEMS_DATA) {
+      const { cx, cy } = proj.toCanvas(sys.x, sys.y);
+      const isCurrent = sys.id === currentSystemId;
+      const isSelected = sys.id === selectedMapSystemId;
+      const starColor = sys.starColor || '#fbbf24';
+
+      // Soft star halo
+      ctx.beginPath();
+      ctx.arc(cx, cy, isCurrent ? 16 : 12, 0, Math.PI * 2);
+      ctx.fillStyle = isCurrent ? 'rgba(168, 85, 247, 0.22)' : 'rgba(56, 189, 248, 0.10)';
+      ctx.fill();
+
+      // Current system ring
+      if (isCurrent) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Selected system tactical brackets
+      if (isSelected) {
+        const b = 18;
+        const arm = 5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - b, cy - b + arm); ctx.lineTo(cx - b, cy - b); ctx.lineTo(cx - b + arm, cy - b);
+        ctx.moveTo(cx + b - arm, cy - b); ctx.lineTo(cx + b, cy - b); ctx.lineTo(cx + b, cy - b + arm);
+        ctx.moveTo(cx + b, cy + b - arm); ctx.lineTo(cx + b, cy + b); ctx.lineTo(cx + b - arm, cy + b);
+        ctx.moveTo(cx - b + arm, cy + b); ctx.lineTo(cx - b, cy + b); ctx.lineTo(cx - b, cy + b - arm);
+        ctx.stroke();
+      }
+
+      // Star core dot
+      ctx.beginPath();
+      ctx.arc(cx, cy, isCurrent ? 6.5 : 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = starColor;
+      ctx.fill();
+
+      // System name label
+      ctx.font = isCurrent ? 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace' : '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isCurrent ? '#f8fafc' : '#cbd5e1';
+      ctx.fillText(sys.name, cx, cy + 25);
+
+      if (isCurrent) {
+        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#c084fc';
+        ctx.fillText('YOU ARE HERE', cx, cy - 22);
+      }
+    }
+
+    // Subtle map legend
+    ctx.textAlign = 'left';
+    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('WORMHOLES: ~10km FROM CENTER IN DIRECTION OF NEXT SYSTEM (1 FUEL)', 12, height - 10);
+
+    updateGalaxyMapInfo(selectedMapSystemId || currentSystemId);
+  }
+
+  onPauseMapOpened = () => {
+    selectedMapSystemId = currentSystemId;
+    drawGalaxyMap();
+  };
+
+  const galaxyMapCanvas = document.getElementById('galaxy-map-canvas');
+  if (galaxyMapCanvas) {
+    galaxyMapCanvas.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      const width = galaxyMapCanvas.width || 632;
+      const height = galaxyMapCanvas.height || 295;
+      const rect = galaxyMapCanvas.getBoundingClientRect
+        ? galaxyMapCanvas.getBoundingClientRect()
+        : { left: 0, top: 0, width, height };
+      const scaleX = width / (rect.width > 0 ? rect.width : width);
+      const scaleY = height / (rect.height > 0 ? rect.height : height);
+      const mx = event.clientX != null && rect.left != null
+        ? (event.clientX - rect.left) * scaleX
+        : (event.offsetX != null ? event.offsetX * scaleX : 0);
+      const my = event.clientY != null && rect.top != null
+        ? (event.clientY - rect.top) * scaleY
+        : (event.offsetY != null ? event.offsetY * scaleY : 0);
+
+      const proj = getGalaxyMapProjection(width, height);
+      let closest = null;
+      let bestDistSq = 40 * 40;
+      for (const sys of SYSTEMS_DATA) {
+        const { cx, cy } = proj.toCanvas(sys.x, sys.y);
+        const dSq = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          closest = sys;
+        }
+      }
+      if (closest) {
+        selectedMapSystemId = closest.id;
+        drawGalaxyMap();
+      }
+    });
+  }
+
+  const pauseTabControlsBtn = document.getElementById('pause-tab-controls');
+  if (pauseTabControlsBtn) {
+    pauseTabControlsBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPauseTab('controls');
+    });
+  }
+
+  const pauseTabMapBtn = document.getElementById('pause-tab-map');
+  if (pauseTabMapBtn) {
+    pauseTabMapBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPauseTab('map');
+    });
+  }
+
   const departBtn = document.getElementById('planet-depart-btn');
   if (departBtn) {
     departBtn.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
       departPlanet();
+    });
+  }
+
+  const refuelBtn = document.getElementById('planet-refuel-btn');
+  if (refuelBtn) {
+    refuelBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      refuelShip(currentLandedPlanet);
+    });
+  }
+
+  const planetTabOverviewBtn = document.getElementById('planet-tab-overview');
+  if (planetTabOverviewBtn) {
+    planetTabOverviewBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPlanetTab('overview');
+    });
+  }
+
+  const planetTabTradeBtn = document.getElementById('planet-tab-trade');
+  if (planetTabTradeBtn) {
+    planetTabTradeBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPlanetTab('trade');
     });
   }
 
@@ -3215,7 +4601,22 @@ function setup() {
     window.ships = ships;
     window.derelictShip = derelictShip;
     window.planets = planets;
+    window.wormholes = wormholes;
+    window.wormholeContainer = wormholeContainer;
     window.PLANETS_DATA = PLANETS_DATA;
+    window.SYSTEMS_DATA = SYSTEMS_DATA;
+    Object.defineProperty(window, 'currentSystemId', {
+      get: () => currentSystemId,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'currentSystem', {
+      get: () => currentSystem,
+      configurable: true,
+    });
+    window.loadSystem = loadSystem;
+    window.enterWormhole = enterWormhole;
+    window.drawGalaxyMap = drawGalaxyMap;
+    window.computeWormholePosition = computeWormholePositionLocal;
     window.getAllTargets = getAllTargets;
     window.planetContainer = planetContainer;
     window.planetTextureContainers = planetTextureContainers;
@@ -3228,6 +4629,22 @@ function setup() {
     window.attemptLanding = attemptLanding;
     window.landOnPlanet = landOnPlanet;
     window.departPlanet = departPlanet;
+    window.setPlanetTab = setPlanetTab;
+    Object.defineProperty(window, 'activePlanetTab', {
+      get: () => activePlanetTab,
+      configurable: true,
+    });
+    window.buyCargo = buyCargo;
+    window.sellCargo = sellCargo;
+    window.refuelShip = refuelShip;
+    window.renderPlanetModal = renderPlanetModal;
+    window.getShipCargoMass = getShipCargoMass;
+    window.getShipCargoCapacity = getShipCargoCapacity;
+    window.getShipCargoEntries = getShipCargoEntries;
+    window.getShipTotalMass = getShipTotalMass;
+    window.recalculateShipPhysics = recalculateShipPhysics;
+    window.GOODS_DATA = GOODS_DATA;
+    window.getGoodById = getGoodByIdLocal;
     window.showGameNotification = showGameNotification;
     window.onLandPressed = onLandPressed;
     window.pauseGame = pauseGame;
@@ -3443,10 +4860,65 @@ function setup() {
       }
     }
 
+    // Helper to plot a wormhole on radar (shimmering purple concentric hollow rings)
+    function plotWormholeDot(wormhole) {
+      if (!wormhole || !wormhole.sprite || !wormhole.data || wormhole.data.isDestroyed) return;
+      const dotPos = getRadarDotPosition(wormhole, playerShip);
+      if (!dotPos) return;
+
+      const rx = dotPos.rx;
+      const ry = dotPos.ry;
+
+      radarCtx.strokeStyle = '#c084fc';
+      radarCtx.lineWidth = 1.5;
+      radarCtx.beginPath();
+      radarCtx.arc(rx, ry, 6.2, 0, Math.PI * 2);
+      radarCtx.stroke();
+
+      radarCtx.strokeStyle = '#38bdf8';
+      radarCtx.lineWidth = 1;
+      radarCtx.beginPath();
+      radarCtx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+      radarCtx.stroke();
+
+      // Draw tactical targeting bracket if this wormhole is the current target
+      if (currentTarget && currentTarget.data && wormhole.data.id === currentTarget.data.id) {
+        radarCtx.strokeStyle = '#38bdf8';
+        radarCtx.lineWidth = 2;
+        const b = 10;
+        radarCtx.beginPath();
+        // Top-left
+        radarCtx.moveTo(rx - b, ry - b + 4);
+        radarCtx.lineTo(rx - b, ry - b);
+        radarCtx.lineTo(rx - b + 4, ry - b);
+        // Top-right
+        radarCtx.moveTo(rx + b - 4, ry - b);
+        radarCtx.lineTo(rx + b, ry - b);
+        radarCtx.lineTo(rx + b, ry - b + 4);
+        // Bottom-right
+        radarCtx.moveTo(rx + b, ry + b - 4);
+        radarCtx.lineTo(rx + b, ry + b);
+        radarCtx.lineTo(rx + b - 4, ry + b);
+        // Bottom-left
+        radarCtx.moveTo(rx - b + 4, ry + b);
+        radarCtx.lineTo(rx - b, ry + b);
+        radarCtx.lineTo(rx - b, ry + b - 4);
+        radarCtx.stroke();
+        radarCtx.lineWidth = 1;
+      }
+    }
+
     // Draw planets
     if (typeof planets !== 'undefined' && planets) {
       for (let i = 0; i < planets.length; i++) {
         plotPlanetDot(planets[i]);
+      }
+    }
+
+    // Draw wormholes
+    if (typeof wormholes !== 'undefined' && wormholes) {
+      for (let i = 0; i < wormholes.length; i++) {
+        plotWormholeDot(wormholes[i]);
       }
     }
 
@@ -3574,6 +5046,80 @@ function setup() {
       targetShip.sprite.y < 0 ||
       targetShip.sprite.y > GAME_HEIGHT
     );
+
+    if (targetShip.data.isWormhole) {
+      // Draw animated shimmering wormhole distortion preview
+      targetCtx.save();
+      const t = wormholeAnimTime;
+      for (let ring = 0; ring < 3; ring++) {
+        const baseR = 20 + ring * 14;
+        targetCtx.beginPath();
+        const segs = 36;
+        for (let s = 0; s <= segs; s++) {
+          const theta = (s / segs) * Math.PI * 2;
+          const wobble = Math.sin(theta * 3 + t * 2.6 + ring) * 2.5 + Math.cos(theta * 5 - t * 3.1) * 1.5;
+          const r = baseR + wobble;
+          const px = cx + Math.cos(theta) * r;
+          const py = cy + Math.sin(theta) * r;
+          if (s === 0) targetCtx.moveTo(px, py);
+          else targetCtx.lineTo(px, py);
+        }
+        targetCtx.strokeStyle = ring % 2 === 0 ? 'rgba(192, 132, 252, 0.8)' : 'rgba(56, 189, 248, 0.7)';
+        targetCtx.lineWidth = ring === 0 ? 2 : 1.5;
+        targetCtx.stroke();
+      }
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, 13, 0, Math.PI * 2);
+      targetCtx.fillStyle = 'rgba(12, 5, 32, 0.92)';
+      targetCtx.fill();
+      targetCtx.restore();
+
+      // Tactical OSD overlay
+      targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      if (isOffscreen) {
+        targetCtx.fillStyle = '#f59e0b';
+        targetCtx.fillText('FEED: REMOTE [OFFSCREEN]', 12, 17);
+      } else {
+        targetCtx.fillStyle = '#4ade80';
+        targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
+      }
+
+      targetCtx.textAlign = 'right';
+      targetCtx.fillStyle = '#c084fc';
+      targetCtx.fillText('TRK: WORMHOLE', width - 12, 17);
+      targetCtx.fillStyle = '#38bdf8';
+      targetCtx.fillText(`DEST: ${(targetShip.data.targetSystemName || '').toUpperCase()}`, width - 12, 29);
+      targetCtx.textAlign = 'start';
+
+      targetCtx.fillStyle = '#94a3b8';
+      targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
+      targetCtx.textAlign = 'right';
+      targetCtx.fillText(`BRG: ${bearingDeg.toString().padStart(3, '0')}°`, width - 12, height - 9);
+      targetCtx.textAlign = 'start';
+
+      if (targetIdBadge) {
+        targetIdBadge.textContent = `ID #${targetShip.data.id}`;
+      }
+      if (targetHullVal) {
+        targetHullVal.textContent = targetShip.data.targetSystemName || 'Wormhole';
+      }
+      if (targetFactionVal) {
+        targetFactionVal.textContent = `Wormhole -> ${targetShip.data.targetSystemName || 'Unknown'}`;
+        targetFactionVal.style.color = '#c084fc';
+      }
+      if (targetDistVal) {
+        targetDistVal.textContent = `${Math.round(dist).toLocaleString()}m`;
+      }
+      if (targetStateVal) {
+        targetStateVal.textContent = `JUMP (${targetShip.data.fuelCost || WORMHOLE_FUEL_COST} FUEL)`;
+        targetStateVal.style.color = '#c084fc';
+      }
+      if (targetShieldVal) targetShieldVal.textContent = '--';
+      if (targetShieldBar) targetShieldBar.style.width = '0%';
+      if (targetArmorVal) targetArmorVal.textContent = '--';
+      if (targetArmorBar) targetArmorBar.style.width = '0%';
+      return;
+    }
 
     if (targetShip.data.isPlanet) {
       const planetImg = rawImages[targetShip.data.img];
@@ -3865,12 +5411,13 @@ function setup() {
     const ty = Math.round(target.sprite.y);
 
     // Do not render brackets if the target ship or destination is completely off-screen
-    const margin = target.data.isPlanet ? 150 : 50;
+    const isLargeBody = target.data.isPlanet || target.data.isWormhole;
+    const margin = isLargeBody ? 150 : 50;
     if (tx < -margin || tx > GAME_WIDTH + margin || ty < -margin || ty > GAME_HEIGHT + margin) {
       return;
     }
 
-    if (target.data.isPlanet) {
+    if (isLargeBody) {
       const b = 110;
       const arm = 24;
 
@@ -3894,7 +5441,7 @@ function setup() {
       targetBracketGraphics.lineTo(tx - b, ty + b);
       targetBracketGraphics.lineTo(tx - b, ty + b - arm);
 
-      targetBracketGraphics.stroke({ width: 2, color: '#facc15' });
+      targetBracketGraphics.stroke({ width: 2, color: target.data.isWormhole ? '#c084fc' : '#facc15' });
       return;
     }
 
@@ -4461,6 +6008,86 @@ function setup() {
         p.sprite.visible = isVisible;
         if (p.container) {
           p.container.visible = isVisible;
+        }
+      }
+    }
+
+    // Wormhole movement relative to player ship, viewport culling & shimmering distortion animation
+    wormholeAnimTime += delta / 60;
+    if (typeof wormholes !== 'undefined' && wormholes) {
+      for (let i = 0; i < wormholes.length; i++) {
+        const w = wormholes[i];
+        if (!w || !w.sprite) continue;
+        w.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
+        w.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
+
+        const wx = w.sprite.x;
+        const wy = w.sprite.y;
+        const isVisible = (
+          wx >= -WORMHOLE_CULL_MARGIN &&
+          wx <= GAME_WIDTH + WORMHOLE_CULL_MARGIN &&
+          wy >= -WORMHOLE_CULL_MARGIN &&
+          wy <= GAME_HEIGHT + WORMHOLE_CULL_MARGIN
+        );
+        w.sprite.visible = isVisible;
+
+        const vis = w.sprite._wormholeVisual;
+        if (isVisible && vis) {
+          const t = wormholeAnimTime + (vis.phase || 0);
+          if (vis.haloSprite) {
+            vis.haloSprite.rotation += 0.004 * delta;
+            if (vis.haloSprite.scale) {
+              vis.haloSprite.scale.x = 1.0 + 0.045 * Math.sin(t * 2.1);
+              vis.haloSprite.scale.y = 1.0 + 0.045 * Math.cos(t * 1.7);
+            }
+            vis.haloSprite.alpha = 0.78 + 0.16 * Math.sin(t * 2.7);
+          }
+          if (vis.vortexSprite) {
+            vis.vortexSprite.rotation -= 0.012 * delta;
+            if (vis.vortexSprite.scale) {
+              const vs = 1.0 + 0.03 * Math.sin(t * 3.0);
+              vis.vortexSprite.scale.x = vs;
+              vis.vortexSprite.scale.y = vs;
+            }
+          }
+          if (vis.shimmerSprite) {
+            vis.shimmerSprite.rotation += 0.019 * delta;
+            if (vis.shimmerSprite.scale) {
+              vis.shimmerSprite.scale.x = 1.0 + 0.05 * Math.cos(t * 2.5);
+              vis.shimmerSprite.scale.y = 1.0 + 0.05 * Math.sin(t * 2.9);
+            }
+            vis.shimmerSprite.alpha = 0.45 + 0.28 * Math.sin(t * 3.8);
+          }
+          if (vis.displacementSprite) {
+            vis.displacementSprite.x = Math.sin(t * 1.4) * 32;
+            vis.displacementSprite.y = Math.cos(t * 1.1) * 32;
+          }
+          if (vis.ringGraphics && typeof vis.ringGraphics.clear === 'function') {
+            const g = vis.ringGraphics;
+            g.clear();
+            if (typeof g.moveTo === 'function' && typeof g.lineTo === 'function' && typeof g.stroke === 'function') {
+              const ringConfigs = [
+                { baseR: 44, freq1: 3, freq2: 5, amp: 3.5, speed: 2.8, color: 0xc084fc, alpha: 0.65, width: 2 },
+                { baseR: 72, freq1: 4, freq2: 6, amp: 4.5, speed: -2.2, color: 0x38bdf8, alpha: 0.48, width: 1.5 },
+                { baseR: 98, freq1: 3, freq2: 7, amp: 5.0, speed: 1.7, color: 0xa855f7, alpha: 0.42, width: 1.5 },
+              ];
+              const segments = 40;
+              for (let rIdx = 0; rIdx < ringConfigs.length; rIdx++) {
+                const rc = ringConfigs[rIdx];
+                for (let s = 0; s <= segments; s++) {
+                  const theta = (s / segments) * Math.PI * 2;
+                  const distort = Math.sin(theta * rc.freq1 + t * rc.speed) * rc.amp
+                    + Math.cos(theta * rc.freq2 - t * rc.speed * 1.3) * (rc.amp * 0.45);
+                  const rad = rc.baseR + distort;
+                  const rx = Math.cos(theta) * rad;
+                  const ry = Math.sin(theta) * rad;
+                  if (s === 0) g.moveTo(rx, ry);
+                  else g.lineTo(rx, ry);
+                }
+                g.stroke({ width: rc.width, color: rc.color, alpha: rc.alpha });
+              }
+            }
+          }
         }
       }
     }

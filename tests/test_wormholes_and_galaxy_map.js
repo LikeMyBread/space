@@ -1,0 +1,491 @@
+'use strict';
+
+const path = require('path');
+const assert = require('assert');
+const fs = require('fs');
+
+console.log('--- Testing Wormholes, Interstellar Travel, and Galaxy Map ---');
+
+// 1. Verify index.html structure for Pause Tabs & Galaxy Map
+const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+assert(html.includes('id="pause-tab-controls"'), 'index.html must include #pause-tab-controls tab button');
+assert(html.includes('id="pause-tab-map"'), 'index.html must include #pause-tab-map tab button');
+assert(html.includes('id="pause-panel-controls"'), 'index.html must include #pause-panel-controls panel');
+assert(html.includes('id="pause-panel-map"'), 'index.html must include #pause-panel-map panel');
+assert(html.includes('id="galaxy-map-canvas"'), 'index.html must include #galaxy-map-canvas');
+assert(html.includes('id="galaxy-map-info"'), 'index.html must include #galaxy-map-info');
+assert(html.includes('id="status-system-name"'), 'index.html must include #status-system-name');
+assert(html.includes('Galaxy Map'), 'Pause modal must include Galaxy Map tab label');
+assert(html.includes('Open Galaxy Map'), 'Controls tab must document the M shortcut for Galaxy Map');
+assert(html.includes('data/systems.js'), 'index.html must load data/systems.js');
+console.log('✓ index.html pause tabs, Galaxy Map elements, and scripts verified');
+
+// 2. Verify data/systems.js topology & wormhole placement math
+const constantsMod = require('../data/constants.js');
+const keybindingsMod = require('../data/keybindings.js');
+const hullsMod = require('../data/hulls.js');
+const enginesMod = require('../data/engines.js');
+const weaponsMod = require('../data/weapons.js');
+const planetsMod = require('../data/planets.js');
+const systemsMod = require('../data/systems.js');
+const paintsMod = require('../data/paints.js');
+const assetsMod = require('../data/assets.js');
+
+Object.assign(globalThis, constantsMod);
+Object.assign(globalThis, keybindingsMod);
+Object.assign(globalThis, hullsMod);
+Object.assign(globalThis, enginesMod);
+Object.assign(globalThis, weaponsMod);
+Object.assign(globalThis, planetsMod);
+Object.assign(globalThis, systemsMod);
+Object.assign(globalThis, paintsMod);
+Object.assign(globalThis, assetsMod);
+
+const { SYSTEMS_DATA, DEFAULT_SYSTEM_ID, getSystemById, computeWormholePosition } = systemsMod;
+assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length >= 4, 'SYSTEMS_DATA must define multiple star systems');
+const startSys = getSystemById(DEFAULT_SYSTEM_ID);
+assert(startSys, 'Starting system must exist');
+assert(startSys.connections.length >= 2, 'Starting system must connect to at least 2 other systems');
+
+for (const sys of SYSTEMS_DATA) {
+  assert(sys.id && sys.name && typeof sys.x === 'number' && typeof sys.y === 'number', `System ${sys.id} must have id, name, x, y`);
+  assert(Array.isArray(sys.connections) && sys.connections.length > 0, `System ${sys.id} must have wormhole connections`);
+  for (const connId of sys.connections) {
+    const other = getSystemById(connId);
+    assert(other, `Connection ${sys.id} -> ${connId} must point to a valid system`);
+    assert(other.connections.includes(sys.id), `Wormhole connection ${sys.id} <-> ${connId} must be bidirectional`);
+
+    const whPos = computeWormholePosition(sys, other);
+    assert(whPos, 'computeWormholePosition must return coordinates');
+    const distFromCenter = Math.hypot(whPos.worldX, whPos.worldY);
+    assert(
+      Math.abs(distFromCenter - constantsMod.WORMHOLE_DISTANCE) <= constantsMod.WORMHOLE_DISTANCE_SCATTER + 1,
+      `Wormhole ${sys.id} -> ${connId} distance (${distFromCenter.toFixed(1)}m) must be scattered around 10,000m`
+    );
+
+    const expectedAngle = Math.atan2(other.y - sys.y, other.x - sys.x);
+    const actualAngle = Math.atan2(whPos.worldY, whPos.worldX);
+    let angleDiff = actualAngle - expectedAngle;
+    while (angleDiff > Math.PI) angleDiff -= 2 * Math.PI;
+    while (angleDiff < -Math.PI) angleDiff += 2 * Math.PI;
+    assert(
+      Math.abs(angleDiff) <= constantsMod.WORMHOLE_ANGLE_SCATTER + 0.001,
+      `Wormhole ${sys.id} -> ${connId} must lie in the direction of ${connId} on the galaxy map`
+    );
+    assert.strictEqual(whPos.radius, 100, 'Wormhole radius must match planet size (100px)');
+  }
+}
+console.log('✓ Galaxy topology bidirectional and wormholes placed ~10,000m in galaxy-map direction');
+
+// 3. Mock DOM & PIXI for full integration tests with main.js
+const mockElement = (id = '') => {
+  const initialClasses = [];
+  if (id === 'pause-modal' || id === 'planet-modal' || id === 'pause-panel-map') {
+    initialClasses.push('hidden');
+  }
+  if (id === 'pause-tab-controls') {
+    initialClasses.push('active');
+  }
+  const el = {
+    id,
+    style: {},
+    classList: {
+      _classes: new Set(initialClasses),
+      add(c) { this._classes.add(c); },
+      remove(c) { this._classes.delete(c); },
+      contains(c) { return this._classes.has(c); },
+      toggle(c, force) {
+        if (force === true) this._classes.add(c);
+        else if (force === false) this._classes.delete(c);
+        else if (this._classes.has(c)) this._classes.delete(c);
+        else this._classes.add(c);
+      },
+    },
+    _listeners: {},
+    addEventListener(event, fn) {
+      if (!this._listeners[event]) this._listeners[event] = [];
+      this._listeners[event].push(fn);
+    },
+    click(evt = {}) {
+      if (this._listeners['click']) {
+        for (const fn of this._listeners['click']) {
+          fn({
+            target: this,
+            stopPropagation: () => {},
+            clientX: evt.clientX != null ? evt.clientX : 0,
+            clientY: evt.clientY != null ? evt.clientY : 0,
+            ...evt,
+          });
+        }
+      }
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: el.width, height: el.height }),
+    appendChild: () => {},
+    getContext: function () {
+      if (this._ctx) return this._ctx;
+      const ops = [];
+      this._ctx = {
+        _ops: ops,
+        clearRect: () => ops.push({ op: 'clearRect' }),
+        fillRect: () => ops.push({ op: 'fillRect' }),
+        beginPath: () => ops.push({ op: 'beginPath' }),
+        arc: (x, y, r, sa, ea) => ops.push({ op: 'arc', x, y, r }),
+        rect: () => ops.push({ op: 'rect' }),
+        strokeRect: () => ops.push({ op: 'strokeRect' }),
+        clip: () => ops.push({ op: 'clip' }),
+        stroke: function () { ops.push({ op: 'stroke', strokeStyle: this.strokeStyle, lineWidth: this.lineWidth }); },
+        fill: function () { ops.push({ op: 'fill', fillStyle: this.fillStyle }); },
+        moveTo: (x, y) => ops.push({ op: 'moveTo', x, y }),
+        lineTo: (x, y) => ops.push({ op: 'lineTo', x, y }),
+        fillText: (text, x, y) => ops.push({ op: 'fillText', text, x, y }),
+        save: () => ops.push({ op: 'save' }),
+        restore: () => ops.push({ op: 'restore' }),
+        translate: () => {},
+        rotate: () => {},
+        scale: () => {},
+        drawImage: () => {},
+        setLineDash: () => {},
+        createRadialGradient: () => ({ addColorStop: () => {} }),
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        getImageData: () => ({ data: new Uint8ClampedArray(400) }),
+        putImageData: () => {},
+        strokeStyle: '#ffffff',
+        fillStyle: '#ffffff',
+        lineWidth: 1,
+        font: '',
+        textAlign: 'start',
+        textBaseline: 'alphabetic',
+      };
+      return this._ctx;
+    },
+    textContent: '',
+    innerHTML: '',
+    className: '',
+    value: '',
+    src: '',
+    blur: () => {},
+    width: id === 'galaxy-map-canvas' ? 632 : (id === 'radar-canvas' || id === 'target-canvas' ? 220 : 1000),
+    height: id === 'galaxy-map-canvas' ? 295 : (id === 'radar-canvas' ? 200 : (id === 'target-canvas' ? 170 : 600)),
+  };
+  return el;
+};
+
+const domMap = new Map();
+global.document = {
+  getElementById: (id) => {
+    if (!domMap.has(id)) domMap.set(id, mockElement(id));
+    return domMap.get(id);
+  },
+  createElement: (tag) => mockElement(tag),
+};
+
+const windowListeners = {};
+global.window = {
+  addEventListener: (event, fn) => {
+    if (!windowListeners[event]) windowListeners[event] = [];
+    windowListeners[event].push(fn);
+  },
+  removeEventListener: () => {},
+};
+global.window.window = global.window;
+global.setTimeout = () => 1;
+global.clearTimeout = () => {};
+
+class MockContainer {
+  constructor() {
+    this.children = [];
+    this.x = 0;
+    this.y = 0;
+    this.rotation = 0;
+    this.alpha = 1;
+    this.visible = true;
+    this.parent = null;
+    this.scale = { x: 1, y: 1, set: (v) => { this.scale.x = v; this.scale.y = v; } };
+    this.pivot = { x: 0, y: 0, set: (x, y) => { this.pivot.x = x; this.pivot.y = y; } };
+    this.position = {
+      get x() { return this._owner.x; },
+      set x(v) { this._owner.x = v; },
+      get y() { return this._owner.y; },
+      set y(v) { this._owner.y = v; },
+      set: (x, y) => { this.x = x; this.y = y; },
+      _owner: this,
+    };
+  }
+  addChild(child) {
+    this.children.push(child);
+    if (child && typeof child === 'object') child.parent = this;
+    return child;
+  }
+  removeChild(child) {
+    const idx = this.children.indexOf(child);
+    if (idx !== -1) this.children.splice(idx, 1);
+    if (child && typeof child === 'object') child.parent = null;
+    return child;
+  }
+  destroy() {
+    this.children.length = 0;
+  }
+}
+
+class MockSprite extends MockContainer {
+  constructor(texture) {
+    super();
+    this.texture = texture;
+    this.anchor = { x: 0.5, y: 0.5, set: (x, y) => { this.anchor.x = x; this.anchor.y = y != null ? y : x; } };
+    this.tint = 0xffffff;
+  }
+}
+
+class MockGraphics extends MockContainer {
+  constructor() {
+    super();
+    this._drawCount = 0;
+  }
+  clear() { this._drawCount = 0; return this; }
+  moveTo() { return this; }
+  lineTo() { return this; }
+  circle() { return this; }
+  rect() { return this; }
+  stroke() { this._drawCount++; return this; }
+  fill() { this._drawCount++; return this; }
+}
+
+global.PIXI = {
+  Application: class {
+    constructor() {
+      this.canvas = mockElement('canvas');
+      this.stage = new MockContainer();
+      this.ticker = { add: () => {}, FPS: 60 };
+    }
+    init() { return Promise.resolve(); }
+  },
+  Container: MockContainer,
+  Sprite: MockSprite,
+  Graphics: MockGraphics,
+  Assets: {
+    load: async () => {},
+    get: () => ({ width: 200, height: 200 }),
+  },
+  Texture: {
+    from: () => ({ width: 200, height: 200 }),
+    WHITE: { width: 3, height: 3 },
+  },
+};
+
+let code = fs.readFileSync(path.resolve(__dirname, '../main.js'), 'utf-8');
+code = code.replace('const rawImages = {};', 'const rawImages = new Proxy({}, { get: () => ({ width: 200, height: 200 }) });');
+code = code.replace('let app;', 'var app = global.app;');
+code = code.replace(/init\(\)\.catch[\s\S]*$/, '');
+
+global.app = {
+  canvas: mockElement('canvas'),
+  stage: new PIXI.Container(),
+  ticker: { add: () => {}, FPS: 60 },
+};
+global.app.canvas.width = 1000;
+global.app.canvas.height = 600;
+
+const runCode = new Function(`
+  ${code}
+  return { setup, handleKeydown, pauseGame, unpauseGame, setPauseTab };
+`);
+const exp = runCode();
+exp.setup();
+
+function pressKey(codeVal, keyVal, keyCodeVal) {
+  let prevented = false;
+  exp.handleKeydown({
+    target: { tagName: 'BODY' },
+    code: codeVal,
+    key: keyVal,
+    keyCode: keyCodeVal,
+    preventDefault: () => { prevented = true; },
+  });
+  return prevented;
+}
+
+const playerShip = global.window.playerShip;
+const gameLoop = global.window.gameLoop;
+const pauseModalEl = document.getElementById('pause-modal');
+const controlsTabBtn = document.getElementById('pause-tab-controls');
+const mapTabBtn = document.getElementById('pause-tab-map');
+const controlsPanel = document.getElementById('pause-panel-controls');
+const mapPanel = document.getElementById('pause-panel-map');
+const mapCanvas = document.getElementById('galaxy-map-canvas');
+const notifEl = document.getElementById('game-notification');
+const fuelValEl = document.getElementById('fuel-val');
+const systemNameEl = document.getElementById('status-system-name');
+
+// 4. Test Wormholes Spawned & Shimmer Animation
+console.log('Testing wormhole spawning, size, culling, and shimmer animation...');
+const initialWormholes = global.window.wormholes;
+assert.strictEqual(initialWormholes.length, startSys.connections.length, 'Wormhole count must match connected systems');
+
+const firstWh = initialWormholes[0];
+assert.strictEqual(firstWh.data.isWormhole, true, 'Wormhole data.isWormhole must be true');
+assert.strictEqual(firstWh.data.radius, 100, 'Wormhole radius must match planet radius (100px)');
+assert(firstWh.sprite._wormholeVisual, 'Wormhole must have shimmering visual sub-layers');
+assert(firstWh.sprite._wormholeVisual.haloSprite, 'Wormhole must have haloSprite');
+assert(firstWh.sprite._wormholeVisual.vortexSprite, 'Wormhole must have vortexSprite');
+assert(firstWh.sprite._wormholeVisual.shimmerSprite, 'Wormhole must have shimmerSprite');
+assert(firstWh.sprite._wormholeVisual.ringGraphics, 'Wormhole must have animated ringGraphics');
+
+// Far away at ~10,000m -> should be culled on gameLoop
+gameLoop(1);
+assert.strictEqual(firstWh.sprite.visible, false, 'Wormhole at ~10,000m should be frustum-culled offscreen');
+
+// Move wormhole into viewport and run gameLoop -> should animate shimmer & distortion rings
+const savedX = firstWh.sprite.x;
+const savedY = firstWh.sprite.y;
+firstWh.sprite.x = 500;
+firstWh.sprite.y = 300;
+const prevVortexRot = firstWh.sprite._wormholeVisual.vortexSprite.rotation;
+const prevShimmerRot = firstWh.sprite._wormholeVisual.shimmerSprite.rotation;
+gameLoop(1);
+assert.strictEqual(firstWh.sprite.visible, true, 'Wormhole inside viewport must be visible');
+assert.notStrictEqual(firstWh.sprite._wormholeVisual.vortexSprite.rotation, prevVortexRot, 'Vortex layer must rotate to animate distortion');
+assert.notStrictEqual(firstWh.sprite._wormholeVisual.shimmerSprite.rotation, prevShimmerRot, 'Shimmer layer must counter-rotate');
+assert(firstWh.sprite._wormholeVisual.ringGraphics._drawCount >= 3, 'Distorted lensing rings must draw each visible frame');
+firstWh.sprite.x = savedX;
+firstWh.sprite.y = savedY;
+console.log('✓ Wormholes spawn with planet-sized shimmering visuals, cull offscreen, and animate onscreen');
+
+// 5. Test Pause Screen Tabs & "M" Key Shortcut
+console.log('Testing Pause Screen tabs and M shortcut...');
+assert.strictEqual(global.window.isGamePaused, false, 'Game starts unpaused');
+
+// Verify browser-equivalent aliasing where window === globalThis does not cause recursion
+globalThis.computeWormholePosition = global.window.computeWormholePosition;
+global.window.drawGalaxyMap();
+
+// Press M -> opens pause modal directly to Galaxy Map tab
+const mPrevented = pressKey('KeyM', 'm', 77);
+assert(mPrevented, 'M key should preventDefault');
+assert.strictEqual(global.window.isGamePaused, true, 'Pressing M must pause the game');
+assert.strictEqual(global.window.activePauseTab, 'map', 'Pressing M must open the Galaxy Map tab');
+assert(!pauseModalEl.classList.contains('hidden'), 'Pause modal must be visible');
+assert(!mapPanel.classList.contains('hidden'), 'Galaxy Map panel must be visible');
+assert(controlsPanel.classList.contains('hidden'), 'Controls panel must be hidden when Map tab is active');
+assert(mapTabBtn.classList.contains('active'), 'Galaxy Map tab button must be active');
+assert(!controlsTabBtn.classList.contains('active'), 'Controls tab button must not be active');
+
+// Verify Galaxy Map canvas rendered all system names
+const mapTexts = mapCanvas.getContext('2d')._ops.filter((o) => o.op === 'fillText').map((o) => o.text);
+for (const sys of SYSTEMS_DATA) {
+  assert(mapTexts.includes(sys.name), `Galaxy Map must render system name "${sys.name}"`);
+}
+assert(mapTexts.includes('YOU ARE HERE'), 'Galaxy Map must mark current system');
+
+// Switch to Controls tab via click
+controlsTabBtn.click();
+assert.strictEqual(global.window.activePauseTab, 'controls', 'Clicking Controls tab must activate controls');
+assert(!controlsPanel.classList.contains('hidden'), 'Controls panel must be visible');
+assert(mapPanel.classList.contains('hidden'), 'Map panel must be hidden');
+
+// Press M while on Controls tab -> switches to Galaxy Map tab
+pressKey('KeyM', 'm', 77);
+assert.strictEqual(global.window.isGamePaused, true, 'Game stays paused when switching from Controls to Map with M');
+assert.strictEqual(global.window.activePauseTab, 'map', 'Pressing M on Controls tab switches to Map tab');
+
+// Press M while on Galaxy Map tab -> closes pause screen & unpauses
+pressKey('KeyM', 'm', 77);
+assert.strictEqual(global.window.isGamePaused, false, 'Pressing M again while on Map tab unpauses');
+assert(pauseModalEl.classList.contains('hidden'), 'Pause modal must hide when unpaused');
+
+// Press Escape -> opens pause modal to Controls tab
+pressKey('Escape', 'Escape', 27);
+assert.strictEqual(global.window.isGamePaused, true, 'Escape pauses the game');
+assert.strictEqual(global.window.activePauseTab, 'controls', 'Escape opens Controls tab by default');
+pressKey('Escape', 'Escape', 27);
+assert.strictEqual(global.window.isGamePaused, false, 'Escape again unpauses');
+console.log('✓ Pause modal Controls & Galaxy Map tabs and M/Escape shortcuts work seamlessly');
+
+// 6. Test Radar & Target Monitor support for Wormholes
+console.log('Testing wormhole radar plotting and target monitor...');
+const allTargets = global.window.getAllTargets();
+assert(allTargets.some((t) => t.data && t.data.isWormhole), 'getAllTargets must include wormholes');
+
+const radarCanvas = document.getElementById('radar-canvas');
+const radarCtx = radarCanvas.getContext('2d');
+radarCtx._ops.length = 0;
+global.window.drawRadar(1);
+const purpleStrokes = radarCtx._ops.filter((o) => o.op === 'stroke' && o.strokeStyle === '#c084fc');
+assert(purpleStrokes.length >= initialWormholes.length, 'Radar must plot each wormhole with purple hollow rings');
+
+// Select wormhole as target and drawTargetView
+global.window.currentTargetId = firstWh.data.id;
+const targetCanvas = document.getElementById('target-canvas');
+const targetCtx = targetCanvas.getContext('2d');
+targetCtx._ops.length = 0;
+global.window.drawTargetView();
+const targetTexts = targetCtx._ops.filter((o) => o.op === 'fillText').map((o) => o.text);
+assert(targetTexts.some((t) => t.includes('TRK: WORMHOLE')), 'Target monitor OSD must display TRK: WORMHOLE');
+assert(targetTexts.some((t) => t.includes(`DEST: ${firstWh.data.targetSystemName.toUpperCase()}`)), 'Target monitor must display wormhole destination');
+console.log('✓ Wormholes render on radar and Target Monitor cleanly');
+
+// 7. Test Entering a Wormhole via Landing Button (L) + Jump Fuel Consumption + System Transition
+console.log('Testing wormhole entry via L key, jump fuel consumption, and system travel...');
+assert.strictEqual(global.window.currentSystemId, DEFAULT_SYSTEM_ID, 'Player starts in default system');
+assert.strictEqual(playerShip.data.jumpFuel, 3, 'Player starts with 3 units of jump fuel');
+
+const targetDestId = firstWh.data.targetSystemId;
+const targetDestName = firstWh.data.targetSystemName;
+
+// Move player directly onto the wormhole (pivot overlap)
+firstWh.sprite.x = playerShip.sprite.x + 20;
+firstWh.sprite.y = playerShip.sprite.y - 15;
+
+// Press L (landing button) to enter the wormhole
+pressKey('KeyL', 'l', 76);
+
+assert.strictEqual(global.window.currentSystemId, targetDestId, `Entering wormhole must transport player to ${targetDestId}`);
+assert.strictEqual(playerShip.data.jumpFuel, 2, 'Entering wormhole must consume 1 unit of jump fuel (3 -> 2)');
+assert.strictEqual(fuelValEl.textContent, '2 / 3', 'HUD jump fuel display must reflect consumed fuel');
+assert.strictEqual(systemNameEl.textContent, targetDestName, 'HUD system name must update to new system');
+assert(notifEl.textContent.includes(targetDestName), 'Notification must announce arrival in destination system');
+
+// Verify player emerged at the return wormhole leading back to DEFAULT_SYSTEM_ID
+const returnWh = global.window.wormholes.find((w) => w.data.targetSystemId === DEFAULT_SYSTEM_ID);
+assert(returnWh, 'Destination system must contain a return wormhole back to starting system');
+const distToReturnWh = Math.hypot(returnWh.sprite.x - playerShip.sprite.x, returnWh.sprite.y - playerShip.sprite.y);
+assert(distToReturnWh < 1, `Player must emerge at the return wormhole (dist=${distToReturnWh})`);
+
+// Test insufficient jump fuel blocks wormhole entry
+playerShip.data.jumpFuel = 0;
+pressKey('KeyL', 'l', 76);
+assert.strictEqual(global.window.currentSystemId, targetDestId, 'Cannot enter wormhole with 0 jump fuel');
+assert.strictEqual(playerShip.data.jumpFuel, 0, 'Jump fuel must remain 0');
+assert(
+  notifEl.textContent.toLowerCase().includes('jump fuel'),
+  `Expected insufficient fuel notification, got "${notifEl.textContent}"`
+);
+
+// Test landing on a settled destination planet and buying jump fuel via Refuel button
+const settledPlanet = global.window.planets.find((p) => p.data && p.data.settled) || global.window.planets[0];
+assert(settledPlanet && settledPlanet.data.settled, 'Destination system must have a settled planet for refueling');
+settledPlanet.sprite.x = playerShip.sprite.x;
+settledPlanet.sprite.y = playerShip.sprite.y;
+playerShip.data.vx = 0;
+playerShip.data.vy = 0;
+// Move return wormhole away so planet is the closest overlapping body
+returnWh.sprite.x = playerShip.sprite.x + 5000;
+pressKey('KeyL', 'l', 76);
+assert.strictEqual(global.window.isLanded, true, 'Player should land on destination planet');
+const refuelBtn = document.getElementById('planet-refuel-btn');
+assert(!refuelBtn.classList.contains('hidden'), 'Refuel button must be visible on settled planet');
+const creditsBeforeRefuel = playerShip.data.credits;
+refuelBtn.click();
+assert.strictEqual(playerShip.data.jumpFuel, 1, 'Clicking Refuel button on settled planet purchases 1 unit of jump fuel');
+assert.strictEqual(playerShip.data.credits, creditsBeforeRefuel - settledPlanet.data.fuelPrice, 'Refueling deducts planet fuelPrice from credits');
+global.window.departPlanet();
+
+// Jump back through return wormhole to starting system
+returnWh.sprite.x = playerShip.sprite.x;
+returnWh.sprite.y = playerShip.sprite.y;
+settledPlanet.sprite.x = playerShip.sprite.x + 5000;
+pressKey('KeyL', 'l', 76);
+assert.strictEqual(global.window.currentSystemId, DEFAULT_SYSTEM_ID, 'Player can jump back to starting system');
+assert.strictEqual(playerShip.data.jumpFuel, 0, 'Return jump consumes 1 unit of jump fuel');
+
+console.log('✓ Wormhole entry consumes 1 jump fuel, blocks at 0 fuel, and transitions smoothly between systems');
+console.log('\n--- All Wormhole & Galaxy Map tests passed! ---');

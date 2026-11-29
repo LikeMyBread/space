@@ -21,7 +21,9 @@
     const hulls = require('./hulls.js');
     const engines = require('./engines.js');
     const weapons = require('./weapons.js');
+    const goods = require('./goods.js');
     const planets = require('./planets.js');
+    const systems = require('./systems.js');
     const paints = require('./paints.js');
     const assets = require('./assets.js');
 
@@ -31,7 +33,9 @@
       ...hulls,
       ...engines,
       ...weapons,
+      ...goods,
       ...planets,
+      ...systems,
       ...paints,
       ...assets,
     };
@@ -44,7 +48,10 @@
     HULLS_DATA: (typeof globalThis !== 'undefined' && globalThis.HULLS_DATA) || [],
     ENGINES_DATA: (typeof globalThis !== 'undefined' && globalThis.ENGINES_DATA) || [],
     WEAPONS_DATA: (typeof globalThis !== 'undefined' && globalThis.WEAPONS_DATA) || {},
+    GOODS_DATA: (typeof globalThis !== 'undefined' && globalThis.GOODS_DATA) || [],
     PLANETS_DATA: (typeof globalThis !== 'undefined' && globalThis.PLANETS_DATA) || [],
+    SYSTEMS_DATA: (typeof globalThis !== 'undefined' && globalThis.SYSTEMS_DATA) || [],
+    DEFAULT_SYSTEM_ID: (typeof globalThis !== 'undefined' && globalThis.DEFAULT_SYSTEM_ID) || 'spice',
     FACTION_PAINTS: (typeof globalThis !== 'undefined' && globalThis.FACTION_PAINTS) || [],
     ASSET_PATHS: (typeof globalThis !== 'undefined' && globalThis.ASSET_PATHS) || [],
   };

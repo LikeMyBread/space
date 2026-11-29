@@ -31,6 +31,18 @@
   const DEFAULT_SHIELD_REGEN_RATE = 0.5; // points per second
   const LANDING_SPEED_LIMIT = 10; // m/s (px/s) maximum speed to land on planets
 
+  // Wormholes & interstellar travel
+  const WORMHOLE_DISTANCE = 10000; // meters (px) average distance from system center
+  const WORMHOLE_DISTANCE_SCATTER = 800; // +/- meters scatter around WORMHOLE_DISTANCE
+  const WORMHOLE_ANGLE_SCATTER = 0.06; // +/- radians scatter around galaxy map bearing
+  const WORMHOLE_RADIUS = 100; // px (~same size as a planet)
+  const WORMHOLE_FUEL_COST = 1; // units of jump fuel consumed per wormhole transit
+  const WORMHOLE_CULL_MARGIN = 160; // px offscreen culling margin for wormholes
+
+  // Economy & trading
+  const STARTING_CREDITS = 2000; // starting player credit balance
+  const DEFAULT_FUEL_PRICE = 60; // default credits per jump fuel unit on settled planets
+
   // Visual debugging overlays
   const PIVOT_SIZE = 3; // px size of pivot highlight
   const PIVOT_HALF = Math.floor(PIVOT_SIZE / 2);
@@ -71,6 +83,14 @@
     DISABLED_ARMOR_THRESHOLD,
     DEFAULT_SHIELD_REGEN_RATE,
     LANDING_SPEED_LIMIT,
+    WORMHOLE_DISTANCE,
+    WORMHOLE_DISTANCE_SCATTER,
+    WORMHOLE_ANGLE_SCATTER,
+    WORMHOLE_RADIUS,
+    WORMHOLE_FUEL_COST,
+    WORMHOLE_CULL_MARGIN,
+    STARTING_CREDITS,
+    DEFAULT_FUEL_PRICE,
     PIVOT_SIZE,
     PIVOT_HALF,
     RADAR_MAX_DIST,

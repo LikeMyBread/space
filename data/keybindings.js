@@ -52,9 +52,14 @@
       keyCodes: [88],
     },
     land: {
-      name: 'Land on Planet',
+      name: 'Land / Enter Wormhole',
       keys: ['KeyL', 'l'],
       keyCodes: [76],
+    },
+    map: {
+      name: 'Galaxy Map',
+      keys: ['KeyM', 'm'],
+      keyCodes: [77],
     },
     pause: {
       name: 'Pause / Controls',

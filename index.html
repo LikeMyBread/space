@@ -221,6 +221,43 @@
       font-weight: 600;
     }
 
+    .cargo-manifest-section {
+      margin-top: 4px;
+      padding-top: 6px;
+      border-top: 1px solid #142238;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    #status-cargo-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 120px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+    }
+
+    .cargo-item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #cbd5e1;
+      padding: 1px 0;
+    }
+
+    .cargo-item-qty {
+      color: #38bdf8;
+      font-weight: 600;
+    }
+
+    .cargo-empty {
+      color: #475569;
+      font-style: italic;
+    }
+
     #sidebar-panel {
       width: 244px;
       display: flex;
@@ -645,18 +682,19 @@
       border: 1px solid #1a2942;
       border-radius: 12px;
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), 0 0 20px rgba(56, 189, 248, 0.15);
-      width: 580px;
-      max-width: 90%;
+      width: 860px;
+      max-width: 95%;
+      max-height: 564px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 24px 30px 28px;
+      padding: 16px 24px 18px;
       box-sizing: border-box;
-      gap: 16px;
+      gap: 10px;
     }
 
     .planet-modal-title {
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 700;
       letter-spacing: 0.08em;
       text-transform: uppercase;
@@ -664,15 +702,102 @@
       text-align: center;
       border-bottom: 1px solid #1a2942;
       width: 100%;
-      padding-bottom: 12px;
+      padding-bottom: 8px;
+    }
+
+    .planet-status-strip {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 6px;
+      padding: 6px 12px;
+      box-sizing: border-box;
+    }
+
+    .planet-settled-badge {
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+
+    .planet-settled-badge.settled {
+      color: #34d399;
+      background: #06281e;
+      border: 1px solid #059669;
+    }
+
+    .planet-settled-badge.unsettled {
+      color: #fbbf24;
+      background: #2b1d06;
+      border: 1px solid #d97706;
+    }
+
+    .planet-strip-metrics {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: #cbd5e1;
+    }
+
+    .planet-tabs {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .planet-tab-btn {
+      flex: 1;
+      background: #060d17;
+      color: #94a3b8;
+      border: 1px solid #1a2942;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .planet-tab-btn:hover {
+      background: #0e1e36;
+      color: #e2e8f0;
+    }
+
+    .planet-tab-btn.active {
+      background: #0f2c4d;
+      color: #38bdf8;
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+    }
+
+    .planet-tab-panel {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .planet-tab-panel.hidden {
+      display: none;
     }
 
     .planet-modal-body {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 16px;
+      gap: 14px;
       width: 100%;
+      padding: 12px 0;
     }
 
     .planet-modal-image {
@@ -688,22 +813,188 @@
       color: #94a3b8;
       text-align: justify;
       margin: 0;
+      max-width: 560px;
       font-style: italic;
+    }
+
+    /* Two-column Trade View */
+    .trade-columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .trade-column {
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      height: 315px;
+    }
+
+    .trade-column-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #142238;
+      padding-bottom: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: #38bdf8;
+    }
+
+    .trade-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      overflow-y: auto;
+      flex: 1;
+      padding-right: 2px;
+    }
+
+    .trade-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: #0a1628;
+      border: 1px solid #15253e;
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+    }
+
+    .trade-row-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .trade-good-name {
+      font-weight: 700;
+      color: #f1f5f9;
+      font-size: 12px;
+    }
+
+    .trade-good-meta {
+      color: #94a3b8;
+      font-size: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .trade-price-tag {
+      color: #fbbf24;
+      font-weight: 600;
+    }
+
+    .profit-pos {
+      color: #4ade80;
+      font-weight: 700;
+    }
+
+    .profit-neg {
+      color: #f87171;
+      font-weight: 700;
+    }
+
+    .profit-flat {
+      color: #94a3b8;
+      font-weight: 600;
+    }
+
+    .trade-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .trade-btn {
+      background: #132a47;
+      color: #e2e8f0;
+      border: 1px solid #2b507e;
+      border-radius: 4px;
+      padding: 4px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .trade-btn:hover:not(:disabled) {
+      background: #1e4b7a;
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+
+    .trade-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    .trade-empty-msg {
+      color: #64748b;
+      font-size: 12px;
+      font-style: italic;
+      text-align: center;
+      padding: 28px 10px;
     }
 
     .planet-modal-footer {
       width: 100%;
       display: flex;
       justify-content: center;
-      padding-top: 8px;
+      align-items: center;
+      gap: 14px;
+      padding-top: 4px;
+    }
+
+    .btn-refuel {
+      background: #4c1d95;
+      border-color: #a855f7;
+      color: #ffffff;
+      padding: 9px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      border-radius: 6px;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(168, 85, 247, 0.3);
+      transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
+    }
+
+    .btn-refuel:hover:not(:disabled) {
+      background: #6d28d9;
+      box-shadow: 0 0 18px rgba(168, 85, 247, 0.55);
+    }
+
+    .btn-refuel:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .btn-refuel.hidden {
+      display: none;
     }
 
     .btn-depart {
       background: #0f3d64;
       border-color: #38bdf8;
       color: #ffffff;
-      padding: 10px 32px;
-      font-size: 15px;
+      padding: 9px 30px;
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: 0.05em;
       border-radius: 6px;
@@ -747,45 +1038,108 @@
       border: 1px solid #1a2942;
       border-radius: 12px;
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), 0 0 20px rgba(56, 189, 248, 0.15);
-      width: 620px;
-      max-width: 90%;
+      width: 680px;
+      max-width: 94%;
+      max-height: 560px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 24px 30px 26px;
+      padding: 16px 24px 18px;
       box-sizing: border-box;
-      gap: 16px;
+      gap: 10px;
+    }
+
+    .pause-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      border-bottom: 1px solid #1a2942;
+      padding-bottom: 10px;
     }
 
     .pause-modal-title {
-      font-size: 24px;
+      font-size: 20px;
       font-weight: 700;
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: #f1f5f9;
-      text-align: center;
-      border-bottom: 1px solid #1a2942;
+    }
+
+    .pause-system-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: #c084fc;
+      background: #1b0f33;
+      border: 1px solid #6b21a8;
+      border-radius: 4px;
+      padding: 3px 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .pause-tabs {
+      display: flex;
+      gap: 8px;
       width: 100%;
-      padding-bottom: 12px;
+    }
+
+    .pause-tab-btn {
+      flex: 1;
+      background: #060d17;
+      color: #94a3b8;
+      border: 1px solid #1a2942;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .pause-tab-btn:hover {
+      background: #0e1e36;
+      color: #e2e8f0;
+    }
+
+    .pause-tab-btn.active {
+      background: #0f2c4d;
+      color: #38bdf8;
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+    }
+
+    .pause-tab-panel {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pause-tab-panel.hidden {
+      display: none;
     }
 
     .pause-modal-subtitle {
-      font-size: 13px;
+      font-size: 12px;
       color: #94a3b8;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      margin-top: -6px;
     }
 
     .pause-bindings-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 4px;
       width: 100%;
       background: #060d17;
       border: 1px solid #142238;
       border-radius: 8px;
-      padding: 14px 18px;
+      padding: 10px 16px;
       box-sizing: border-box;
     }
 
@@ -793,7 +1147,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 4px 0;
+      padding: 3px 0;
       border-bottom: 1px solid #0f1c2e;
     }
 
@@ -821,24 +1175,80 @@
       background: #0c2038;
       border: 1px solid #1e3a5f;
       border-radius: 4px;
-      padding: 3px 8px;
+      padding: 2px 7px;
       letter-spacing: 0.04em;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    }
+
+    #galaxy-map-canvas {
+      width: 632px;
+      height: 295px;
+      background: #030814;
+      border: 1px solid #1a2942;
+      border-radius: 8px;
+      cursor: pointer;
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.8);
+    }
+
+    #galaxy-map-info {
+      width: 100%;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      padding: 9px 14px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .map-info-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .map-info-name {
+      font-weight: 700;
+      color: #f1f5f9;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .map-info-meta {
+      color: #a855f7;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .map-info-desc {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.4;
+      margin: 0;
+    }
+
+    .map-info-routes {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #38bdf8;
     }
 
     .pause-modal-footer {
       width: 100%;
       display: flex;
       justify-content: center;
-      padding-top: 4px;
+      padding-top: 2px;
     }
 
     .btn-resume {
       background: #0f3d64;
       border-color: #38bdf8;
       color: #ffffff;
-      padding: 10px 32px;
-      font-size: 15px;
+      padding: 8px 28px;
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: 0.05em;
       border-radius: 6px;
@@ -917,6 +1327,10 @@
       <!-- Ship System Readout -->
       <div class="status-specs">
         <div class="spec-row">
+          <span class="spec-label">SYSTEM:</span>
+          <span id="status-system-name" class="spec-val" style="color: #c084fc;">Spice</span>
+        </div>
+        <div class="spec-row">
           <span class="spec-label">HULL:</span>
           <span id="status-hull-name" class="spec-val">Anvil</span>
         </div>
@@ -932,6 +1346,19 @@
           <span class="spec-label">TOTAL MASS:</span>
           <span id="status-mass-val" class="spec-val">23,500 kg</span>
         </div>
+        <div class="spec-row">
+          <span class="spec-label">CREDITS:</span>
+          <span id="status-credits-val" class="spec-val" style="color: #fbbf24;">2,000 cr</span>
+        </div>
+        <div class="cargo-manifest-section">
+          <div class="spec-row">
+            <span class="spec-label">CARGO:</span>
+            <span id="status-cargo-val" class="spec-val">0 / 200 kg</span>
+          </div>
+          <div id="status-cargo-list">
+            <div class="cargo-empty">Empty</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -941,59 +1368,116 @@
       <div id="planet-modal" class="hidden">
         <div class="planet-modal-content">
           <div id="planet-modal-title" class="planet-modal-title"></div>
-          <div class="planet-modal-body">
-            <img id="planet-modal-image" class="planet-modal-image" src="" alt="Planet">
-            <p id="planet-modal-description" class="planet-modal-description"></p>
+          <div class="planet-status-strip">
+            <span id="planet-settled-badge" class="planet-settled-badge settled">SETTLED PORT</span>
+            <div class="planet-strip-metrics">
+              <span>CREDITS: <strong id="trade-player-credits" style="color: #fbbf24;">2,000 cr</strong></span>
+              <span>CARGO: <strong id="trade-cargo-usage" style="color: #38bdf8;">0 / 200 kg</strong></span>
+              <span>FUEL: <strong id="planet-fuel-status" style="color: #c084fc;">3 / 3</strong></span>
+            </div>
+          </div>
+          <div class="planet-tabs" role="tablist">
+            <button id="planet-tab-overview" class="planet-tab-btn active" type="button" role="tab" data-tab="overview">Overview</button>
+            <button id="planet-tab-trade" class="planet-tab-btn" type="button" role="tab" data-tab="trade">Trade</button>
+          </div>
+          <div id="planet-panel-overview" class="planet-tab-panel" role="tabpanel">
+            <div class="planet-modal-body">
+              <img id="planet-modal-image" class="planet-modal-image" src="" alt="Planet">
+              <p id="planet-modal-description" class="planet-modal-description"></p>
+            </div>
+          </div>
+          <div id="planet-panel-trade" class="planet-tab-panel hidden" role="tabpanel">
+            <div class="trade-columns">
+              <div id="trade-planet-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Planet Market</span>
+                  <span>Price / Stock</span>
+                </div>
+                <div id="trade-planet-list" class="trade-list"></div>
+              </div>
+              <div id="trade-player-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Your Inventory</span>
+                  <span>Avg Paid / Sell</span>
+                </div>
+                <div id="trade-player-list" class="trade-list"></div>
+              </div>
+            </div>
           </div>
           <div class="planet-modal-footer">
+            <button id="planet-refuel-btn" class="btn btn-refuel hidden" type="button">Refuel</button>
             <button id="planet-depart-btn" class="btn btn-depart" type="button">Depart</button>
           </div>
         </div>
       </div>
       <div id="pause-modal" class="hidden">
         <div class="pause-modal-content">
-          <div class="pause-modal-title">GAME PAUSED</div>
-          <div class="pause-modal-subtitle">Flight & Tactical Controls</div>
-          <div class="pause-bindings-list">
-            <div class="binding-row">
-              <span class="binding-action">Thrust Forward</span>
-              <div class="binding-keys"><kbd class="key-badge">↑</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Up Arrow</kbd></div>
+          <div class="pause-modal-header">
+            <div class="pause-modal-title">GAME PAUSED</div>
+            <span id="pause-system-badge" class="pause-system-badge">SYSTEM: SPICE</span>
+          </div>
+          <div class="pause-tabs" role="tablist">
+            <button id="pause-tab-controls" class="pause-tab-btn active" type="button" role="tab" data-tab="controls">Controls</button>
+            <button id="pause-tab-map" class="pause-tab-btn" type="button" role="tab" data-tab="map">Galaxy Map</button>
+          </div>
+          <div id="pause-panel-controls" class="pause-tab-panel" role="tabpanel">
+            <div class="pause-modal-subtitle">Flight & Tactical Controls</div>
+            <div class="pause-bindings-list">
+              <div class="binding-row">
+                <span class="binding-action">Thrust Forward</span>
+                <div class="binding-keys"><kbd class="key-badge">↑</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Up Arrow</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Reverse / Brake</span>
+                <div class="binding-keys"><kbd class="key-badge">↓</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Down Arrow</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Turn Left</span>
+                <div class="binding-keys"><kbd class="key-badge">←</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Left Arrow</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Turn Right</span>
+                <div class="binding-keys"><kbd class="key-badge">→</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Right Arrow</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Fire Primary Weapons</span>
+                <div class="binding-keys"><kbd class="key-badge">Space</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Cycle Target (Next / Prev)</span>
+                <div class="binding-keys"><kbd class="key-badge">Tab</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">Shift + Tab</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Target Nearest Hostile</span>
+                <div class="binding-keys"><kbd class="key-badge">X</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Land on Planet / Enter Wormhole</span>
+                <div class="binding-keys"><kbd class="key-badge">L</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Open Galaxy Map</span>
+                <div class="binding-keys"><kbd class="key-badge">M</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Pause / Resume Game</span>
+                <div class="binding-keys"><kbd class="key-badge">Esc</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Direct Radar / Canvas Targeting</span>
+                <div class="binding-keys"><kbd class="key-badge">Click Ship or Radar Dot</kbd></div>
+              </div>
             </div>
-            <div class="binding-row">
-              <span class="binding-action">Reverse / Brake</span>
-              <div class="binding-keys"><kbd class="key-badge">↓</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Down Arrow</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Turn Left</span>
-              <div class="binding-keys"><kbd class="key-badge">←</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Left Arrow</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Turn Right</span>
-              <div class="binding-keys"><kbd class="key-badge">→</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">Right Arrow</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Fire Primary Weapons</span>
-              <div class="binding-keys"><kbd class="key-badge">Space</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Cycle Target (Next / Prev)</span>
-              <div class="binding-keys"><kbd class="key-badge">Tab</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">Shift + Tab</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Target Nearest Hostile</span>
-              <div class="binding-keys"><kbd class="key-badge">X</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Land on Planet</span>
-              <div class="binding-keys"><kbd class="key-badge">L</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Pause / Resume Game</span>
-              <div class="binding-keys"><kbd class="key-badge">Esc</kbd></div>
-            </div>
-            <div class="binding-row">
-              <span class="binding-action">Direct Radar / Canvas Targeting</span>
-              <div class="binding-keys"><kbd class="key-badge">Click Ship or Radar Dot</kbd></div>
+          </div>
+          <div id="pause-panel-map" class="pause-tab-panel hidden" role="tabpanel">
+            <canvas id="galaxy-map-canvas" width="632" height="295"></canvas>
+            <div id="galaxy-map-info">
+              <div class="map-info-header">
+                <span id="map-info-name" class="map-info-name">SPICE</span>
+                <span id="map-info-meta" class="map-info-meta">CURRENT SYSTEM • 3 PLANETS</span>
+              </div>
+              <p id="map-info-desc" class="map-info-desc"></p>
+              <div id="map-info-routes" class="map-info-routes"></div>
             </div>
           </div>
           <div class="pause-modal-footer">
@@ -1159,7 +1643,9 @@
   <script src="./data/weapons.js"></script>
   <script src="./data/hulls.js"></script>
   <script src="./data/engines.js"></script>
+  <script src="./data/goods.js"></script>
   <script src="./data/planets.js"></script>
+  <script src="./data/systems.js"></script>
   <script src="./data/paints.js"></script>
   <script src="./data/assets.js"></script>
   <script src="main.js"></script>

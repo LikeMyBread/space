@@ -20,6 +20,7 @@
     {
       name: 'Anvil',
       mass: 1416, // kg
+      cargoCapacity: 200, // kg
       armor: 10,
       pivot: { x: 15.5, y: 16.5 },
       engine_mounts: [
@@ -40,6 +41,7 @@
     {
       name: 'Avocado',
       mass: 3804, // kg
+      cargoCapacity: 4500, // kg
       armor: 10,
       pivot: { x: 15.5, y: 20 },
       engine_mounts: [
@@ -60,6 +62,7 @@
     {
       name: 'Boat',
       mass: 8977, // kg
+      cargoCapacity: 13000, // kg
       armor: 40,
       pivot: { x: 17.5, y: 17 },
       engine_mounts: [
@@ -86,6 +89,7 @@
     {
       name: 'Crab',
       mass: 2119, // kg
+      cargoCapacity: 2400, // kg
       armor: 10,
       pivot: { x: 16.5, y: 18 },
       engine_mounts: [
@@ -111,6 +115,7 @@
     {
       name: 'Delta',
       mass: 906, // kg
+      cargoCapacity: 200, // kg
       armor: 10,
       pivot: { x: 15.5, y: 18 },
       engine_mounts: [
@@ -131,6 +136,7 @@
     {
       name: 'Hammer',
       mass: 1743, // kg
+      cargoCapacity: 100, // kg
       armor: 100,
       pivot: { x: 16.5, y: 15 },
       engine_mounts: [
@@ -166,6 +172,7 @@
     {
       name: 'Protogon',
       mass: 3643, // kg
+      cargoCapacity: 2000, // kg
       armor: 10,
       pivot: { x: 11, y: 13 },
       engine_mounts: [
@@ -186,6 +193,7 @@
     {
       name: 'Shadow',
       mass: 2767, // kg
+      cargoCapacity: 200, // kg
       armor: 10,
       pivot: { x: 15.5, y: 17 },
       engine_mounts: [
@@ -212,6 +220,7 @@
     {
       name: 'Shuttle',
       mass: 2050, // kg
+      cargoCapacity: 1500, // kg
       armor: 10,
       pivot: { x: 14.5, y: 16 },
       engine_mounts: [
@@ -232,6 +241,7 @@
     {
       name: 'Skate',
       mass: 1865, // kg
+      cargoCapacity: 150, // kg
       armor: 10,
       pivot: { x: 15.5, y: 14 },
       engine_mounts: [
