@@ -450,6 +450,30 @@ assert(returnWh, 'Destination system must contain a return wormhole back to star
 const distToReturnWh = Math.hypot(returnWh.sprite.x - playerShip.sprite.x, returnWh.sprite.y - playerShip.sprite.y);
 assert(distToReturnWh < 1, `Player must emerge at the return wormhole (dist=${distToReturnWh})`);
 
+// Verify ship automatically faces the center of the new system and emerges at maximum speed
+const toCenterX = -returnWh.data.worldX;
+const toCenterY = -returnWh.data.worldY;
+const toCenterLen = Math.hypot(toCenterX, toCenterY);
+const expectedHeading = Math.atan2(toCenterX, -toCenterY);
+let headingDiff = playerShip.sprite.rotation - expectedHeading;
+while (headingDiff > Math.PI) headingDiff -= 2 * Math.PI;
+while (headingDiff < -Math.PI) headingDiff += 2 * Math.PI;
+assert(Math.abs(headingDiff) < 1e-6, `Ship rotation must face system center on wormhole exit (diff=${headingDiff})`);
+
+const exitSpeed = Math.hypot(playerShip.data.vx, playerShip.data.vy);
+assert(
+  Math.abs(exitSpeed - playerShip.data.maxSpeed) < 1e-4,
+  `Ship must emerge at maximum speed (${playerShip.data.maxSpeed}), got ${exitSpeed}`
+);
+const velAlignment = (playerShip.data.vx * toCenterX + playerShip.data.vy * toCenterY) / (exitSpeed * toCenterLen);
+assert(velAlignment > 0.9999, `Ship velocity must point directly toward system center (alignment=${velAlignment})`);
+
+// Verify orientShipForWormholeExit works for any ship and respects updated maxSpeed
+const testNpc = global.window.buildShip(null, null, paintsMod.FACTION_PAINTS[1]);
+global.window.orientShipForWormholeExit(testNpc, 0, -5000);
+assert(Math.abs(testNpc.sprite.rotation) < 1e-6, 'Ship facing North center must have rotation 0');
+assert(Math.abs(testNpc.data.vx) < 1e-6 && Math.abs(testNpc.data.vy + testNpc.data.maxSpeed) < 1e-4, 'Ship facing North must travel North at maxSpeed');
+
 // Test insufficient jump fuel blocks wormhole entry
 playerShip.data.jumpFuel = 0;
 pressKey('KeyL', 'l', 76);

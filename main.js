@@ -4026,6 +4026,23 @@ function setup() {
     }
   }
 
+  function orientShipForWormholeExit(ship, toCenterX, toCenterY) {
+    if (!ship || !ship.data || !ship.sprite) return;
+    const dist = Math.hypot(toCenterX, toCenterY);
+    if (dist > 0) {
+      const heading = normalizeAngle(Math.atan2(toCenterX, -toCenterY));
+      ship.sprite.rotation = heading;
+      const maxSpeed = ship.data.maxSpeed != null
+        ? ship.data.maxSpeed
+        : ((ship.data.accel || 0) * ACCEL_LIMIT);
+      ship.data.vx = Math.sin(heading) * maxSpeed;
+      ship.data.vy = -Math.cos(heading) * maxSpeed;
+    } else {
+      ship.data.vx = 0;
+      ship.data.vy = 0;
+    }
+  }
+
   function loadSystem(targetSystemId, fromSystemId = null) {
     const nextSys = getSystemByIdLocal(targetSystemId);
     if (!nextSys) return false;
@@ -4090,8 +4107,12 @@ function setup() {
     populateSystemCelestials(nextSys, offsetX, offsetY);
 
     if (playerShip && playerShip.data) {
-      playerShip.data.vx = 0;
-      playerShip.data.vy = 0;
+      if (fromSystemId && (offsetX !== 0 || offsetY !== 0)) {
+        orientShipForWormholeExit(playerShip, offsetX, offsetY);
+      } else {
+        playerShip.data.vx = 0;
+        playerShip.data.vy = 0;
+      }
       if (playerShip.data.engineLitSprite) playerShip.data.engineLitSprite.visible = false;
       if (playerShip.data.engineReverseSprite) playerShip.data.engineReverseSprite.visible = false;
       if (Array.isArray(playerShip.data.subEngines)) {
@@ -4615,6 +4636,7 @@ function setup() {
     });
     window.loadSystem = loadSystem;
     window.enterWormhole = enterWormhole;
+    window.orientShipForWormholeExit = orientShipForWormholeExit;
     window.drawGalaxyMap = drawGalaxyMap;
     window.computeWormholePosition = computeWormholePositionLocal;
     window.getAllTargets = getAllTargets;
