@@ -443,6 +443,9 @@ const RADAR_MAX_DIST = typeof globalThis.RADAR_MAX_DIST !== 'undefined' ? global
 const RADAR_LOG_K = typeof globalThis.RADAR_LOG_K !== 'undefined' ? globalThis.RADAR_LOG_K : 500;
 const RADAR_LOG_NORM = typeof globalThis.RADAR_LOG_NORM !== 'undefined' ? globalThis.RADAR_LOG_NORM : (1 / Math.log1p(RADAR_MAX_DIST / RADAR_LOG_K));
 const RADAR_RINGS = typeof globalThis.RADAR_RINGS !== 'undefined' ? globalThis.RADAR_RINGS : [500, 1000, 2000, 4000];
+const RADAR_RADIUS = typeof globalThis.RADAR_RADIUS !== 'undefined' ? globalThis.RADAR_RADIUS : 86;
+const RADAR_MAX_R = typeof globalThis.RADAR_MAX_R !== 'undefined' ? globalThis.RADAR_MAX_R : 83;
+const RADAR_CANVAS_SIZE = (RADAR_RADIUS + 2) * 2; // 176px circular scope canvas
 
 function getRadarRadiusFraction(dist) {
   if (dist <= 0) return 0;
@@ -452,9 +455,11 @@ function getRadarRadiusFraction(dist) {
 
 function getRadarDotPosition(targetShip, playerShip) {
   if (!targetShip || !targetShip.sprite || !playerShip || !playerShip.sprite) return null;
-  const cx = 110;
-  const cy = 100;
-  const maxR = 83; // Scope radius 86 minus margin 3
+  const width = (radarCanvas && radarCanvas.width) ? radarCanvas.width : RADAR_CANVAS_SIZE;
+  const height = (radarCanvas && radarCanvas.height) ? radarCanvas.height : RADAR_CANVAS_SIZE;
+  const cx = width / 2;
+  const cy = height / 2;
+  const maxR = RADAR_MAX_R; // Scope radius 86 minus margin 3
 
   const dx = targetShip.sprite.x - playerShip.sprite.x;
   const dy = targetShip.sprite.y - playerShip.sprite.y;
@@ -4898,12 +4903,12 @@ function setup() {
   function drawRadar(delta) {
     if (!radarCtx || !radarCanvas || !playerShip) return;
 
-    const width = 220;
-    const height = 200;
+    const width = radarCanvas.width || RADAR_CANVAS_SIZE;
+    const height = radarCanvas.height || RADAR_CANVAS_SIZE;
     const cx = width / 2;
     const cy = height / 2;
-    const radius = 86;
-    const maxR = radius - 3;
+    const radius = RADAR_RADIUS;
+    const maxR = RADAR_MAX_R;
 
     radarCtx.clearRect(0, 0, width, height);
 

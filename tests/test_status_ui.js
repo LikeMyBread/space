@@ -71,5 +71,11 @@ const radarCanvasMatch = styleBlock.match(/#radar-canvas\s*\{[^}]*\}/);
 if (!radarCanvasMatch || !radarCanvasMatch[0].includes('position: absolute') || !radarCanvasMatch[0].includes('top:') || !radarCanvasMatch[0].includes('right:')) {
   throw new Error('#radar-canvas must be absolutely positioned in the upper right corner of #game-container');
 }
+if (!radarCanvasMatch[0].includes('background: transparent') || !radarCanvasMatch[0].includes('border: none') || !radarCanvasMatch[0].includes('border-radius: 50%') || !radarCanvasMatch[0].includes('box-shadow: none')) {
+  throw new Error('#radar-canvas must have no rectangular box, border, shadow, or background and be clipped to a circle');
+}
+if (!html.includes('<canvas id="radar-canvas" width="176" height="176"></canvas>')) {
+  throw new Error('#radar-canvas must be tightly sized to the circular scope (176x176)');
+}
 
 console.log('HTML layout verification passed: Continuous edge-anchored sidebars and upper-right viewport radar canvas');
