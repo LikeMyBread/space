@@ -27,7 +27,7 @@ for (const id of requiredIds) {
   }
 }
 
-// Check layout order in HTML: player-status-panel then game-container
+// Check layout structure in HTML: player-status-panel, radar-canvas, and target-canvas all inside full-width game-container
 const posStatus = html.indexOf('id="player-status-panel"');
 const posGame = html.indexOf('id="game-container"');
 const posControls = html.indexOf('id="controls-panel"');
@@ -36,23 +36,32 @@ if (posStatus === -1 || posGame === -1 || posControls === -1) {
   throw new Error('Missing one of the main panels');
 }
 
-if (!(posStatus < posGame && posGame < posControls)) {
-  throw new Error(`Panels not in expected order! posStatus=${posStatus}, posGame=${posGame}, posControls=${posControls}`);
+if (!(posGame < posStatus && posStatus < posControls)) {
+  throw new Error(`#player-status-panel must live inside #game-container! posGame=${posGame}, posStatus=${posStatus}, posControls=${posControls}`);
 }
 
-// Verify continuous edge-anchored responsive layout (no media-query snap)
+// Verify full-width game container and in-canvas HUD overlays
 const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
 if (styleBlock.includes('@media (max-width: 1560px)')) {
-  throw new Error('Sidebars should overlap continuously without a snapping breakpoint media query');
+  throw new Error('Layout should fill width fluidly without a snapping breakpoint media query');
 }
 const viewLayoutMatch = styleBlock.match(/#view-layout\s*\{[^}]*\}/);
+const gameContainerMatch = styleBlock.match(/#game-container\s*\{[^}]*\}/);
 const leftPanelMatch = styleBlock.match(/#player-status-panel\s*\{[^}]*\}/);
+const planetModalMatch = styleBlock.match(/#planet-modal\s*\{[^}]*\}/);
+const pauseModalMatch = styleBlock.match(/#pause-modal\s*\{[^}]*\}/);
 
-if (!viewLayoutMatch || !viewLayoutMatch[0].includes('width: 100%') || !viewLayoutMatch[0].includes('position: relative') || !viewLayoutMatch[0].includes('justify-content: flex-end')) {
-  throw new Error('#view-layout must span viewport width (width: 100%), position: relative, and right-justify the game container (justify-content: flex-end)');
+if (!viewLayoutMatch || !viewLayoutMatch[0].includes('width: 100%') || !viewLayoutMatch[0].includes('position: relative')) {
+  throw new Error('#view-layout must span full viewport width (width: 100%) with position: relative');
 }
-if (!leftPanelMatch || !leftPanelMatch[0].includes('position: absolute') || !leftPanelMatch[0].includes('left: 0') || !leftPanelMatch[0].includes('z-index: 30')) {
-  throw new Error('#player-status-panel must be anchored continuously to the outer left edge at z-index: 30');
+if (!gameContainerMatch || !gameContainerMatch[0].includes('width: 100%') || !gameContainerMatch[0].includes('position: relative')) {
+  throw new Error('#game-container must span all horizontal space (width: 100%) with position: relative');
+}
+if (!leftPanelMatch || !leftPanelMatch[0].includes('position: absolute') || !leftPanelMatch[0].includes('left: 10px') || !leftPanelMatch[0].includes('z-index: 25')) {
+  throw new Error('#player-status-panel must be anchored inside the left side of #game-container at z-index: 25');
+}
+if (!planetModalMatch || !planetModalMatch[0].includes('width: 100%') || !pauseModalMatch || !pauseModalMatch[0].includes('width: 100%')) {
+  throw new Error('Modals must span 100% width of the full-width game container');
 }
 
 // Verify stripped-down radar and target canvases are pinned directly inside #game-container with no outer right sidebar
@@ -93,4 +102,4 @@ if (!(targetTop >= radarTop + 176)) {
   throw new Error(`#target-canvas top (${targetTop}px) must sit below #radar-canvas (${radarTop + 176}px)`);
 }
 
-console.log('HTML layout verification passed: Edge-anchored status sidebar with circular radar and target monitor HUD canvases in game viewport');
+console.log('HTML layout verification passed: Full-width game canvas with left status HUD, circular radar, and target monitor overlays');

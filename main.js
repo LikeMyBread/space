@@ -223,8 +223,16 @@ if (typeof window !== 'undefined') {
   window.togglePause = togglePause;
 }
 
-const GAME_WIDTH = typeof globalThis.GAME_WIDTH !== 'undefined' ? globalThis.GAME_WIDTH : 1000;
+let GAME_WIDTH = typeof globalThis.GAME_WIDTH !== 'undefined' ? globalThis.GAME_WIDTH : 1000;
 const GAME_HEIGHT = typeof globalThis.GAME_HEIGHT !== 'undefined' ? globalThis.GAME_HEIGHT : 600;
+
+function getViewportWidth() {
+  const container = document.getElementById("game-container");
+  if (container && typeof container.clientWidth === 'number' && container.clientWidth > 0) {
+    return Math.round(container.clientWidth);
+  }
+  return GAME_WIDTH;
+}
 const OFFSCREEN = typeof globalThis.OFFSCREEN !== 'undefined' ? globalThis.OFFSCREEN : 100;
 const PIXELS_PER_METER = typeof globalThis.PIXELS_PER_METER !== 'undefined' ? globalThis.PIXELS_PER_METER : 1;
 const TURN_RATE = typeof globalThis.TURN_RATE !== 'undefined' ? globalThis.TURN_RATE : 0.04; // rad/frame
@@ -4893,6 +4901,75 @@ function setup() {
     window.getShortestWrappedDistSq = getShortestWrappedDistSq;
   }
 
+  function resizeGameViewport(explicitWidth = null) {
+    const targetWidth = (typeof explicitWidth === 'number' && explicitWidth > 0)
+      ? Math.round(explicitWidth)
+      : getViewportWidth();
+    if (!Number.isFinite(targetWidth) || targetWidth <= 0 || targetWidth === GAME_WIDTH) {
+      return GAME_WIDTH;
+    }
+
+    const dx = (targetWidth - GAME_WIDTH) / 2;
+    GAME_WIDTH = targetWidth;
+
+    if (app && app.renderer && typeof app.renderer.resize === 'function') {
+      app.renderer.resize(GAME_WIDTH, GAME_HEIGHT);
+    }
+
+    // Shift all world objects horizontally by dx so the player stays centered in the resized viewport
+    if (playerShip && playerShip.sprite) {
+      playerShip.sprite.x += dx;
+    }
+    if (systemCenter) {
+      systemCenter.x += dx;
+    }
+    for (let i = 0; i < ships.length; i++) {
+      if (ships[i] && ships[i].sprite) {
+        ships[i].sprite.x += dx;
+      }
+    }
+    if (typeof planets !== 'undefined' && planets) {
+      for (let i = 0; i < planets.length; i++) {
+        const p = planets[i];
+        if (!p) continue;
+        const pObj = p.sprite || p.particle;
+        if (pObj) pObj.x += dx;
+      }
+    }
+    if (typeof wormholes !== 'undefined' && wormholes) {
+      for (let i = 0; i < wormholes.length; i++) {
+        const w = wormholes[i];
+        if (w && w.sprite) w.sprite.x += dx;
+      }
+    }
+    for (let i = 0; i < projectiles.length; i++) {
+      const proj = projectiles[i];
+      if (!proj) continue;
+      const pObj = proj.particle || proj.sprite;
+      if (pObj) pObj.x += dx;
+    }
+    for (let i = 0; i < stars.length; i++) {
+      if (stars[i]) {
+        stars[i].x += dx;
+      }
+    }
+
+    return GAME_WIDTH;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.resizeGameViewport = resizeGameViewport;
+    Object.defineProperty(window, 'gameWidth', {
+      get: () => GAME_WIDTH,
+      configurable: true,
+    });
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', () => {
+        resizeGameViewport();
+      });
+    }
+  }
+
   if (targetIdBadge) {
     targetIdBadge.addEventListener('click', () => {
       cycleTarget(false);
@@ -6358,6 +6435,7 @@ function setup() {
 }
 
 async function init() {
+  GAME_WIDTH = getViewportWidth();
   app = new PIXI.Application();
   await app.init({
     width: GAME_WIDTH,
