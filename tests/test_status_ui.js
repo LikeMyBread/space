@@ -40,17 +40,23 @@ if (!(posStatus < posGame && posGame < posSidebar)) {
   throw new Error(`Panels not in expected order! posStatus=${posStatus}, posGame=${posGame}, posSidebar=${posSidebar}`);
 }
 
-// Verify responsive overlay media query layers sidebars over the game container on narrow viewports
-const mediaIdx = html.indexOf('@media (max-width: 1560px)');
-if (mediaIdx === -1) {
-  throw new Error('Missing responsive @media (max-width: 1560px) rule in index.html');
+// Verify continuous edge-anchored responsive layout (no media-query snap)
+const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+if (styleBlock.includes('@media (max-width: 1560px)')) {
+  throw new Error('Sidebars should overlap continuously without a snapping breakpoint media query');
 }
-const mediaBlock = html.slice(mediaIdx, html.indexOf('</style>', mediaIdx));
-if (!mediaBlock.includes('#player-status-panel') || !mediaBlock.includes('position: absolute') || !mediaBlock.includes('#sidebar-panel')) {
-  throw new Error('Responsive media query must position #player-status-panel and #sidebar-panel absolutely over #game-container');
+const viewLayoutMatch = styleBlock.match(/#view-layout\s*\{[^}]*\}/);
+const leftPanelMatch = styleBlock.match(/#player-status-panel\s*\{[^}]*\}/);
+const rightPanelMatch = styleBlock.match(/#sidebar-panel\s*\{[^}]*\}/);
+
+if (!viewLayoutMatch || !viewLayoutMatch[0].includes('width: 100%') || !viewLayoutMatch[0].includes('position: relative')) {
+  throw new Error('#view-layout must span viewport width (width: 100%) with position: relative');
 }
-if (!mediaBlock.includes('z-index: 30')) {
-  throw new Error('Overlaid sidebars must use z-index below modals (z-index: 100) and above game canvas');
+if (!leftPanelMatch || !leftPanelMatch[0].includes('position: absolute') || !leftPanelMatch[0].includes('left: 0') || !leftPanelMatch[0].includes('z-index: 30')) {
+  throw new Error('#player-status-panel must be anchored continuously to the outer left edge at z-index: 30');
+}
+if (!rightPanelMatch || !rightPanelMatch[0].includes('position: absolute') || !rightPanelMatch[0].includes('right: 0') || !rightPanelMatch[0].includes('z-index: 30')) {
+  throw new Error('#sidebar-panel must be anchored continuously to the outer right edge at z-index: 30');
 }
 
-console.log('HTML layout verification passed: Status Panel (Left) -> Game Container (Center) -> Sidebar (Right), plus responsive sidebar overlay');
+console.log('HTML layout verification passed: Continuous edge-anchored sidebars over centered Game Container');
