@@ -268,67 +268,6 @@
       font-style: italic;
     }
 
-    #sidebar-panel {
-      position: absolute;
-      top: 0;
-      right: 0;
-      z-index: 30;
-      width: 244px;
-      max-height: 600px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    #target-panel {
-      width: 100%;
-      background: rgba(9, 18, 32, 0.88);
-      backdrop-filter: blur(4px);
-      border: 1px solid #1a2942;
-      border-radius: 8px;
-      padding: 10px 12px;
-      box-sizing: border-box;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
-    }
-
-    .target-header {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .target-title {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #64748b;
-    }
-
-    .target-badge {
-      font-size: 11px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-weight: 600;
-      color: #38bdf8;
-      background: #0d1829;
-      border: 1px solid #1f293d;
-      border-radius: 4px;
-      padding: 3px 8px;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-
-    .target-badge:hover {
-      background: #152238;
-      border-color: #38bdf8;
-    }
-
     #radar-canvas {
       position: absolute;
       top: 10px;
@@ -345,70 +284,18 @@
     }
 
     #target-canvas {
+      position: absolute;
+      top: 196px;
+      right: 10px;
+      z-index: 25;
       display: block;
       width: 220px;
       height: 170px;
-      background: #030814;
-      border: 1px solid #1a2942;
+      background: transparent;
+      border: none;
       border-radius: 6px;
-      box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8);
-    }
-
-    .target-gauges {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 0 2px;
-      box-sizing: border-box;
-    }
-
-    .target-gauge-track {
-      height: 8px;
-    }
-
-    .target-info {
-      width: 100%;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 4px 6px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 11px;
-      padding: 0 2px;
-      box-sizing: border-box;
-    }
-
-    .target-info-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #0d1829;
-      border: 1px solid #1f293d;
-      border-radius: 4px;
-      padding: 3px 6px;
-    }
-
-    .target-label {
-      color: #64748b;
-      font-weight: 600;
-      font-size: 10px;
-    }
-
-    .target-val {
-      color: #e2e8f0;
-      font-weight: 600;
-      text-overflow: ellipsis;
-      overflow: hidden;
-      white-space: nowrap;
-      max-width: 75px;
-    }
-
-    #target-faction-val {
-      max-width: 155px;
-    }
-
-    #target-state-val {
-      max-width: 175px;
+      box-shadow: none;
+      cursor: pointer;
     }
 
     canvas {
@@ -1383,6 +1270,7 @@
     <!-- Main Game View -->
     <div id="game-container">
       <canvas id="radar-canvas" width="176" height="176"></canvas>
+      <canvas id="target-canvas" width="220" height="170" title="Press Tab or click to cycle target"></canvas>
       <div id="game-notification"></div>
       <div id="planet-modal" class="hidden">
         <div class="planet-modal-content">
@@ -1501,58 +1389,6 @@
           </div>
           <div class="pause-modal-footer">
             <button id="pause-resume-btn" class="btn btn-resume" type="button">Resume Flight (Esc)</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div id="sidebar-panel">
-      <div id="target-panel">
-        <div class="target-header">
-          <span class="target-title">TARGET MONITOR</span>
-          <button id="target-id-badge" class="target-badge" type="button" title="Press Tab or click to cycle target">ID #2</button>
-        </div>
-        <canvas id="target-canvas" width="220" height="170"></canvas>
-
-        <!-- Target Vital Gauges -->
-        <div class="target-gauges">
-          <div class="status-gauge">
-            <div class="gauge-header">
-              <span class="gauge-label shield-label">SHIELD</span>
-              <span id="target-shield-val" class="gauge-val shield-val">10 / 10</span>
-            </div>
-            <div class="gauge-track target-gauge-track">
-              <div id="target-shield-bar" class="gauge-fill shield-fill" style="width: 100%;"></div>
-            </div>
-          </div>
-
-          <div class="status-gauge">
-            <div class="gauge-header">
-              <span class="gauge-label armor-label">ARMOR</span>
-              <span id="target-armor-val" class="gauge-val armor-val">10 / 10</span>
-            </div>
-            <div class="gauge-track target-gauge-track">
-              <div id="target-armor-bar" class="gauge-fill armor-fill" style="width: 100%;"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="target-info">
-          <div class="target-info-row">
-            <span class="target-label">HULL:</span>
-            <span id="target-hull-val" class="target-val">--</span>
-          </div>
-          <div class="target-info-row">
-            <span class="target-label">DIST:</span>
-            <span id="target-dist-val" class="target-val">--</span>
-          </div>
-          <div class="target-info-row" style="grid-column: 1 / -1;">
-            <span class="target-label">AFFIL:</span>
-            <span id="target-faction-val" class="target-val">--</span>
-          </div>
-          <div class="target-info-row" style="grid-column: 1 / -1;">
-            <span class="target-label">STATE:</span>
-            <span id="target-state-val" class="target-val">--</span>
           </div>
         </div>
       </div>

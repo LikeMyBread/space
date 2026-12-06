@@ -4899,6 +4899,12 @@ function setup() {
       targetIdBadge.blur();
     });
   }
+  if (targetCanvas && typeof targetCanvas.addEventListener === 'function') {
+    targetCanvas.addEventListener('click', () => {
+      if (isGamePaused || isLanded) return;
+      cycleTarget(false);
+    });
+  }
 
   function drawRadar(delta) {
     if (!radarCtx || !radarCanvas || !playerShip) return;
@@ -5170,8 +5176,8 @@ function setup() {
 
     targetCtx.clearRect(0, 0, width, height);
 
-    // Background fill
-    targetCtx.fillStyle = '#030814';
+    // Translucent HUD backdrop
+    targetCtx.fillStyle = 'rgba(3, 8, 20, 0.72)';
     targetCtx.fillRect(0, 0, width, height);
 
     const targetShip = getCurrentTarget();
@@ -5297,6 +5303,8 @@ function setup() {
         targetCtx.fillStyle = '#4ade80';
         targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
       }
+      targetCtx.fillStyle = '#c084fc';
+      targetCtx.fillText(`JUMP: ${targetShip.data.fuelCost || WORMHOLE_FUEL_COST} FUEL`, 12, 29);
 
       targetCtx.textAlign = 'right';
       targetCtx.fillStyle = '#c084fc';
@@ -5362,6 +5370,8 @@ function setup() {
         targetCtx.fillStyle = '#4ade80';
         targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
       }
+      targetCtx.fillStyle = '#facc15';
+      targetCtx.fillText(targetShip.data.name || 'Planet', 12, 29);
 
       // Lock status & Destination tag
       targetCtx.textAlign = 'right';
@@ -5524,13 +5534,19 @@ function setup() {
     // 2. Tactical OSD overlay
     targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
 
-    // Sensor feed status
+    // Sensor feed status & ship identity
     if (isOffscreen) {
       targetCtx.fillStyle = '#f59e0b';
       targetCtx.fillText('FEED: REMOTE [OFFSCREEN]', 12, 17);
     } else {
       targetCtx.fillStyle = '#4ade80';
       targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
+    }
+    targetCtx.fillStyle = '#e2e8f0';
+    targetCtx.fillText(`#${targetShip.data.id} ${hull ? hull.name : 'Unknown'}`, 12, 29);
+    if (targetShip.data.paint) {
+      targetCtx.fillStyle = targetShip.data.paint.hex || '#94a3b8';
+      targetCtx.fillText(targetShip.data.paint.label || targetShip.data.paint.name, 12, 41);
     }
 
     const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : 10));
@@ -5540,6 +5556,26 @@ function setup() {
     const maxTargetArmor = Math.max(1, Math.round(targetShip.data.maxHullHealth != null ? targetShip.data.maxHullHealth : (targetShip.data.maxArmor != null ? targetShip.data.maxArmor : 10)));
     const currentTargetArmor = Math.max(0, Math.min(maxTargetArmor, targetShip.data.hullHealth != null ? targetShip.data.hullHealth : (targetShip.data.armor != null ? targetShip.data.armor : maxTargetArmor)));
     const targetArmorPct = Math.max(0, Math.min(100, (currentTargetArmor / maxTargetArmor) * 100));
+
+    let stateText = 'IDLE';
+    let stateColor = '#e2e8f0';
+    if (targetShip.data.isDestroyed) {
+      stateText = 'DESTROYED';
+      stateColor = '#ef4444';
+    } else if (targetShip.data.isDisabled) {
+      stateText = 'DISABLED';
+      stateColor = '#f87171';
+    } else if (targetShip.data.combatStrategy && (isFighting || targetShip.data.aiState === 'COMBAT' || targetShip.data.aiState === 'RETREAT')) {
+      stateText = getStrategyDisplayName(targetShip.data.combatStrategy, targetShip.data.strategySubState);
+      stateColor = targetShip.data.isRetreating ? '#fbbf24' : '#38bdf8';
+    } else {
+      const baseState = targetShip.data.aiState || 'IDLE';
+      if (targetShip.data.strategySubState && baseState !== targetShip.data.strategySubState) {
+        stateText = `${baseState}: ${targetShip.data.strategySubState}`;
+      } else {
+        stateText = baseState;
+      }
+    }
 
     // Lock status & Target Vitals on OSD
     targetCtx.textAlign = 'right';
@@ -5556,14 +5592,16 @@ function setup() {
     targetCtx.fillText(`ARM: ${Math.ceil(currentTargetArmor)}/${maxTargetArmor}`, width - 12, 41);
     targetCtx.textAlign = 'start';
 
-    // Range & Bearing
+    // State, Range & Bearing
+    targetCtx.fillStyle = stateColor;
+    targetCtx.fillText(stateText, 12, height - 21);
     targetCtx.fillStyle = '#94a3b8';
     targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
     targetCtx.textAlign = 'right';
     targetCtx.fillText(`BRG: ${bearingDeg.toString().padStart(3, '0')}°`, width - 12, height - 9);
     targetCtx.textAlign = 'start';
 
-    // 3. Update HTML target panel readouts
+    // 3. Update HTML target panel readouts (if present)
     if (targetIdBadge) {
       targetIdBadge.textContent = `ID #${targetShip.data.id}`;
     }
@@ -5580,25 +5618,8 @@ function setup() {
       targetDistVal.textContent = `${Math.round(dist).toLocaleString()}m`;
     }
     if (targetStateVal) {
-      if (targetShip.data.isDestroyed) {
-        targetStateVal.textContent = 'DESTROYED';
-        targetStateVal.style.color = '#ef4444';
-      } else if (targetShip.data.isDisabled) {
-        targetStateVal.textContent = 'DISABLED';
-        targetStateVal.style.color = '#f87171';
-      } else if (targetShip.data.combatStrategy && (isFighting || targetShip.data.aiState === 'COMBAT' || targetShip.data.aiState === 'RETREAT')) {
-        const strat = getStrategyDisplayName(targetShip.data.combatStrategy, targetShip.data.strategySubState);
-        targetStateVal.textContent = strat;
-        targetStateVal.style.color = targetShip.data.isRetreating ? '#fbbf24' : '#38bdf8';
-      } else {
-        const baseState = targetShip.data.aiState || 'IDLE';
-        if (targetShip.data.strategySubState && baseState !== targetShip.data.strategySubState) {
-          targetStateVal.textContent = `${baseState}: ${targetShip.data.strategySubState}`;
-        } else {
-          targetStateVal.textContent = baseState;
-        }
-        targetStateVal.style.color = '#e2e8f0';
-      }
+      targetStateVal.textContent = stateText;
+      targetStateVal.style.color = stateColor;
     }
     if (targetShieldVal) {
       targetShieldVal.textContent = `${Math.ceil(currentTargetShield)} / ${maxTargetShield}`;
