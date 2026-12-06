@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ship Customization</title>
   <style>
     body {
@@ -16,6 +17,7 @@
     }
 
     #view-layout {
+      position: relative;
       display: flex;
       flex-direction: row;
       align-items: flex-start;
@@ -1293,6 +1295,50 @@
 
     .btn-resume:active {
       transform: scale(0.98);
+    }
+
+    /* Responsive overlay: layer sidebar panels over the game container when viewport is too narrow for side-by-side layout (244 + 16 + 1000 + 16 + 244 + 32 = 1552px) */
+    @media (max-width: 1560px) {
+      #view-layout {
+        width: 1000px;
+        max-width: 100%;
+        gap: 0;
+      }
+
+      #player-status-panel {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        z-index: 30;
+        max-height: 580px;
+        overflow-y: auto;
+        background: rgba(9, 18, 32, 0.84);
+        backdrop-filter: blur(4px);
+      }
+
+      #sidebar-panel {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 30;
+        gap: 8px;
+        max-height: 580px;
+        overflow-y: auto;
+      }
+
+      #radar-panel, #target-panel {
+        background: rgba(9, 18, 32, 0.84);
+        backdrop-filter: blur(4px);
+      }
+
+      #game-notification {
+        left: 268px;
+        max-width: 460px;
+      }
+
+      #controls-panel {
+        width: 1000px;
+      }
     }
   </style>
 </head>

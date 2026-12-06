@@ -40,4 +40,17 @@ if (!(posStatus < posGame && posGame < posSidebar)) {
   throw new Error(`Panels not in expected order! posStatus=${posStatus}, posGame=${posGame}, posSidebar=${posSidebar}`);
 }
 
-console.log('HTML layout verification passed: Status Panel (Left) -> Game Container (Center) -> Sidebar (Right)');
+// Verify responsive overlay media query layers sidebars over the game container on narrow viewports
+const mediaIdx = html.indexOf('@media (max-width: 1560px)');
+if (mediaIdx === -1) {
+  throw new Error('Missing responsive @media (max-width: 1560px) rule in index.html');
+}
+const mediaBlock = html.slice(mediaIdx, html.indexOf('</style>', mediaIdx));
+if (!mediaBlock.includes('#player-status-panel') || !mediaBlock.includes('position: absolute') || !mediaBlock.includes('#sidebar-panel')) {
+  throw new Error('Responsive media query must position #player-status-panel and #sidebar-panel absolutely over #game-container');
+}
+if (!mediaBlock.includes('z-index: 30')) {
+  throw new Error('Overlaid sidebars must use z-index below modals (z-index: 100) and above game canvas');
+}
+
+console.log('HTML layout verification passed: Status Panel (Left) -> Game Container (Center) -> Sidebar (Right), plus responsive sidebar overlay');
