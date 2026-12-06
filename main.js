@@ -223,15 +223,51 @@ if (typeof window !== 'undefined') {
   window.togglePause = togglePause;
 }
 
-let GAME_WIDTH = typeof globalThis.GAME_WIDTH !== 'undefined' ? globalThis.GAME_WIDTH : 1000;
+const GAME_WIDTH = typeof globalThis.GAME_WIDTH !== 'undefined' ? globalThis.GAME_WIDTH : 1000;
 const GAME_HEIGHT = typeof globalThis.GAME_HEIGHT !== 'undefined' ? globalThis.GAME_HEIGHT : 600;
+let viewportWidth = GAME_WIDTH;
+let viewportHeight = GAME_HEIGHT;
 
-function getViewportWidth() {
+function getViewportDimensions() {
   const container = document.getElementById("game-container");
-  if (container && typeof container.clientWidth === 'number' && container.clientWidth > 0) {
-    return Math.round(container.clientWidth);
+  const w = (container && typeof container.clientWidth === 'number' && container.clientWidth > 0)
+    ? Math.round(container.clientWidth)
+    : viewportWidth;
+  const h = (container && typeof container.clientHeight === 'number' && container.clientHeight > 0)
+    ? Math.round(container.clientHeight)
+    : viewportHeight;
+  return { width: w, height: h };
+}
+
+function getCameraOffset() {
+  return {
+    x: (viewportWidth - GAME_WIDTH) / 2,
+    y: (viewportHeight - GAME_HEIGHT) / 2,
+  };
+}
+
+function getViewportBounds() {
+  const cam = getCameraOffset();
+  return {
+    minX: -cam.x,
+    maxX: GAME_WIDTH + cam.x,
+    minY: -cam.y,
+    maxY: GAME_HEIGHT + cam.y,
+    width: viewportWidth,
+    height: viewportHeight,
+  };
+}
+
+function applyCameraOffset() {
+  if (app && app.stage) {
+    const cam = getCameraOffset();
+    if (app.stage.position && typeof app.stage.position.set === 'function') {
+      app.stage.position.set(cam.x, cam.y);
+    } else {
+      app.stage.x = cam.x;
+      app.stage.y = cam.y;
+    }
   }
-  return GAME_WIDTH;
 }
 const OFFSCREEN = typeof globalThis.OFFSCREEN !== 'undefined' ? globalThis.OFFSCREEN : 100;
 const PIXELS_PER_METER = typeof globalThis.PIXELS_PER_METER !== 'undefined' ? globalThis.PIXELS_PER_METER : 1;
@@ -1726,7 +1762,9 @@ function fireShipWeapons(ship) {
 function setup() {
   galacticDateObj = new Date(Date.UTC(GALACTIC_START_YEAR, GALACTIC_START_MONTH - 1, GALACTIC_START_DAY));
   updateGalacticDateUI();
+  applyCameraOffset();
   const numberOfStars = 20;
+  const initBounds = getViewportBounds();
   const hasParticleSupport = typeof PIXI !== 'undefined' && typeof PIXI.ParticleContainer === 'function' && typeof PIXI.Particle === 'function';
   const starTexture = (typeof PIXI !== 'undefined' && PIXI.Assets && typeof PIXI.Assets.get === 'function') ? PIXI.Assets.get("img/stars/Star.png") : null;
 
@@ -1744,8 +1782,8 @@ function setup() {
     app.stage.addChild(starContainer);
 
     for (let i = 0; i < numberOfStars; i++) {
-      let x = randomInt(0 - OFFSCREEN, GAME_WIDTH + OFFSCREEN);
-      let y = randomInt(0 - OFFSCREEN, GAME_HEIGHT + OFFSCREEN);
+      let x = randomInt(Math.floor(initBounds.minX - OFFSCREEN), Math.ceil(initBounds.maxX + OFFSCREEN));
+      let y = randomInt(Math.floor(initBounds.minY - OFFSCREEN), Math.ceil(initBounds.maxY + OFFSCREEN));
 
       const star = new PIXI.Particle({
         texture: starTexture,
@@ -1762,8 +1800,8 @@ function setup() {
   } else {
     for (let i = 0; i < numberOfStars; i++) {
       let star = (typeof PIXI !== 'undefined' && typeof PIXI.Sprite === 'function') ? new PIXI.Sprite(starTexture) : { x: 0, y: 0 };
-      let x = randomInt(0 - OFFSCREEN, GAME_WIDTH + OFFSCREEN);
-      let y = randomInt(0 - OFFSCREEN, GAME_HEIGHT + OFFSCREEN);
+      let x = randomInt(Math.floor(initBounds.minX - OFFSCREEN), Math.ceil(initBounds.maxX + OFFSCREEN));
+      let y = randomInt(Math.floor(initBounds.minY - OFFSCREEN), Math.ceil(initBounds.maxY + OFFSCREEN));
 
       star.x = x;
       star.y = y;
@@ -2340,7 +2378,8 @@ function setup() {
         const r = (s.data.hull && s.data.hull.shieldRadius) ? s.data.hull.shieldRadius : 20;
 
         // Offscreen culling: skip drawing shield graphics if outside viewport
-        if (s.sprite.x + r < 0 || s.sprite.x - r > GAME_WIDTH || s.sprite.y + r < 0 || s.sprite.y - r > GAME_HEIGHT) {
+        const vb = getViewportBounds();
+        if (s.sprite.x + r < vb.minX || s.sprite.x - r > vb.maxX || s.sprite.y + r < vb.minY || s.sprite.y - r > vb.maxY) {
           continue;
         }
 
@@ -2365,7 +2404,8 @@ function setup() {
       const r = (s.data.hull && s.data.hull.hullRadius) ? s.data.hull.hullRadius : 6;
 
       // Offscreen culling: skip drawing if outside viewport
-      if (s.sprite.x + r < 0 || s.sprite.x - r > GAME_WIDTH || s.sprite.y + r < 0 || s.sprite.y - r > GAME_HEIGHT) {
+      const vb = getViewportBounds();
+      if (s.sprite.x + r < vb.minX || s.sprite.x - r > vb.maxX || s.sprite.y + r < vb.minY || s.sprite.y - r > vb.maxY) {
         continue;
       }
 
@@ -2389,7 +2429,8 @@ function setup() {
       const py = Math.round(s.sprite.y);
 
       // Offscreen culling: skip drawing if outside viewport
-      if (px + PIVOT_HALF < 0 || px - PIVOT_HALF > GAME_WIDTH || py + PIVOT_HALF < 0 || py - PIVOT_HALF > GAME_HEIGHT) {
+      const vb = getViewportBounds();
+      if (px + PIVOT_HALF < vb.minX || px - PIVOT_HALF > vb.maxX || py + PIVOT_HALF < vb.minY || py - PIVOT_HALF > vb.maxY) {
         continue;
       }
 
@@ -3691,11 +3732,11 @@ function setup() {
     if (isGamePaused || isLanded) return;
     if (!app || !app.canvas) return;
     const canvas = app.canvas;
-    const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: canvas.width || GAME_WIDTH, height: canvas.height || GAME_HEIGHT };
-    const rectW = rect.width > 0 ? rect.width : (canvas.width || GAME_WIDTH);
-    const rectH = rect.height > 0 ? rect.height : (canvas.height || GAME_HEIGHT);
-    const scaleX = (canvas.width || GAME_WIDTH) / rectW;
-    const scaleY = (canvas.height || GAME_HEIGHT) / rectH;
+    const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: canvas.width || viewportWidth, height: canvas.height || viewportHeight };
+    const rectW = rect.width > 0 ? rect.width : (canvas.width || viewportWidth);
+    const rectH = rect.height > 0 ? rect.height : (canvas.height || viewportHeight);
+    const scaleX = (canvas.width || viewportWidth) / rectW;
+    const scaleY = (canvas.height || viewportHeight) / rectH;
 
     let clickX, clickY;
     if (event.clientX != null && rect.left != null) {
@@ -3712,7 +3753,8 @@ function setup() {
       clickY = 0;
     }
 
-    return selectClosestShipToStagePoint(clickX, clickY);
+    const cam = getCameraOffset();
+    return selectClosestShipToStagePoint(clickX - cam.x, clickY - cam.y);
   }
 
   // Radar screen click targeting: selects ship or destination whose dot is closest to clicked radar coordinates
@@ -4901,72 +4943,64 @@ function setup() {
     window.getShortestWrappedDistSq = getShortestWrappedDistSq;
   }
 
-  function resizeGameViewport(explicitWidth = null) {
+  function resizeGameViewport(explicitWidth = null, explicitHeight = null) {
+    const dims = getViewportDimensions();
     const targetWidth = (typeof explicitWidth === 'number' && explicitWidth > 0)
       ? Math.round(explicitWidth)
-      : getViewportWidth();
-    if (!Number.isFinite(targetWidth) || targetWidth <= 0 || targetWidth === GAME_WIDTH) {
-      return GAME_WIDTH;
+      : dims.width;
+    const targetHeight = (typeof explicitHeight === 'number' && explicitHeight > 0)
+      ? Math.round(explicitHeight)
+      : dims.height;
+    if (
+      !Number.isFinite(targetWidth) || targetWidth <= 0 ||
+      !Number.isFinite(targetHeight) || targetHeight <= 0
+    ) {
+      return viewportWidth;
     }
 
-    const dx = (targetWidth - GAME_WIDTH) / 2;
-    GAME_WIDTH = targetWidth;
+    const changed = targetWidth !== viewportWidth || targetHeight !== viewportHeight;
+    viewportWidth = targetWidth;
+    viewportHeight = targetHeight;
 
-    if (app && app.renderer && typeof app.renderer.resize === 'function') {
-      app.renderer.resize(GAME_WIDTH, GAME_HEIGHT);
-    }
-
-    // Shift all world objects horizontally by dx so the player stays centered in the resized viewport
-    if (playerShip && playerShip.sprite) {
-      playerShip.sprite.x += dx;
-    }
-    if (systemCenter) {
-      systemCenter.x += dx;
-    }
-    for (let i = 0; i < ships.length; i++) {
-      if (ships[i] && ships[i].sprite) {
-        ships[i].sprite.x += dx;
-      }
-    }
-    if (typeof planets !== 'undefined' && planets) {
-      for (let i = 0; i < planets.length; i++) {
-        const p = planets[i];
-        if (!p) continue;
-        const pObj = p.sprite || p.particle;
-        if (pObj) pObj.x += dx;
-      }
-    }
-    if (typeof wormholes !== 'undefined' && wormholes) {
-      for (let i = 0; i < wormholes.length; i++) {
-        const w = wormholes[i];
-        if (w && w.sprite) w.sprite.x += dx;
-      }
-    }
-    for (let i = 0; i < projectiles.length; i++) {
-      const proj = projectiles[i];
-      if (!proj) continue;
-      const pObj = proj.particle || proj.sprite;
-      if (pObj) pObj.x += dx;
-    }
-    for (let i = 0; i < stars.length; i++) {
-      if (stars[i]) {
-        stars[i].x += dx;
-      }
+    if (changed && app && app.renderer && typeof app.renderer.resize === 'function') {
+      app.renderer.resize(viewportWidth, viewportHeight);
     }
 
-    return GAME_WIDTH;
+    // Update only the stage camera offset so no world/space object coordinates ever change
+    applyCameraOffset();
+
+    return viewportWidth;
   }
 
   if (typeof window !== 'undefined') {
     window.resizeGameViewport = resizeGameViewport;
+    window.getViewportBounds = getViewportBounds;
+    window.getCameraOffset = getCameraOffset;
+    Object.defineProperty(window, 'viewportWidth', {
+      get: () => viewportWidth,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'viewportHeight', {
+      get: () => viewportHeight,
+      configurable: true,
+    });
     Object.defineProperty(window, 'gameWidth', {
-      get: () => GAME_WIDTH,
+      get: () => viewportWidth,
       configurable: true,
     });
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('resize', () => {
         resizeGameViewport();
       });
+    }
+    if (typeof ResizeObserver === 'function') {
+      const containerEl = document.getElementById('game-container');
+      if (containerEl) {
+        const ro = new ResizeObserver(() => {
+          resizeGameViewport();
+        });
+        ro.observe(containerEl);
+      }
     }
   }
 
@@ -5036,8 +5070,8 @@ function setup() {
     radarCtx.stroke();
 
     // 4. Subtle screen viewport bounds rectangle
-    const vpX = maxR * getRadarRadiusFraction(GAME_WIDTH / 2);
-    const vpY = maxR * getRadarRadiusFraction(GAME_HEIGHT / 2);
+    const vpX = maxR * getRadarRadiusFraction(viewportWidth / 2);
+    const vpY = maxR * getRadarRadiusFraction(viewportHeight / 2);
     radarCtx.beginPath();
     radarCtx.rect(cx - vpX, cy - vpY, vpX * 2, vpY * 2);
     radarCtx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
@@ -5337,11 +5371,12 @@ function setup() {
     const bearingDeg = Math.round((bearingRad * 180 / Math.PI + 360) % 360);
 
     // Determine if target is currently offscreen
+    const targetViewBounds = getViewportBounds();
     const isOffscreen = (
-      targetShip.sprite.x < 0 ||
-      targetShip.sprite.x > GAME_WIDTH ||
-      targetShip.sprite.y < 0 ||
-      targetShip.sprite.y > GAME_HEIGHT
+      targetShip.sprite.x < targetViewBounds.minX ||
+      targetShip.sprite.x > targetViewBounds.maxX ||
+      targetShip.sprite.y < targetViewBounds.minY ||
+      targetShip.sprite.y > targetViewBounds.maxY
     );
 
     if (targetShip.data.isWormhole) {
@@ -5725,7 +5760,8 @@ function setup() {
     // Do not render brackets if the target ship or destination is completely off-screen
     const isLargeBody = target.data.isPlanet || target.data.isWormhole;
     const margin = isLargeBody ? 150 : 50;
-    if (tx < -margin || tx > GAME_WIDTH + margin || ty < -margin || ty > GAME_HEIGHT + margin) {
+    const bracketBounds = getViewportBounds();
+    if (tx < bracketBounds.minX - margin || tx > bracketBounds.maxX + margin || ty < bracketBounds.minY - margin || ty > bracketBounds.maxY + margin) {
       return;
     }
 
@@ -6267,6 +6303,7 @@ function setup() {
     // Toggle ship.sprite.visible so PixiJS skips container transforms and draw calls
     // for all offscreen ships. All simulation, physics, AI, weapons, collisions,
     // and radar blips continue operating at 100% fidelity.
+    const viewBounds = getViewportBounds();
     const CULL_MARGIN = 80;
     for (let i = 0; i < ships.length; i++) {
       const s = ships[i];
@@ -6274,10 +6311,10 @@ function setup() {
       const sx = s.sprite.x;
       const sy = s.sprite.y;
       s.sprite.visible = (
-        sx >= -CULL_MARGIN &&
-        sx <= GAME_WIDTH + CULL_MARGIN &&
-        sy >= -CULL_MARGIN &&
-        sy <= GAME_HEIGHT + CULL_MARGIN
+        sx >= viewBounds.minX - CULL_MARGIN &&
+        sx <= viewBounds.maxX + CULL_MARGIN &&
+        sy >= viewBounds.minY - CULL_MARGIN &&
+        sy <= viewBounds.maxY + CULL_MARGIN
       );
     }
 
@@ -6304,10 +6341,10 @@ function setup() {
         const px = p.sprite.x;
         const py = p.sprite.y;
         const isVisible = (
-          px >= -PLANET_CULL_MARGIN &&
-          px <= GAME_WIDTH + PLANET_CULL_MARGIN &&
-          py >= -PLANET_CULL_MARGIN &&
-          py <= GAME_HEIGHT + PLANET_CULL_MARGIN
+          px >= viewBounds.minX - PLANET_CULL_MARGIN &&
+          px <= viewBounds.maxX + PLANET_CULL_MARGIN &&
+          py >= viewBounds.minY - PLANET_CULL_MARGIN &&
+          py <= viewBounds.maxY + PLANET_CULL_MARGIN
         );
         p.sprite.visible = isVisible;
         if (p.container) {
@@ -6328,10 +6365,10 @@ function setup() {
         const wx = w.sprite.x;
         const wy = w.sprite.y;
         const isVisible = (
-          wx >= -WORMHOLE_CULL_MARGIN &&
-          wx <= GAME_WIDTH + WORMHOLE_CULL_MARGIN &&
-          wy >= -WORMHOLE_CULL_MARGIN &&
-          wy <= GAME_HEIGHT + WORMHOLE_CULL_MARGIN
+          wx >= viewBounds.minX - WORMHOLE_CULL_MARGIN &&
+          wx <= viewBounds.maxX + WORMHOLE_CULL_MARGIN &&
+          wy >= viewBounds.minY - WORMHOLE_CULL_MARGIN &&
+          wy <= viewBounds.maxY + WORMHOLE_CULL_MARGIN
         );
         w.sprite.visible = isVisible;
 
@@ -6401,17 +6438,17 @@ function setup() {
       star.x -= playerShip.data.vx * delta * (60 / 1000) * star.distanceMod || 0;
       star.y -= playerShip.data.vy * delta * (60 / 1000) * star.distanceMod || 0;
 
-      if (star.x + OFFSCREEN < 0) {
-        star.x += GAME_WIDTH + randomInt(OFFSCREEN, 2 * OFFSCREEN);
+      if (star.x + OFFSCREEN < viewBounds.minX) {
+        star.x += viewBounds.width + randomInt(OFFSCREEN, 2 * OFFSCREEN);
       }
-      if (star.x - OFFSCREEN > GAME_WIDTH) {
-        star.x -= GAME_WIDTH - randomInt(-1 * OFFSCREEN, -2 * OFFSCREEN);
+      if (star.x - OFFSCREEN > viewBounds.maxX) {
+        star.x -= viewBounds.width + randomInt(OFFSCREEN, 2 * OFFSCREEN);
       }
-      if (star.y + OFFSCREEN < 0) {
-        star.y += GAME_HEIGHT + randomInt(OFFSCREEN, 2 * OFFSCREEN);
+      if (star.y + OFFSCREEN < viewBounds.minY) {
+        star.y += viewBounds.height + randomInt(OFFSCREEN, 2 * OFFSCREEN);
       }
-      if (star.y - OFFSCREEN > GAME_HEIGHT) {
-        star.y -= GAME_HEIGHT - randomInt(-1 * OFFSCREEN, -2 * OFFSCREEN);
+      if (star.y - OFFSCREEN > viewBounds.maxY) {
+        star.y -= viewBounds.height + randomInt(OFFSCREEN, 2 * OFFSCREEN);
       }
     }
 
@@ -6435,11 +6472,13 @@ function setup() {
 }
 
 async function init() {
-  GAME_WIDTH = getViewportWidth();
+  const initDims = getViewportDimensions();
+  viewportWidth = initDims.width;
+  viewportHeight = initDims.height;
   app = new PIXI.Application();
   await app.init({
-    width: GAME_WIDTH,
-    height: GAME_HEIGHT,
+    width: viewportWidth,
+    height: viewportHeight,
     backgroundColor: '#010d21',
   });
   const container = document.getElementById("game-container");

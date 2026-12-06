@@ -150,25 +150,44 @@ global.app = {
 setup();
 console.log('setup() executed successfully without any TDZ or initialization errors!');
 
-// Verify dynamic full-width viewport resizing keeps player centered & preserves relative offsets
+// Verify resizing the viewport NEVER mutates any space object coordinates — only adjusts camera offset & visible bounds
 const initialPlayerX = global.window.playerShip.sprite.x;
-const initialPlanetRelX = global.window.planets[0].sprite.x - initialPlayerX;
-const initialCenterRelX = global.window.systemCenter.x - initialPlayerX;
-const newWidth = global.window.resizeGameViewport(1600);
-if (newWidth !== 1600 || global.window.gameWidth !== 1600) {
-  throw new Error(`Expected resized gameWidth 1600, got ${newWidth}/${global.window.gameWidth}`);
+const initialPlayerY = global.window.playerShip.sprite.y;
+const initialPlanetX = global.window.planets[0].sprite.x;
+const initialPlanetY = global.window.planets[0].sprite.y;
+const initialCenterX = global.window.systemCenter.x;
+const initialCenterY = global.window.systemCenter.y;
+const initialNpcX = global.window.ships[0].sprite.x;
+const initialNpcY = global.window.ships[0].sprite.y;
+
+const newWidth = global.window.resizeGameViewport(1600, 800);
+if (newWidth !== 1600 || global.window.viewportWidth !== 1600 || global.window.viewportHeight !== 800) {
+  throw new Error(`Expected resized viewport 1600x800, got ${global.window.viewportWidth}x${global.window.viewportHeight}`);
 }
 const actualResize = resizedTo || global._lastResizedTo;
-if (!actualResize || actualResize.w !== 1600 || actualResize.h !== 600) {
-  throw new Error(`Expected app.renderer.resize(1600, 600), got ${JSON.stringify(actualResize)}`);
+if (!actualResize || actualResize.w !== 1600 || actualResize.h !== 800) {
+  throw new Error(`Expected app.renderer.resize(1600, 800), got ${JSON.stringify(actualResize)}`);
 }
-if (global.window.playerShip.sprite.x !== 800) {
-  throw new Error(`Expected player to recenter to x=800, got ${global.window.playerShip.sprite.x}`);
+// Every single space object's world coordinates must remain strictly unchanged
+if (global.window.playerShip.sprite.x !== initialPlayerX || global.window.playerShip.sprite.y !== initialPlayerY) {
+  throw new Error(`Player world coordinates must NOT change on resize (${initialPlayerX},${initialPlayerY} -> ${global.window.playerShip.sprite.x},${global.window.playerShip.sprite.y})`);
 }
-if (Math.abs((global.window.planets[0].sprite.x - global.window.playerShip.sprite.x) - initialPlanetRelX) > 1e-6) {
-  throw new Error('Planet relative offset to player must be preserved across viewport resize');
+if (global.window.planets[0].sprite.x !== initialPlanetX || global.window.planets[0].sprite.y !== initialPlanetY) {
+  throw new Error('Planet world coordinates must NOT change on resize');
 }
-if (Math.abs((global.window.systemCenter.x - global.window.playerShip.sprite.x) - initialCenterRelX) > 1e-6) {
-  throw new Error('systemCenter relative offset to player must be preserved across viewport resize');
+if (global.window.systemCenter.x !== initialCenterX || global.window.systemCenter.y !== initialCenterY) {
+  throw new Error('systemCenter world coordinates must NOT change on resize');
 }
-console.log('Dynamic viewport horizontal resizing verified!');
+if (global.window.ships[0].sprite.x !== initialNpcX || global.window.ships[0].sprite.y !== initialNpcY) {
+  throw new Error('NPC ship world coordinates must NOT change on resize');
+}
+// Camera offset & visible bounds expand symmetrically around canonical center (500, 300)
+const cam = global.window.getCameraOffset();
+const bounds = global.window.getViewportBounds();
+if (cam.x !== 300 || cam.y !== 100) {
+  throw new Error(`Expected camera offset (300, 100) for 1600x800, got (${cam.x}, ${cam.y})`);
+}
+if (bounds.minX !== -300 || bounds.maxX !== 1300 || bounds.minY !== -100 || bounds.maxY !== 700) {
+  throw new Error(`Unexpected viewport bounds for 1600x800: ${JSON.stringify(bounds)}`);
+}
+console.log('Invariant world coordinates and stage camera viewport resizing verified!');
