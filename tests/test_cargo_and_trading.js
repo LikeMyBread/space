@@ -17,6 +17,7 @@ assert(html.includes('id="planet-panel-trade"'), 'index.html must include #plane
 assert(html.includes('id="trade-planet-list"'), 'index.html must include #trade-planet-list');
 assert(html.includes('id="trade-player-list"'), 'index.html must include #trade-player-list');
 assert(html.includes('id="planet-refuel-btn"'), 'index.html must include #planet-refuel-btn');
+assert(html.includes('.price-rating-low') && html.includes('.price-rating-medium') && html.includes('.price-rating-high'), 'index.html must style Low, Medium, and High price rating badges');
 assert(html.includes('data/goods.js'), 'index.html must include data/goods.js script');
 console.log('✓ index.html Ship System Readout and Planet Trade/Refuel UI verified');
 
@@ -302,6 +303,15 @@ exp.setup();
 
 // Browser-equivalent aliasing safety check (window === globalThis)
 globalThis.getGoodById = global.window.getGoodById;
+globalThis.getGalacticPriceRating = global.window.getGalacticPriceRating;
+
+// Verify galactic price rating helper (Low / Medium / High)
+assert.strictEqual(global.window.getGalacticPriceRating('water_ice', 25).label, 'Low', 'Water Ice at 25 cr (base 40) must be Low');
+assert.strictEqual(global.window.getGalacticPriceRating('water_ice', 40).label, 'Medium', 'Water Ice at 40 cr (base 40) must be Medium');
+assert.strictEqual(global.window.getGalacticPriceRating('water_ice', 70).label, 'High', 'Water Ice at 70 cr (base 40) must be High');
+assert.strictEqual(global.window.getGalacticPriceRating('electronics', 250).label, 'Medium', 'Electronics at 250 cr (base 260) must be Medium');
+assert.strictEqual(global.window.getGalacticPriceRating('ore', 125).label, 'High', 'Raw Ore at 125 cr (base 90) must be High');
+console.log('✓ Galactic price rating helper (Low / Medium / High) verified');
 
 const playerShip = global.window.playerShip;
 const planets = global.window.planets;
@@ -347,6 +357,16 @@ assert.strictEqual(global.window.activePlanetTab, 'trade', 'Clicking Trade tab s
 assert(!tradePanel.classList.contains('hidden'), 'Trade panel must be visible');
 assert(overviewPanel.classList.contains('hidden'), 'Overview panel must be hidden');
 assert(planetMarketList.children.length > 0, 'Left column must list goods available on Sugar');
+
+// Verify Sugar's Planet Market rows display Low, Medium, and High galactic price indicators
+const sugarMarketRows = planetMarketList.children.map((row) => row.getAllText());
+const sugarWaterRow = sugarMarketRows.find((t) => t.includes('Water Ice'));
+const sugarElecRow = sugarMarketRows.find((t) => t.includes('Electronics'));
+const sugarOreRow = sugarMarketRows.find((t) => t.includes('Raw Ore'));
+assert(sugarWaterRow && sugarWaterRow.includes('Low'), `Water Ice on Sugar should be rated Low (got "${sugarWaterRow}")`);
+assert(sugarElecRow && sugarElecRow.includes('Medium'), `Electronics on Sugar should be rated Medium (got "${sugarElecRow}")`);
+assert(sugarOreRow && sugarOreRow.includes('High'), `Raw Ore on Sugar should be rated High (got "${sugarOreRow}")`);
+console.log('✓ Planet Market displays Low, Medium, and High galactic price badges');
 
 // Buy 10 units of Water Ice at Sugar (25 cr each, 50 kg each -> 500 kg, 250 cr)
 const buyRes1 = global.window.buyCargo(sugar, 'water_ice', 10);

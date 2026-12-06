@@ -461,6 +461,7 @@ const ASSET_PATHS = (typeof globalThis.ASSET_PATHS !== 'undefined') ? globalThis
 const _importedGetSystemById = (typeof globalThis.getSystemById === 'function') ? globalThis.getSystemById : null;
 const _importedComputeWormholePosition = (typeof globalThis.computeWormholePosition === 'function') ? globalThis.computeWormholePosition : null;
 const _importedGetGoodById = (typeof globalThis.getGoodById === 'function') ? globalThis.getGoodById : null;
+const _importedGetGalacticPriceRating = (typeof globalThis.getGalacticPriceRating === 'function') ? globalThis.getGalacticPriceRating : null;
 
 function getGoodByIdLocal(id) {
   if (_importedGetGoodById && _importedGetGoodById !== getGoodByIdLocal) {
@@ -468,6 +469,20 @@ function getGoodByIdLocal(id) {
     if (found) return found;
   }
   return GOODS_DATA.find((g) => g.id === id) || null;
+}
+
+function getGalacticPriceRatingLocal(goodOrId, price) {
+  if (_importedGetGalacticPriceRating && _importedGetGalacticPriceRating !== getGalacticPriceRatingLocal) {
+    return _importedGetGalacticPriceRating(goodOrId, price);
+  }
+  const good = typeof goodOrId === 'string' ? getGoodByIdLocal(goodOrId) : goodOrId;
+  if (!good || !good.basePrice || good.basePrice <= 0 || price == null) {
+    return { tier: 'medium', label: 'Medium', ratio: 1 };
+  }
+  const ratio = price / good.basePrice;
+  if (ratio < 0.9) return { tier: 'low', label: 'Low', ratio };
+  if (ratio >= 1.15) return { tier: 'high', label: 'High', ratio };
+  return { tier: 'medium', label: 'Medium', ratio };
 }
 
 function getShipCargoCapacity(ship) {
@@ -3840,10 +3855,19 @@ function setup() {
           priceSpan.className = 'trade-price-tag';
           priceSpan.textContent = `${item.price.toLocaleString()} cr`;
 
+          const rating = getGalacticPriceRatingLocal(good || item.goodId, item.price);
+          const ratingBadge = document.createElement('span');
+          ratingBadge.className = `price-rating-badge price-rating-${rating.tier}`;
+          ratingBadge.textContent = rating.label;
+          if (good && good.basePrice != null) {
+            ratingBadge.title = `Galactic standard: ~${good.basePrice.toLocaleString()} cr`;
+          }
+
           const qtySpan = document.createElement('span');
           qtySpan.textContent = `Avail: ${item.quantity}`;
 
           meta.appendChild(priceSpan);
+          meta.appendChild(ratingBadge);
           meta.appendChild(qtySpan);
           info.appendChild(titleEl);
           info.appendChild(meta);
@@ -4667,6 +4691,7 @@ function setup() {
     window.recalculateShipPhysics = recalculateShipPhysics;
     window.GOODS_DATA = GOODS_DATA;
     window.getGoodById = getGoodByIdLocal;
+    window.getGalacticPriceRating = getGalacticPriceRatingLocal;
     window.showGameNotification = showGameNotification;
     window.onLandPressed = onLandPressed;
     window.pauseGame = pauseGame;

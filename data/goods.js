@@ -77,13 +77,40 @@
     GOODS_BY_ID[good.id] = good;
   }
 
+  const PRICE_TIER_LOW_RATIO = 0.9;
+  const PRICE_TIER_HIGH_RATIO = 1.15;
+
   function getGoodById(id) {
     return GOODS_BY_ID[id] || null;
+  }
+
+  /**
+   * Rates a planet's price for a good against galactic standards (basePrice):
+   * - 'low' ("Low"): < 90% of galactic basePrice
+   * - 'medium' ("Medium"): 90% to <115% of galactic basePrice
+   * - 'high' ("High"): >= 115% of galactic basePrice
+   */
+  function getGalacticPriceRating(goodOrId, price) {
+    const good = typeof goodOrId === 'string' ? getGoodById(goodOrId) : goodOrId;
+    if (!good || !good.basePrice || good.basePrice <= 0 || price == null) {
+      return { tier: 'medium', label: 'Medium', ratio: 1 };
+    }
+    const ratio = price / good.basePrice;
+    if (ratio < PRICE_TIER_LOW_RATIO) {
+      return { tier: 'low', label: 'Low', ratio };
+    }
+    if (ratio >= PRICE_TIER_HIGH_RATIO) {
+      return { tier: 'high', label: 'High', ratio };
+    }
+    return { tier: 'medium', label: 'Medium', ratio };
   }
 
   return {
     GOODS_DATA,
     GOODS_BY_ID,
+    PRICE_TIER_LOW_RATIO,
+    PRICE_TIER_HIGH_RATIO,
     getGoodById,
+    getGalacticPriceRating,
   };
 });
