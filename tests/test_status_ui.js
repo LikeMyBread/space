@@ -48,8 +48,8 @@ if (styleBlock.includes('@media (max-width: 1560px)')) {
 const viewLayoutMatch = styleBlock.match(/#view-layout\s*\{[^}]*\}/);
 const leftPanelMatch = styleBlock.match(/#player-status-panel\s*\{[^}]*\}/);
 
-if (!viewLayoutMatch || !viewLayoutMatch[0].includes('width: 100%') || !viewLayoutMatch[0].includes('position: relative')) {
-  throw new Error('#view-layout must span viewport width (width: 100%) with position: relative');
+if (!viewLayoutMatch || !viewLayoutMatch[0].includes('width: 100%') || !viewLayoutMatch[0].includes('position: relative') || !viewLayoutMatch[0].includes('justify-content: flex-end')) {
+  throw new Error('#view-layout must span viewport width (width: 100%), position: relative, and right-justify the game container (justify-content: flex-end)');
 }
 if (!leftPanelMatch || !leftPanelMatch[0].includes('position: absolute') || !leftPanelMatch[0].includes('left: 0') || !leftPanelMatch[0].includes('z-index: 30')) {
   throw new Error('#player-status-panel must be anchored continuously to the outer left edge at z-index: 30');
