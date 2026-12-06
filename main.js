@@ -88,6 +88,7 @@ const statusEngineName = document.getElementById("status-engine-name");
 const statusSpeedVal = document.getElementById("status-speed-val");
 const statusMassVal = document.getElementById("status-mass-val");
 const statusSystemName = document.getElementById("status-system-name");
+const statusDateVal = document.getElementById("status-date-val");
 const statusCreditsVal = document.getElementById("status-credits-val");
 const statusCargoVal = document.getElementById("status-cargo-val");
 const statusCargoList = document.getElementById("status-cargo-list");
@@ -243,6 +244,43 @@ const WORMHOLE_FUEL_COST = typeof globalThis.WORMHOLE_FUEL_COST !== 'undefined' 
 const WORMHOLE_CULL_MARGIN = typeof globalThis.WORMHOLE_CULL_MARGIN !== 'undefined' ? globalThis.WORMHOLE_CULL_MARGIN : 160;
 const STARTING_CREDITS = typeof globalThis.STARTING_CREDITS !== 'undefined' ? globalThis.STARTING_CREDITS : 2000;
 const DEFAULT_FUEL_PRICE = typeof globalThis.DEFAULT_FUEL_PRICE !== 'undefined' ? globalThis.DEFAULT_FUEL_PRICE : 60;
+const GALACTIC_START_YEAR = typeof globalThis.GALACTIC_START_YEAR !== 'undefined' ? globalThis.GALACTIC_START_YEAR : 2943;
+const GALACTIC_START_MONTH = typeof globalThis.GALACTIC_START_MONTH !== 'undefined' ? globalThis.GALACTIC_START_MONTH : 3;
+const GALACTIC_START_DAY = typeof globalThis.GALACTIC_START_DAY !== 'undefined' ? globalThis.GALACTIC_START_DAY : 30;
+const GALACTIC_MONTH_NAMES = typeof globalThis.GALACTIC_MONTH_NAMES !== 'undefined'
+  ? globalThis.GALACTIC_MONTH_NAMES
+  : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+let galacticDateObj = new Date(Date.UTC(GALACTIC_START_YEAR, GALACTIC_START_MONTH - 1, GALACTIC_START_DAY));
+
+function formatGalacticDate(dateObj = galacticDateObj) {
+  const d = dateObj instanceof Date ? dateObj : galacticDateObj;
+  const year = d.getUTCFullYear();
+  const monthName = GALACTIC_MONTH_NAMES[d.getUTCMonth()] || 'Jan';
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `GD ${year}-${monthName}-${day}`;
+}
+
+function getGalacticDate() {
+  return formatGalacticDate(galacticDateObj);
+}
+
+function updateGalacticDateUI() {
+  const dateStr = getGalacticDate();
+  const el = statusDateVal || document.getElementById("status-date-val");
+  if (el) {
+    el.textContent = dateStr;
+  }
+  return dateStr;
+}
+
+function advanceGalacticDate(days = 1) {
+  const deltaDays = Math.trunc(days);
+  if (Number.isFinite(deltaDays) && deltaDays !== 0) {
+    galacticDateObj.setUTCDate(galacticDateObj.getUTCDate() + deltaDays);
+  }
+  return updateGalacticDateUI();
+}
 const WRAPAROUND_RADIUS = typeof globalThis.WRAPAROUND_RADIUS !== 'undefined' ? globalThis.WRAPAROUND_RADIUS : (159 * 159);
 const WRAPAROUND_RADIUS_SQ = typeof globalThis.WRAPAROUND_RADIUS_SQ !== 'undefined' ? globalThis.WRAPAROUND_RADIUS_SQ : (WRAPAROUND_RADIUS * WRAPAROUND_RADIUS);
 let showHitboxes = false;
@@ -1674,6 +1712,8 @@ function fireShipWeapons(ship) {
 }
 
 function setup() {
+  galacticDateObj = new Date(Date.UTC(GALACTIC_START_YEAR, GALACTIC_START_MONTH - 1, GALACTIC_START_DAY));
+  updateGalacticDateUI();
   const numberOfStars = 20;
   const hasParticleSupport = typeof PIXI !== 'undefined' && typeof PIXI.ParticleContainer === 'function' && typeof PIXI.Particle === 'function';
   const starTexture = (typeof PIXI !== 'undefined' && PIXI.Assets && typeof PIXI.Assets.get === 'function') ? PIXI.Assets.get("img/stars/Star.png") : null;
@@ -2129,8 +2169,9 @@ function setup() {
     const cargoCapacity = getShipCargoCapacity(playerShip);
     const totalMass = getShipTotalMass(playerShip);
     const cargoSig = cargoEntries.map((c) => `${c.goodId}:${c.quantity}`).join(',');
+    const dateStr = getGalacticDate();
 
-    const statusKey = `${Math.ceil(currentShield)}_${maxShield}_${shieldPct.toFixed(1)}_${Math.ceil(currentArmor)}_${maxArmor}_${armorPct.toFixed(1)}_${Math.round(currentEnergy)}_${currentFuel}_${maxFuel}_${hullName}_${engineName}_${maxSpeed}_${totalMass}_${credits}_${cargoCapacity}_${cargoSig}_${isGodMode}`;
+    const statusKey = `${Math.ceil(currentShield)}_${maxShield}_${shieldPct.toFixed(1)}_${Math.ceil(currentArmor)}_${maxArmor}_${armorPct.toFixed(1)}_${Math.round(currentEnergy)}_${currentFuel}_${maxFuel}_${hullName}_${engineName}_${maxSpeed}_${totalMass}_${credits}_${cargoCapacity}_${cargoSig}_${dateStr}_${isGodMode}`;
     if (statusKey === prevStatusKey) return;
     prevStatusKey = statusKey;
 
@@ -2158,6 +2199,7 @@ function setup() {
     }
 
     // Ship Specs
+    updateGalacticDateUI();
     if (statusHullName && data.hull) statusHullName.textContent = data.hull.name;
     if (statusEngineName && data.engine) {
       statusEngineName.textContent = data.engine.name === 'turbo_thruster' ? 'Turbo Thruster' : 'Std Thruster';
@@ -4174,12 +4216,20 @@ function setup() {
   }
 
   function departPlanet() {
+    const departedPlanet = currentLandedPlanet;
+    const wasLanded = isLanded;
     isLanded = false;
     currentLandedPlanet = null;
 
     const modal = document.getElementById('planet-modal');
     if (modal) {
       modal.classList.add('hidden');
+    }
+
+    if (wasLanded && departedPlanet && departedPlanet.data && departedPlanet.data.name) {
+      const newDate = advanceGalacticDate(1);
+      updatePlayerStatusUI();
+      showGameNotification(`Taking off from ${departedPlanet.data.name} on ${newDate}`);
     }
   }
 
@@ -4297,7 +4347,9 @@ function setup() {
     playerShip.data.jumpFuel = Math.max(0, currentFuel - fuelCost);
     const transitioned = loadSystem(destId, fromId);
     if (transitioned) {
-      showGameNotification(`Jumped to ${destSys.name}.`);
+      const newDate = advanceGalacticDate(1);
+      updatePlayerStatusUI();
+      showGameNotification(`Entering the ${destSys.name} system on ${newDate}`);
     }
     return transitioned;
   }
@@ -4814,6 +4866,13 @@ function setup() {
     window.getGoodById = getGoodByIdLocal;
     window.getGalacticPriceRating = getGalacticPriceRatingLocal;
     window.showGameNotification = showGameNotification;
+    window.formatGalacticDate = formatGalacticDate;
+    window.getGalacticDate = getGalacticDate;
+    window.advanceGalacticDate = advanceGalacticDate;
+    Object.defineProperty(window, 'galacticDate', {
+      get: () => getGalacticDate(),
+      configurable: true,
+    });
     window.onLandPressed = onLandPressed;
     window.pauseGame = pauseGame;
     window.unpauseGame = unpauseGame;

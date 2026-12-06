@@ -43,6 +43,12 @@
   const STARTING_CREDITS = 2000; // starting player credit balance
   const DEFAULT_FUEL_PRICE = 60; // default credits per jump fuel unit on settled planets
 
+  // Galactic Date (starts on GD 2943-Mar-30)
+  const GALACTIC_START_YEAR = 2943;
+  const GALACTIC_START_MONTH = 3; // March (1-indexed)
+  const GALACTIC_START_DAY = 30;
+  const GALACTIC_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
   // System spatial wraparound (159^2 = 25,281 m radius around player; checked via squared distance)
   const WRAPAROUND_RADIUS = 159 * 159; // 25,281 meters
   const WRAPAROUND_RADIUS_SQ = WRAPAROUND_RADIUS * WRAPAROUND_RADIUS; // 639,128,961 m^2
@@ -95,6 +101,10 @@
     WORMHOLE_CULL_MARGIN,
     STARTING_CREDITS,
     DEFAULT_FUEL_PRICE,
+    GALACTIC_START_YEAR,
+    GALACTIC_START_MONTH,
+    GALACTIC_START_DAY,
+    GALACTIC_MONTH_NAMES,
     WRAPAROUND_RADIUS,
     WRAPAROUND_RADIUS_SQ,
     PIVOT_SIZE,
