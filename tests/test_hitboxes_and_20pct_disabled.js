@@ -250,7 +250,6 @@ const { setup, buildShip, DISABLED_ARMOR_THRESHOLD, projectiles } = exported;
 setup();
 const gameLoop = global.window.gameLoop;
 const playerShip = global.window.playerShip;
-const derelictShip = global.window.derelictShip;
 const updateNpcCombat = global.window.updateNpcCombat;
 const updateHitboxGraphics = global.window.updateHitboxGraphics;
 const hitboxGraphics = global.window.hitboxGraphics;
@@ -289,17 +288,7 @@ assert.strictEqual(playerShip.data.isDisabled, true, 'Player ship must become di
 playerShip.data.hullHealth = pMax;
 playerShip.data.isDisabled = false;
 
-// Derelict ship disabled at 20% armor
-if (derelictShip) {
-  const dMax = derelictShip.data.maxHullHealth || 40;
-  derelictShip.data.hullHealth = dMax * 0.2;
-  gameLoop(1);
-  assert.strictEqual(derelictShip.data.isDisabled, true, 'Derelict ship must become disabled at 20% armor');
-  derelictShip.data.hullHealth = dMax;
-  derelictShip.data.isDisabled = false;
-}
-
-console.log('✓ Disabling threshold successfully raised to 20% across NPC, player, and derelict ships');
+console.log('✓ Disabling threshold successfully raised to 20% across NPC and player ships');
 
 console.log('--- 2. Testing Hitbox Button in Simulation Controls ---');
 const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
@@ -343,7 +332,7 @@ updateHitboxGraphics();
 const circleCommands = hitboxGraphics.commands.filter(cmd => cmd[0] === 'circle');
 assert(circleCommands.length > 0, 'Must draw circles for active ships');
 
-const activeShips = [playerShip, derelictShip, ...(global.window.ships || [])].filter(
+const activeShips = [playerShip, ...(global.window.ships || [])].filter(
   s => s && s.sprite && s.data && !s.data.isDestroyed
 );
 

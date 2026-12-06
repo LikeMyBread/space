@@ -234,7 +234,6 @@ exp.setup();
 const { FACTION_PAINTS, buildShip } = exp;
 const playerShip = global.window.playerShip;
 const ships = global.window.ships;
-const derelictShip = global.window.derelictShip;
 const radarCanvas = domMap.get('radar-canvas');
 radarCanvas.width = 220;
 radarCanvas.height = 200;
@@ -263,18 +262,15 @@ const hostile2 = buildShip(null, null, FACTION_PAINTS[2]);
 hostile2.sprite.position.set(500, 600);
 ships.push(hostile2);
 
-// Derelict ship (neutral, yellow) at distance 30px
-derelictShip.sprite.position.set(500, 330);
-
 // Set current target to friendly ship initially
 global.window.getCurrentTarget();
-assert.strictEqual(global.window.getCurrentTarget().data.id, derelictShip.data.id, 'Initially starts on derelict or first ship');
+assert.strictEqual(global.window.getCurrentTarget().data.id, friendlyShip.data.id, 'Initially starts on first targetable ship');
 
 // Press X key
 const keyRes = dispatchWindowKeydown({ code: 'KeyX', key: 'x', keyCode: 88 });
 assert(keyRes.prevented, 'KeyX event should prevent default');
-assert.strictEqual(global.window.getCurrentTarget().data.id, hostile1.data.id, 'X key must select nearest HOSTILE ship (hostile1 at 150px), ignoring closer friendly and neutral derelict');
-console.log('✓ X key correctly selects nearest hostile ship and ignores friendlies & derelict');
+assert.strictEqual(global.window.getCurrentTarget().data.id, hostile1.data.id, 'X key must select nearest HOSTILE ship (hostile1 at 150px), ignoring closer friendly ship');
+console.log('✓ X key correctly selects nearest hostile ship and ignores friendlies');
 
 // Move hostile2 closer than hostile1
 hostile2.sprite.position.set(500, 380); // distance 80px
@@ -291,20 +287,20 @@ assert.strictEqual(global.window.getCurrentTarget().data.id, hostile1.data.id, '
 global.app.canvas.click({ clientX: 495, clientY: 345 });
 assert.strictEqual(global.window.getCurrentTarget().data.id, friendlyShip.data.id, 'Clicking near (500, 350) must target friendlyShip');
 
-// Clicking near derelictShip (500, 330)
-global.app.canvas.click({ clientX: 502, clientY: 332 });
-assert.strictEqual(global.window.getCurrentTarget().data.id, derelictShip.data.id, 'Clicking near (500, 330) must target derelictShip');
-console.log('✓ Main screen clicks select closest targetable ship (friendly, hostile, or derelict)');
+// Clicking near hostile2 (500, 380)
+global.app.canvas.click({ clientX: 502, clientY: 382 });
+assert.strictEqual(global.window.getCurrentTarget().data.id, hostile2.data.id, 'Clicking near (500, 380) must target hostile2');
+console.log('✓ Main screen clicks select closest targetable ship (friendly or hostile)');
 
 console.log('3. Testing Radar Screen click targeting...');
-// Calculate radar dot positions for hostile1 and friendlyShip
+// Calculate radar dot positions for hostile1, hostile2, and friendlyShip
 const dotFriendly = global.window.getRadarDotPosition(friendlyShip, playerShip);
 const dotHostile1 = global.window.getRadarDotPosition(hostile1, playerShip);
 const dotHostile2 = global.window.getRadarDotPosition(hostile2, playerShip);
-const dotDerelict = global.window.getRadarDotPosition(derelictShip, playerShip);
 
 assert(dotFriendly, 'Friendly ship must have radar position');
 assert(dotHostile1, 'Hostile1 must have radar position');
+assert(dotHostile2, 'Hostile2 must have radar position');
 
 // Click on radar canvas right at dotHostile1's position
 radarCanvas.click({ clientX: dotHostile1.rx, clientY: dotHostile1.ry });
@@ -314,9 +310,9 @@ assert.strictEqual(global.window.getCurrentTarget().data.id, hostile1.data.id, '
 radarCanvas.click({ clientX: dotFriendly.rx, clientY: dotFriendly.ry });
 assert.strictEqual(global.window.getCurrentTarget().data.id, friendlyShip.data.id, 'Clicking on friendly dot must target friendlyShip');
 
-// Click on radar canvas right at dotDerelict's position
-radarCanvas.click({ clientX: dotDerelict.rx, clientY: dotDerelict.ry });
-assert.strictEqual(global.window.getCurrentTarget().data.id, derelictShip.data.id, 'Clicking on derelict dot must target derelictShip');
+// Click on radar canvas right at dotHostile2's position
+radarCanvas.click({ clientX: dotHostile2.rx, clientY: dotHostile2.ry });
+assert.strictEqual(global.window.getCurrentTarget().data.id, hostile2.data.id, 'Clicking on hostile2 dot must target hostile2');
 console.log('✓ Radar screen clicks select ship whose dot is closest to click location');
 
 console.log('4. Testing Destroyed ship exclusion...');

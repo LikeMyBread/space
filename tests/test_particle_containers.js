@@ -317,18 +317,7 @@ testNpc.sprite.position.set(-50, 300); // Within CULL_MARGIN=80
 gameLoop(1);
 assert.strictEqual(testNpc.sprite.visible, true, 'Ship within margin must have visible = true');
 
-// Check derelict ship culling
-const derelict = sandbox.derelictShip || sandbox.window.derelictShip;
-if (derelict && derelict.sprite) {
-  derelict.sprite.position.set(5000, 5000);
-  gameLoop(1);
-  assert.strictEqual(derelict.sprite.visible, false, 'Derelict ship far offscreen must have visible = false');
-  derelict.sprite.position.set(600, 300);
-  gameLoop(1);
-  assert.strictEqual(derelict.sprite.visible, true, 'Derelict ship onscreen must have visible = true');
-}
-
-console.log('✓ Offscreen ships and derelict correctly toggled visible = false/true for render culling');
+console.log('✓ Offscreen ships correctly toggled visible = false/true for render culling');
 
 console.log('8. Testing Planet ParticleContainer creation and performance culling...');
 const planets = sandbox.window.planets;

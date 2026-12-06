@@ -62,7 +62,6 @@ const strategySelect = document.getElementById("strategy-select");
 const radarCanvas = document.getElementById("radar-canvas");
 const radarCtx = radarCanvas ? radarCanvas.getContext("2d") : null;
 const playerLegendDot = document.getElementById("player-legend-dot");
-const derelictLegendDot = document.getElementById("derelict-legend-dot");
 
 const targetCanvas = document.getElementById("target-canvas");
 const targetCtx = targetCanvas ? targetCanvas.getContext("2d") : null;
@@ -1415,7 +1414,7 @@ function getFleetLeader(ship, allShipsList) {
   let best = null;
   for (let i = 0; i < list.length; i++) {
     const s = list[i];
-    if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled || s.data.isDerelict) continue;
+    if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
     if (!s.data.paint || s.data.paint.name !== myColor) continue;
     if (!best || s.data.id < best.data.id) {
       best = s;
@@ -1426,7 +1425,7 @@ function getFleetLeader(ship, allShipsList) {
 
 function organizeFleets(allShipsList) {
   const list = allShipsList || (typeof window !== 'undefined' && window.ships && window.playerShip ? [window.playerShip, ...window.ships] : []);
-  const activeShips = list.filter((s) => s && s.data && !s.data.isDestroyed && !s.data.isDisabled && !s.data.isDerelict);
+  const activeShips = list.filter((s) => s && s.data && !s.data.isDestroyed && !s.data.isDisabled);
 
   // Group by faction paint color
   const fleetsByColor = new Map();
@@ -2217,22 +2216,6 @@ function setup() {
     }
   }
 
-  // Derelict test ship that simply floats in place and does nothing
-  const derelictHull = HULLS_DATA.find((h) => h.name === 'Boat') || randomChoice(HULLS_DATA);
-  const derelictEngine = ENGINES_DATA[0];
-  const derelictPaint = FACTION_PAINTS[3]; // Solaris Guild (Gold)
-  let derelictShip = buildShip(derelictHull, derelictEngine, derelictPaint);
-  derelictShip.data.isDerelict = true;
-  derelictShip.data.aiState = 'DERELICT';
-  derelictShip.data.vx = 0;
-  derelictShip.data.vy = 0;
-  derelictShip.sprite.position.set(GAME_WIDTH / 2 + 250, GAME_HEIGHT / 2 - 160);
-  derelictShip.sprite.rotation = Math.PI / 4;
-  app.stage.addChild(derelictShip.sprite);
-
-  if (derelictLegendDot) {
-    derelictLegendDot.style.background = derelictPaint.hex;
-  }
   if (playerLegendDot) {
     playerLegendDot.style.background = playerShip.data.paint.hex;
   }
@@ -2273,7 +2256,7 @@ function setup() {
   app.stage.addChild(pivotGraphics);
 
   function regenerateShields(dtSec) {
-    const allShips = [playerShip, derelictShip, ...ships];
+    const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
@@ -2298,7 +2281,7 @@ function setup() {
   function updateShieldEffects(dtSec) {
     if (!shieldGraphics) return;
     shieldGraphics.clear();
-    const allShips = [playerShip, derelictShip, ...ships];
+    const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
@@ -2324,7 +2307,7 @@ function setup() {
     hitboxGraphics.clear();
     if (!showHitboxes) return;
 
-    const allShips = [playerShip, derelictShip, ...ships];
+    const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
@@ -2347,7 +2330,7 @@ function setup() {
     pivotGraphics.clear();
     if (!showPivots) return;
 
-    const allShips = [playerShip, derelictShip, ...ships];
+    const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
@@ -2387,13 +2370,9 @@ function setup() {
       }
     }
 
-    if (shipToDestroy === derelictShip) {
-      derelictShip = null;
-    } else {
-      const idx = ships.indexOf(shipToDestroy);
-      if (idx !== -1) {
-        ships.splice(idx, 1);
-      }
+    const idx = ships.indexOf(shipToDestroy);
+    if (idx !== -1) {
+      ships.splice(idx, 1);
     }
 
     // If current target was destroyed, cycle to the next target
@@ -2407,7 +2386,7 @@ function setup() {
 
   function updateShipCount() {
     if (shipCountDisplay) {
-      const totalNpc = ships.length + (derelictShip ? 1 : 0);
+      const totalNpc = ships.length;
       shipCountDisplay.textContent = totalNpc.toLocaleString();
     }
   }
@@ -2466,7 +2445,7 @@ function setup() {
           npc.data.combatStrategy = getRandomCombatStrategy();
         }
         npc.data.aiState = 'COMBAT';
-        const allCombatants = [playerShip, derelictShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
+        const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
         npc.data.combatTarget = findNearestHostile(npc, allCombatants);
       }
       ships.push(npc);
@@ -2561,8 +2540,7 @@ function setup() {
       if (typeof window !== 'undefined') window.isFighting = isFighting;
       fightBtn.classList.add('active');
 
-      const allCombatants = [playerShip, derelictShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
-      // Only active fleet ships join the battle; derelict ship does not join and remains motionless
+      const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
       const activeNpcs = ships.filter((s) => s && s.data && !s.data.isDestroyed && !s.data.isDisabled);
 
       for (const npc of activeNpcs) {
@@ -2572,15 +2550,6 @@ function setup() {
         npc.data.aiState = 'COMBAT';
         npc.data.isRetreating = false;
         npc.data.combatTarget = findNearestHostile(npc, allCombatants);
-      }
-
-      if (derelictShip && derelictShip.data) {
-        derelictShip.data.isDerelict = true;
-        derelictShip.data.aiState = 'DERELICT';
-        derelictShip.data.combatStrategy = null;
-        derelictShip.data.combatTarget = null;
-        derelictShip.data.vx = 0;
-        derelictShip.data.vy = 0;
       }
 
       event.target.blur();
@@ -2601,7 +2570,7 @@ function setup() {
         playerShip.data.isDestroyed = false;
 
         // Drop player as combat target for all NPCs if god mode is enabled
-        const allCombatants = [playerShip, derelictShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
+        const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
         for (const s of ships) {
           if (s && s.data && s.data.combatTarget === playerShip) {
             s.data.combatTarget = findNearestHostile(s, allCombatants);
@@ -2658,11 +2627,10 @@ function setup() {
     let nearestTarget = null;
     let nearestDistSq = Infinity;
 
-    // First pass: active hostile ships (not disabled, not destroyed, and not the motionless derelict)
+    // First pass: active hostile ships (not disabled, not destroyed)
     for (let i = 0; i < allCombatants.length; i++) {
       const cand = allCombatants[i];
       if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed || cand.data.isDisabled) continue;
-      if (cand.data.isDerelict || cand === derelictShip) continue;
       if (!cand.data.paint || cand.data.paint.name === myColor) continue;
       if (cand === playerShip && isGodMode) continue;
 
@@ -2673,12 +2641,11 @@ function setup() {
       }
     }
 
-    // Second pass: if no active enemies, check disabled hostiles (excluding derelict)
+    // Second pass: if no active enemies, check disabled hostiles
     if (!nearestTarget) {
       for (let i = 0; i < allCombatants.length; i++) {
         const cand = allCombatants[i];
         if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed) continue;
-        if (cand.data.isDerelict || cand === derelictShip) continue;
         if (!cand.data.paint || cand.data.paint.name === myColor) continue;
         if (cand === playerShip && isGodMode) continue;
 
@@ -3520,7 +3487,6 @@ function setup() {
 
   function getTargetableShips() {
     const list = [];
-    if (derelictShip && !derelictShip.data.isDestroyed) list.push(derelictShip);
     for (let i = 0; i < ships.length; i++) {
       if (ships[i] && !ships[i].data.isDestroyed) list.push(ships[i]);
     }
@@ -3547,7 +3513,7 @@ function setup() {
     return list;
   }
 
-  let currentTargetId = derelictShip ? derelictShip.data.id : null;
+  let currentTargetId = null;
 
   function getCurrentTarget() {
     const all = getAllTargets();
@@ -3582,7 +3548,7 @@ function setup() {
   // The X key selects the nearest hostile ship relative to player
   function selectNearestHostile() {
     if (!playerShip) return null;
-    const allCombatants = [playerShip, derelictShip, ...ships];
+    const allCombatants = [playerShip, ...ships];
     const nearest = findNearestHostile(playerShip, allCombatants);
     if (nearest && nearest.data) {
       currentTargetId = nearest.data.id;
@@ -3613,7 +3579,7 @@ function setup() {
       return;
     }
 
-    if (!targetShip.data.isDerelict && !targetShip.data.isDisabled) {
+    if (!targetShip.data.isDisabled) {
       const maxShield = targetShip.data.maxShield || 10;
       const shieldsFullyRecovered = targetShip.data.retreatShieldsRecovered || (targetShip.data.shield >= maxShield - 0.01);
 
@@ -4244,7 +4210,7 @@ function setup() {
     }
     projectiles.length = 0;
 
-    // Clear NPC ships and derelict ship from the previous system
+    // Clear NPC ships from the previous system
     for (let i = ships.length - 1; i >= 0; i--) {
       const s = ships[i];
       if (s && s.sprite) {
@@ -4257,18 +4223,6 @@ function setup() {
       }
     }
     ships.length = 0;
-
-    if (derelictShip) {
-      if (derelictShip.sprite) {
-        if (derelictShip.sprite.parent && typeof derelictShip.sprite.parent.removeChild === 'function') {
-          derelictShip.sprite.parent.removeChild(derelictShip.sprite);
-        }
-        if (typeof derelictShip.sprite.destroy === 'function') {
-          derelictShip.sprite.destroy({ children: true });
-        }
-      }
-      derelictShip = null;
-    }
 
     isFighting = false;
     if (typeof window !== 'undefined') window.isFighting = false;
@@ -4767,7 +4721,7 @@ function setup() {
       set: (val) => {
         isGodMode = !!val;
         if (isGodMode && typeof ships !== 'undefined') {
-          const allCombatants = [playerShip, derelictShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
+          const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
           for (const s of ships) {
             if (s && s.data && s.data.combatTarget === playerShip) {
               s.data.combatTarget = findNearestHostile(s, allCombatants);
@@ -4811,7 +4765,6 @@ function setup() {
     window.spawnNpcShips = spawnNpcShips;
     window.clonePlayerShip = clonePlayerShip;
     window.ships = ships;
-    window.derelictShip = derelictShip;
     window.planets = planets;
     window.wormholes = wormholes;
     window.systemCenter = systemCenter;
@@ -4956,7 +4909,7 @@ function setup() {
     const currentTarget = getCurrentTarget();
 
     // Helper to plot a ship on radar
-    function plotShipDot(targetShip, isPlayer = false, isDerelict = false) {
+    function plotShipDot(targetShip, isPlayer = false) {
       if (!targetShip || !targetShip.sprite || !targetShip.data || targetShip.data.isDestroyed) return;
 
       let rx = cx;
@@ -4992,16 +4945,6 @@ function setup() {
         radarCtx.lineWidth = 1.5;
         radarCtx.stroke();
         radarCtx.lineWidth = 1;
-      } else if (isDerelict) {
-        // Derelict ship: square outline with trim color dot
-        radarCtx.fillStyle = color;
-        radarCtx.beginPath();
-        radarCtx.arc(rx, ry, 3.5, 0, Math.PI * 2);
-        radarCtx.fill();
-
-        radarCtx.strokeStyle = color;
-        radarCtx.lineWidth = 1;
-        radarCtx.strokeRect(rx - 4.5, ry - 4.5, 9, 9);
       } else {
         // Fleet follower ship dot
         radarCtx.fillStyle = color;
@@ -5142,18 +5085,13 @@ function setup() {
       }
     }
 
-    // Draw derelict ship
-    if (derelictShip) {
-      plotShipDot(derelictShip, false, true);
-    }
-
     // Draw fleet follower ships
     for (let i = 0; i < ships.length; i++) {
-      plotShipDot(ships[i], false, false);
+      plotShipDot(ships[i], false);
     }
 
     // Draw player ship on top
-    plotShipDot(playerShip, true, false);
+    plotShipDot(playerShip, true);
 
     radarCtx.restore();
 
@@ -5597,7 +5535,7 @@ function setup() {
         targetStateVal.textContent = strat;
         targetStateVal.style.color = targetShip.data.isRetreating ? '#fbbf24' : '#38bdf8';
       } else {
-        const baseState = targetShip.data.aiState || (targetShip.data.isDerelict ? 'DERELICT' : 'IDLE');
+        const baseState = targetShip.data.aiState || 'IDLE';
         if (targetShip.data.strategySubState && baseState !== targetShip.data.strategySubState) {
           targetStateVal.textContent = `${baseState}: ${targetShip.data.strategySubState}`;
         } else {
@@ -5790,7 +5728,7 @@ function setup() {
 
     // Update active projectiles and check collisions against active ships
     const now = performance.now();
-    const allShips = [playerShip, derelictShip, ...ships];
+    const allShips = [playerShip, ...ships];
     const wrapOriginX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const wrapOriginY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
 
@@ -6171,20 +6109,6 @@ function setup() {
       updateShipEngineVisuals(ship);
     }
 
-    // Derelict ship does not join in the fight but remains motionless in space
-    if (derelictShip && !derelictShip.data.isDestroyed) {
-      const dMaxA = derelictShip.data.maxHullHealth || derelictShip.data.maxArmor || 10;
-      if (derelictShip.data.hullHealth <= dMaxA * DISABLED_ARMOR_THRESHOLD) {
-        derelictShip.data.isDisabled = true;
-        derelictShip.data.aiState = 'DISABLED';
-      }
-      derelictShip.data.vx = 0;
-      derelictShip.data.vy = 0;
-      derelictShip.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
-      derelictShip.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
-      wrapPositionAroundOrigin(derelictShip.sprite, wrapOriginX, wrapOriginY);
-    }
-
     // Viewport / Frustum Culling:
     // Toggle ship.sprite.visible so PixiJS skips container transforms and draw calls
     // for all offscreen ships. All simulation, physics, AI, weapons, collisions,
@@ -6200,17 +6124,6 @@ function setup() {
         sx <= GAME_WIDTH + CULL_MARGIN &&
         sy >= -CULL_MARGIN &&
         sy <= GAME_HEIGHT + CULL_MARGIN
-      );
-    }
-
-    if (derelictShip && derelictShip.sprite && derelictShip.data && !derelictShip.data.isDestroyed) {
-      const dx = derelictShip.sprite.x;
-      const dy = derelictShip.sprite.y;
-      derelictShip.sprite.visible = (
-        dx >= -CULL_MARGIN &&
-        dx <= GAME_WIDTH + CULL_MARGIN &&
-        dy >= -CULL_MARGIN &&
-        dy <= GAME_HEIGHT + CULL_MARGIN
       );
     }
 

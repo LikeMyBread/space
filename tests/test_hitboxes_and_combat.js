@@ -236,13 +236,23 @@ const gameLoopFn = registeredTickerFn;
 assert(typeof gameLoopFn === 'function', 'gameLoop must be registered on ticker');
 console.log('✓ setup() executed without errors');
 
-// Test gameLoop ticks with derelictShip from getTargetableShips
+// Test gameLoop ticks with first NPC target from getTargetableShips configured as a Boat (armor 40)
 const target = global.window.getTargetableShips()[0];
+const boatHull = HULLS_DATA.find(h => h.name === 'Boat');
+target.data.hull = boatHull;
+target.data.hullHealth = boatHull.armor;
+target.data.maxHullHealth = boatHull.armor;
+target.data.armor = boatHull.armor;
+target.data.maxArmor = boatHull.armor;
 target.sprite.position.set(200, 200);
 
 console.log('6. Testing gameLoop collision and shield absorption...');
 // Advance 1 frame with no projectiles
 gameLoopFn(1);
+// Re-anchor target at (200, 200) for exact collision distance checks
+target.data.vx = 0;
+target.data.vy = 0;
+target.sprite.position.set(200, 200);
 
 // Now simulate a projectile fired toward target at distance 15px (within 20px shield radius)
 // target center is at (200, 200), place projectile at (200, 215)
@@ -417,6 +427,9 @@ target.data.hullHealth = 40;
 target.data.armor = 40;
 target.data.isDisabled = false;
 target.data.shieldDownDelay = 0;
+target.data.vx = 0;
+target.data.vy = 0;
+target.sprite.position.set(200, 200);
 
 // Fire a projectile with damage = 5 at distance 15px (within 20px shield radius, but outside 6px hull radius)
 const penetratingProj = {
@@ -462,9 +475,10 @@ assert(Math.abs(target.data.shield - 0.5) < 0.001, 'Shield recharges 0.5 pt/s af
 console.log('✓ One second delay after shields go down verified');
 
 console.log('12. Testing disabled ship at <= 10% armor and destruction at 0 health...');
-// Get an NPC fleet ship from getTargetableShips
-const targetableList = global.window.getTargetableShips();
-const testNpc = targetableList.find(s => s !== target);
+// Spawn an NPC fleet ship for disabled/destruction testing
+const testNpc = buildShip();
+global.window.ships.push(testNpc);
+global.app.stage.addChild(testNpc.sprite);
 testNpc.data.maxHullHealth = 10;
 testNpc.data.maxArmor = 10;
 testNpc.data.hullHealth = 10;

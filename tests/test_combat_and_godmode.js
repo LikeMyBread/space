@@ -466,21 +466,14 @@ fightBtnEl.click();
 assert.strictEqual(global.window.isFighting, true, 'isFighting should be true after clicking Fight!');
 assert(fightBtnEl.classList.contains('active'), 'Fight button should have active class');
 
-const targetableShips = global.window.getTargetableShips();
-const derelict = targetableShips.find(s => s.data.isDerelict);
-assert(derelict, 'Derelict ship must exist');
-assert.strictEqual(derelict.data.combatStrategy, null, 'Derelict ship must NOT be assigned combat strategy');
-assert.strictEqual(derelict.data.aiState, 'DERELICT', 'Derelict ship must remain DERELICT');
-assert.strictEqual(derelict.data.vx, 0, 'Derelict ship vx must remain 0');
-assert.strictEqual(derelict.data.vy, 0, 'Derelict ship vy must remain 0');
-
-const fleetNpcs = targetableShips.filter(s => !s.data.isDerelict);
+const fleetNpcs = global.window.getTargetableShips();
+assert(fleetNpcs.length > 0, 'Fleet NPC ships must exist');
 for (const npc of fleetNpcs) {
   assert(npc.data.combatStrategy === 'turn_fight' || npc.data.combatStrategy === 'joust' || npc.data.combatStrategy === 'standoff',
     'Fleet NPC ships must be assigned turn_fight, joust, or standoff strategy');
   assert.strictEqual(npc.data.aiState, 'COMBAT', 'Fleet NPC aiState must be set to COMBAT');
 }
-console.log('✓ Derelict ship does NOT join the fight and remains motionless; fleet ships enter combat');
+console.log('✓ All fleet NPC ships enter combat when Fight! is clicked');
 
 // Click "Re-form Fleet" button
 const reformBtnEl = domMap.get('reform-btn');

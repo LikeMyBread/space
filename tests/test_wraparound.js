@@ -246,8 +246,8 @@ assert(wrappedDiagDistSq < R_SQ && wrappedDiagDistSq > (R - 10) ** 2, 'Wrapped d
 Math.sqrt = origSqrt;
 console.log('✓ Zero-sqrt boundary detection and continuous antipodal wrapping verified');
 
-// 4. Test individual wraparound for ships, derelict, and projectiles + grouped stellar wraparound for planets & wormholes
-console.log('Testing wraparound for ships, derelict, projectiles, and grouped stellar objects in gameLoop...');
+// 4. Test individual wraparound for ships and projectiles + grouped stellar wraparound for planets & wormholes
+console.log('Testing wraparound for ships, projectiles, and grouped stellar objects in gameLoop...');
 global.window.ships.length = 0;
 playerShip.data.vx = 0;
 playerShip.data.vy = 0;
@@ -262,10 +262,14 @@ npc.data.vy = 15;
 global.window.ships.push(npc);
 global.app.stage.addChild(npc.sprite);
 
-// Derelict ship just over West edge -> wraps individually to East edge
-const derelict = global.window.derelictShip;
-derelict.sprite.x = px - R - 2;
-derelict.sprite.y = py;
+// Second NPC ship just over West edge -> wraps individually to East edge
+const westNpc = buildShip(null, null, paintsMod.FACTION_PAINTS[2]);
+westNpc.sprite.x = px - R - 2;
+westNpc.sprite.y = py;
+westNpc.data.vx = 0;
+westNpc.data.vy = 0;
+global.window.ships.push(westNpc);
+global.app.stage.addChild(westNpc.sprite);
 
 // Projectile flying East across East edge -> wraps individually to West edge
 const testProj = {
@@ -312,12 +316,12 @@ const whBeforeFrameX = whBeyondR.sprite.x;
 // Run 1 gameLoop frame (delta = 1)
 gameLoop(1);
 
-// Verify NPC, derelict, and projectile wrapped individually with momentum conserved
+// Verify NPCs and projectile wrapped individually with momentum conserved
 assert(npc.sprite.x < px - R + 50, `NPC ship should warp to West edge (got dx=${npc.sprite.x - px})`);
 assert.strictEqual(npc.data.vx, 120, 'NPC vx must be conserved across wraparound');
 assert.strictEqual(npc.data.vy, 15, 'NPC vy must be conserved across wraparound');
 assert.strictEqual(npc.sprite.rotation, Math.PI / 2, 'NPC rotation must be conserved across wraparound');
-assert(derelict.sprite.x > px + R - 50, `Derelict should warp to East edge (got dx=${derelict.sprite.x - px})`);
+assert(westNpc.sprite.x > px + R - 50, `West NPC should warp to East edge (got dx=${westNpc.sprite.x - px})`);
 assert(testProj.sprite.x < px - R + 50, `Projectile should warp to West edge (got dx=${testProj.sprite.x - px})`);
 assert.strictEqual(testProj.vx, 150, 'Projectile velocity must be conserved across wraparound');
 

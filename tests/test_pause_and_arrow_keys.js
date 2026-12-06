@@ -344,10 +344,10 @@ console.log('✓ Escape key correctly toggles pause and unpause');
 // 5. Test Game Loop and Input Freeze when Paused
 console.log('Testing game simulation freeze while paused...');
 const playerShip = global.window.playerShip;
-const derelictShip = global.window.derelictShip;
+const refPlanet = global.window.planets[0];
 playerShip.data.vx = 50;
 playerShip.data.vy = 50;
-const initialDerelictX = derelictShip.sprite.x;
+const initialPlanetX = refPlanet.sprite.x;
 const initialRotation = playerShip.sprite.rotation;
 
 pauseGame();
@@ -356,7 +356,7 @@ assert.strictEqual(global.window.isGamePaused, true);
 // While paused, attempt gameLoop
 gameLoop(1);
 // World state should not have moved because gameLoop returned early
-assert.strictEqual(derelictShip.sprite.x, initialDerelictX, 'Derelict ship x must not change while paused');
+assert.strictEqual(refPlanet.sprite.x, initialPlanetX, 'World object x must not change while paused');
 assert.strictEqual(playerShip.sprite.rotation, initialRotation, 'Player rotation must not change while paused');
 
 // While paused, inputs like Tab or X should not trigger actions
@@ -368,7 +368,7 @@ assert.strictEqual(tabActionFired, false, 'Tab key should not cycle target while
 // Unpause and verify gameLoop runs and advances relative motion
 unpauseGame();
 gameLoop(1);
-assert.notStrictEqual(derelictShip.sprite.x, initialDerelictX, 'Derelict ship x should update via relative velocity when unpaused');
+assert.notStrictEqual(refPlanet.sprite.x, initialPlanetX, 'World object x should update via relative velocity when unpaused');
 
 console.log('✓ Game loop and gameplay actions are frozen while paused and resume when unpaused');
 

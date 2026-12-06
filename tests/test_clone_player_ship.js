@@ -310,7 +310,7 @@ assert.strictEqual(clone.data.isDisabled, false, 'Clone must not spawn disabled'
 assert(clone.sprite.x >= 0 && clone.sprite.x <= GAME_WIDTH, 'Clone x must be within viewport');
 assert(clone.sprite.y >= 0 && clone.sprite.y <= GAME_HEIGHT, 'Clone y must be within viewport');
 assert(global.app.stage.children.includes(clone.sprite), 'Clone sprite must be added to stage');
-assert.strictEqual(shipCountEl.textContent, (ships.length + 1).toLocaleString(), 'Ship count UI must update');
+assert.strictEqual(shipCountEl.textContent, ships.length.toLocaleString(), 'Ship count UI must update');
 console.log('✓ Clone spawns NPC with identical hull, engine, paint, weapons, strategy, and physics specs');
 
 console.log('--- 3. Testing Fleet Integration, Fight/Re-form Persistence & Mid-Combat Cloning ---');
