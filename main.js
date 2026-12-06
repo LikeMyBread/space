@@ -3790,11 +3790,13 @@ function setup() {
   function onRadarScreenClick(event) {
     if (isGamePaused || isLanded) return;
     if (!radarCanvas || !playerShip) return;
-    const rect = radarCanvas.getBoundingClientRect ? radarCanvas.getBoundingClientRect() : { left: 0, top: 0, width: radarCanvas.width, height: radarCanvas.height };
-    const rectW = rect.width > 0 ? rect.width : radarCanvas.width;
-    const rectH = rect.height > 0 ? rect.height : radarCanvas.height;
-    const scaleX = radarCanvas.width / rectW;
-    const scaleY = radarCanvas.height / rectH;
+    const width = radarCanvas.width || RADAR_CANVAS_SIZE;
+    const height = radarCanvas.height || RADAR_CANVAS_SIZE;
+    const rect = radarCanvas.getBoundingClientRect ? radarCanvas.getBoundingClientRect() : { left: 0, top: 0, width, height };
+    const rectW = rect.width > 0 ? rect.width : width;
+    const rectH = rect.height > 0 ? rect.height : height;
+    const scaleX = width / rectW;
+    const scaleY = height / rectH;
 
     let clickX, clickY;
     if (event.clientX != null && rect.left != null) {
@@ -3809,6 +3811,21 @@ function setup() {
     } else {
       clickX = 0;
       clickY = 0;
+    }
+
+    // Only intercept clicks inside the circular radar scope (radius + 2px bezel);
+    // clicks in transparent corners outside the circle fall through to space.
+    const cx = width / 2;
+    const cy = height / 2;
+    const hitRadius = RADAR_RADIUS + 2;
+    const dxCenter = clickX - cx;
+    const dyCenter = clickY - cy;
+    if (dxCenter * dxCenter + dyCenter * dyCenter > hitRadius * hitRadius) {
+      return null;
+    }
+
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
     }
 
     return selectClosestShipToRadarPoint(clickX, clickY);
@@ -4767,6 +4784,13 @@ function setup() {
     });
   }
 
+  const playerStatusPanel = document.getElementById('player-status-panel');
+  if (playerStatusPanel) {
+    playerStatusPanel.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    });
+  }
+
   if (app && app.canvas) {
     app.canvas.addEventListener('click', onMainScreenClick);
   }
@@ -5011,7 +5035,8 @@ function setup() {
     });
   }
   if (targetCanvas && typeof targetCanvas.addEventListener === 'function') {
-    targetCanvas.addEventListener('click', () => {
+    targetCanvas.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
       if (isGamePaused || isLanded) return;
       cycleTarget(false);
     });

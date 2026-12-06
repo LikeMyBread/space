@@ -311,9 +311,64 @@ radarCanvas.click({ clientX: dotFriendly.rx, clientY: dotFriendly.ry });
 assert.strictEqual(global.window.getCurrentTarget().data.id, friendlyShip.data.id, 'Clicking on friendly dot must target friendlyShip');
 
 // Click on radar canvas right at dotHostile2's position
-radarCanvas.click({ clientX: dotHostile2.rx, clientY: dotHostile2.ry });
+let radarPropagated = true;
+radarCanvas.click({
+  clientX: dotHostile2.rx,
+  clientY: dotHostile2.ry,
+  stopPropagation: () => { radarPropagated = false; },
+});
+assert.strictEqual(radarPropagated, false, 'Click inside circular radar scope must stopPropagation so it does not fall through to #game-container');
 assert.strictEqual(global.window.getCurrentTarget().data.id, hostile2.data.id, 'Clicking on hostile2 dot must target hostile2');
-console.log('✓ Radar screen clicks select ship whose dot is closest to click location');
+
+// Simulate DOM bubbling to #game-container when clicking inside radar vs outside circle corner
+const gameContainer = domMap.get('game-container');
+// Position radar canvas in upper right of 1000x600 viewport (176x176 at left=814, top=10)
+radarCanvas.width = 176;
+radarCanvas.height = 176;
+radarCanvas.getBoundingClientRect = () => ({ left: 814, top: 10, width: 176, height: 176 });
+const dotHostile1Circle = global.window.getRadarDotPosition(hostile1, playerShip);
+const screenClickX = 814 + dotHostile1Circle.rx;
+const screenClickY = 10 + dotHostile1Circle.ry;
+
+// Put friendlyShip directly underneath the radar's screen position to prove radar click does NOT fall through to it
+friendlyShip.sprite.position.set(screenClickX, screenClickY);
+let stopped = false;
+const radarEvt = {
+  target: radarCanvas,
+  clientX: screenClickX,
+  clientY: screenClickY,
+  stopPropagation: () => { stopped = true; },
+};
+radarCanvas.click(radarEvt);
+if (!stopped && gameContainer) {
+  gameContainer.click(radarEvt);
+}
+assert.strictEqual(stopped, true, 'Click inside radar circle must call stopPropagation()');
+assert.strictEqual(global.window.getCurrentTarget().data.id, hostile1.data.id, 'Click inside radar circle must select nearest radar dot (hostile1), NOT fall through to friendlyShip underneath');
+
+// Click in outer transparent corner (0, 0) of 176x176 radar box -> outside circle -> does NOT stop propagation (falls through)
+let cornerStopped = false;
+const cornerEvt = {
+  target: radarCanvas,
+  clientX: 814 + 2,
+  clientY: 10 + 2,
+  stopPropagation: () => { cornerStopped = true; },
+};
+radarCanvas.click(cornerEvt);
+assert.strictEqual(cornerStopped, false, 'Click in transparent corner outside radar circle should fall through');
+
+// Clicking target-canvas and player-status-panel must stopPropagation (never fall through to space)
+const targetCanvasEl = domMap.get('target-canvas');
+const statusPanelEl = domMap.get('player-status-panel');
+let targetPanelStopped = false;
+let statusPanelStopped = false;
+targetCanvasEl.click({ stopPropagation: () => { targetPanelStopped = true; } });
+statusPanelEl.click({ stopPropagation: () => { statusPanelStopped = true; } });
+assert.strictEqual(targetPanelStopped, true, 'Clicking #target-canvas must stopPropagation');
+assert.strictEqual(statusPanelStopped, true, 'Clicking #player-status-panel must stopPropagation');
+// Restore friendlyShip position
+friendlyShip.sprite.position.set(500, 350);
+console.log('✓ Radar screen clicks inside circle select nearest radar dot without falling through; outer corners fall through');
 
 console.log('4. Testing Destroyed ship exclusion...');
 hostile1.data.isDestroyed = true;
