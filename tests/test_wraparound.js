@@ -246,8 +246,9 @@ assert(wrappedDiagDistSq < R_SQ && wrappedDiagDistSq > (R - 10) ** 2, 'Wrapped d
 Math.sqrt = origSqrt;
 console.log('✓ Zero-sqrt boundary detection and continuous antipodal wrapping verified');
 
-// 4. Test all system object types wrap in gameLoop with momentum conserved
-console.log('Testing wraparound for ships, derelict, projectiles, planets, and wormholes in gameLoop...');
+// 4. Test individual wraparound for ships, derelict, and projectiles + grouped stellar wraparound for planets & wormholes
+console.log('Testing wraparound for ships, derelict, projectiles, and grouped stellar objects in gameLoop...');
+global.window.ships.length = 0;
 playerShip.data.vx = 0;
 playerShip.data.vy = 0;
 
@@ -261,22 +262,12 @@ npc.data.vy = 15;
 global.window.ships.push(npc);
 global.app.stage.addChild(npc.sprite);
 
-// Derelict ship pushed across West edge by player velocity? Keep player stationary and put derelict just over West edge
+// Derelict ship just over West edge -> wraps individually to East edge
 const derelict = global.window.derelictShip;
 derelict.sprite.x = px - R - 2;
 derelict.sprite.y = py;
 
-// Planet just past North edge
-const sugar = global.window.planets[0];
-sugar.sprite.x = px;
-sugar.sprite.y = py - R - 3;
-
-// Wormhole just past South edge
-const wh = global.window.wormholes[0];
-wh.sprite.x = px;
-wh.sprite.y = py + R + 3;
-
-// Projectile flying East across East edge
+// Projectile flying East across East edge -> wraps individually to West edge
 const testProj = {
   sprite: new MockSprite(),
   particle: null,
@@ -293,32 +284,71 @@ testProj.sprite.x = px + R - 1;
 testProj.sprite.y = py + 50;
 exp.projectiles.push(testProj);
 
-// Run 1 gameLoop frame (delta = 1 -> dt = 0.06s -> npc moves +7.2 px East across boundary)
+// Record initial relative offsets of all planets & wormholes to systemCenter
+const systemCenter = global.window.systemCenter;
+assert(systemCenter, 'window.systemCenter must be exposed');
+const initialPlanetOffsets = global.window.planets.map((p) => ({
+  p,
+  dx: p.sprite.x - systemCenter.x,
+  dy: p.sprite.y - systemCenter.y,
+}));
+const initialWormholeOffsets = global.window.wormholes.map((w) => ({
+  w,
+  dx: w.sprite.x - systemCenter.x,
+  dy: w.sprite.y - systemCenter.y,
+}));
+
+// Shift the entire stellar system 20,000m East: some eastern wormholes (~30,000m) are beyond R,
+// while systemCenter (20,000m) is STILL inside R -> NO stellar object should wrap prematurely!
+const preShift = 20000;
+systemCenter.x += preShift;
+for (const p of global.window.planets) p.sprite.x += preShift;
+for (const w of global.window.wormholes) w.sprite.x += preShift;
+
+const whBeyondR = global.window.wormholes.find((w) => (w.sprite.x - px) ** 2 + (w.sprite.y - py) ** 2 > R_SQ);
+assert(whBeyondR, 'At least one eastern wormhole should be > R while systemCenter is at 20,000m');
+const whBeforeFrameX = whBeyondR.sprite.x;
+
+// Run 1 gameLoop frame (delta = 1)
 gameLoop(1);
 
-// Verify NPC wrapped to West edge with velocity & rotation conserved
+// Verify NPC, derelict, and projectile wrapped individually with momentum conserved
 assert(npc.sprite.x < px - R + 50, `NPC ship should warp to West edge (got dx=${npc.sprite.x - px})`);
 assert.strictEqual(npc.data.vx, 120, 'NPC vx must be conserved across wraparound');
 assert.strictEqual(npc.data.vy, 15, 'NPC vy must be conserved across wraparound');
 assert.strictEqual(npc.sprite.rotation, Math.PI / 2, 'NPC rotation must be conserved across wraparound');
-
-// Verify derelict wrapped to East edge
 assert(derelict.sprite.x > px + R - 50, `Derelict should warp to East edge (got dx=${derelict.sprite.x - px})`);
-
-// Verify planet wrapped to South edge
-assert(sugar.sprite.y > py + R - 50, `Planet should warp to South edge (got dy=${sugar.sprite.y - py})`);
-
-// Verify wormhole wrapped to North edge
-assert(wh.sprite.y < py - R + 50, `Wormhole should warp to North edge (got dy=${wh.sprite.y - py})`);
-
-// Verify projectile wrapped to West edge with velocity conserved
 assert(testProj.sprite.x < px - R + 50, `Projectile should warp to West edge (got dx=${testProj.sprite.x - px})`);
 assert.strictEqual(testProj.vx, 150, 'Projectile velocity must be conserved across wraparound');
+
+// Verify stellar objects did NOT wrap prematurely while systemCenter was inside R
+assert.strictEqual(whBeyondR.sprite.x, whBeforeFrameX, 'Individual wormhole beyond R must NOT wrap before systemCenter reaches R');
+
+// Now push systemCenter past R (East edge -> +25,285m) and run 1 frame -> entire stellar group wraps simultaneously!
+const extraShift = (R + 4) - (systemCenter.x - px);
+systemCenter.x += extraShift;
+for (const p of global.window.planets) p.sprite.x += extraShift;
+for (const w of global.window.wormholes) w.sprite.x += extraShift;
+
+gameLoop(1);
+
+// systemCenter must have wrapped to West side (~-(R - 4) m)
+assert(systemCenter.x < px - R + 20 && systemCenter.x > px - R, `systemCenter should wrap to West edge (got dx=${systemCenter.x - px})`);
+
+// EVERY planet and EVERY wormhole must maintain its EXACT relative position to systemCenter!
+for (const { p, dx, dy } of initialPlanetOffsets) {
+  assert(Math.abs((p.sprite.x - systemCenter.x) - dx) < 1e-6, `Planet ${p.data.name} relative X to systemCenter must be preserved`);
+  assert(Math.abs((p.sprite.y - systemCenter.y) - dy) < 1e-6, `Planet ${p.data.name} relative Y to systemCenter must be preserved`);
+}
+for (const { w, dx, dy } of initialWormholeOffsets) {
+  assert(Math.abs((w.sprite.x - systemCenter.x) - dx) < 1e-6, `Wormhole ${w.data.name} relative X to systemCenter must be preserved`);
+  assert(Math.abs((w.sprite.y - systemCenter.y) - dy) < 1e-6, `Wormhole ${w.data.name} relative Y to systemCenter must be preserved`);
+}
 
 // Clean up test projectile & npc
 exp.projectiles.length = 0;
 global.window.ships.length = 0;
-console.log('✓ All system objects (ships, derelict, projectiles, planets, wormholes) wrap with momentum conserved');
+console.log('✓ Ships/projectiles wrap individually with momentum conserved; planets & wormholes wrap simultaneously around systemCenter');
 
 // 5. Test shortest wrapped distance & pursuit math
 console.log('Testing shortest-path wraparound distance and steering vectors...');

@@ -1741,6 +1741,7 @@ function setup() {
   const planetMarketsByKey = new Map();
   const planets = [];
   const wormholes = [];
+  const systemCenter = { x: GAME_WIDTH / 2, y: GAME_HEIGHT / 2 };
 
   let currentSystem = getSystemByIdLocal(DEFAULT_SYSTEM_ID);
   let currentSystemId = currentSystem ? currentSystem.id : DEFAULT_SYSTEM_ID;
@@ -1876,6 +1877,8 @@ function setup() {
 
   function populateSystemCelestials(sys, offsetX = 0, offsetY = 0) {
     clearSystemCelestials();
+    systemCenter.x = GAME_WIDTH / 2 + offsetX;
+    systemCenter.y = GAME_HEIGHT / 2 + offsetY;
     if (!sys) return;
 
     const systemPlanets = Array.isArray(sys.planets) ? sys.planets : [];
@@ -4811,6 +4814,7 @@ function setup() {
     window.derelictShip = derelictShip;
     window.planets = planets;
     window.wormholes = wormholes;
+    window.systemCenter = systemCenter;
     window.wormholeContainer = wormholeContainer;
     window.PLANETS_DATA = PLANETS_DATA;
     window.SYSTEMS_DATA = SYSTEMS_DATA;
@@ -6210,15 +6214,25 @@ function setup() {
       );
     }
 
+    // Grouped stellar movement & simultaneous wraparound when systemCenter exceeds WRAPAROUND_RADIUS_SQ
+    const stellarMoveX = -(playerShip.data.vx * delta * (60 / 1000) || 0);
+    const stellarMoveY = -(playerShip.data.vy * delta * (60 / 1000) || 0);
+    const prevCenterX = systemCenter.x;
+    const prevCenterY = systemCenter.y;
+    systemCenter.x += stellarMoveX;
+    systemCenter.y += stellarMoveY;
+    wrapPositionAroundOrigin(systemCenter, wrapOriginX, wrapOriginY);
+    const totalStellarShiftX = systemCenter.x - prevCenterX;
+    const totalStellarShiftY = systemCenter.y - prevCenterY;
+
     // Planet movement relative to player ship & viewport culling
     const PLANET_CULL_MARGIN = 150;
     if (typeof planets !== 'undefined' && planets) {
       for (let i = 0; i < planets.length; i++) {
         const p = planets[i];
         if (!p || !p.sprite) continue;
-        p.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
-        p.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
-        wrapPositionAroundOrigin(p.sprite, wrapOriginX, wrapOriginY);
+        p.sprite.x += totalStellarShiftX;
+        p.sprite.y += totalStellarShiftY;
 
         const px = p.sprite.x;
         const py = p.sprite.y;
@@ -6241,9 +6255,8 @@ function setup() {
       for (let i = 0; i < wormholes.length; i++) {
         const w = wormholes[i];
         if (!w || !w.sprite) continue;
-        w.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
-        w.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
-        wrapPositionAroundOrigin(w.sprite, wrapOriginX, wrapOriginY);
+        w.sprite.x += totalStellarShiftX;
+        w.sprite.y += totalStellarShiftY;
 
         const wx = w.sprite.x;
         const wy = w.sprite.y;
