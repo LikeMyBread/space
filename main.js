@@ -61,7 +61,6 @@ const paintSelect = document.getElementById("paint-select");
 const strategySelect = document.getElementById("strategy-select");
 const radarCanvas = document.getElementById("radar-canvas");
 const radarCtx = radarCanvas ? radarCanvas.getContext("2d") : null;
-const playerLegendDot = document.getElementById("player-legend-dot");
 
 const targetCanvas = document.getElementById("target-canvas");
 const targetCtx = targetCanvas ? targetCanvas.getContext("2d") : null;
@@ -2258,10 +2257,6 @@ function setup() {
     }
   }
 
-  if (playerLegendDot) {
-    playerLegendDot.style.background = playerShip.data.paint.hex;
-  }
-
   // Initial update for player status display
   updatePlayerStatusUI();
 
@@ -3401,9 +3396,6 @@ function setup() {
     if (engine) playerShip.data.engine = engine;
     if (paint) {
       playerShip.data.paint = paint;
-      if (playerLegendDot) {
-        playerLegendDot.style.background = paint.hex;
-      }
     }
 
     const currentHull = playerShip.data.hull;

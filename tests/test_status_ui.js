@@ -59,4 +59,17 @@ if (!rightPanelMatch || !rightPanelMatch[0].includes('position: absolute') || !r
   throw new Error('#sidebar-panel must be anchored continuously to the outer right edge at z-index: 30');
 }
 
-console.log('HTML layout verification passed: Continuous edge-anchored sidebars over centered Game Container');
+// Verify stripped-down radar canvas is pinned directly to the upper right corner of #game-container
+if (html.includes('id="radar-panel"') || html.includes('class="radar-header"') || html.includes('class="radar-legend"')) {
+  throw new Error('Outer radar panel chrome (panel, header, legend) must be removed');
+}
+const posRadarCanvas = html.indexOf('id="radar-canvas"');
+if (!(posRadarCanvas > posGame && posRadarCanvas < posSidebar)) {
+  throw new Error('#radar-canvas must live inside #game-container (not inside #sidebar-panel)');
+}
+const radarCanvasMatch = styleBlock.match(/#radar-canvas\s*\{[^}]*\}/);
+if (!radarCanvasMatch || !radarCanvasMatch[0].includes('position: absolute') || !radarCanvasMatch[0].includes('top:') || !radarCanvasMatch[0].includes('right:')) {
+  throw new Error('#radar-canvas must be absolutely positioned in the upper right corner of #game-container');
+}
+
+console.log('HTML layout verification passed: Continuous edge-anchored sidebars and upper-right viewport radar canvas');
