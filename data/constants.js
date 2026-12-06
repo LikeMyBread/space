@@ -43,6 +43,10 @@
   const STARTING_CREDITS = 2000; // starting player credit balance
   const DEFAULT_FUEL_PRICE = 60; // default credits per jump fuel unit on settled planets
 
+  // System spatial wraparound (159^2 = 25,281 m radius around player; checked via squared distance)
+  const WRAPAROUND_RADIUS = 159 * 159; // 25,281 meters
+  const WRAPAROUND_RADIUS_SQ = WRAPAROUND_RADIUS * WRAPAROUND_RADIUS; // 639,128,961 m^2
+
   // Visual debugging overlays
   const PIVOT_SIZE = 3; // px size of pivot highlight
   const PIVOT_HALF = Math.floor(PIVOT_SIZE / 2);
@@ -91,6 +95,8 @@
     WORMHOLE_CULL_MARGIN,
     STARTING_CREDITS,
     DEFAULT_FUEL_PRICE,
+    WRAPAROUND_RADIUS,
+    WRAPAROUND_RADIUS_SQ,
     PIVOT_SIZE,
     PIVOT_HALF,
     RADAR_MAX_DIST,

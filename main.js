@@ -244,8 +244,160 @@ const WORMHOLE_FUEL_COST = typeof globalThis.WORMHOLE_FUEL_COST !== 'undefined' 
 const WORMHOLE_CULL_MARGIN = typeof globalThis.WORMHOLE_CULL_MARGIN !== 'undefined' ? globalThis.WORMHOLE_CULL_MARGIN : 160;
 const STARTING_CREDITS = typeof globalThis.STARTING_CREDITS !== 'undefined' ? globalThis.STARTING_CREDITS : 2000;
 const DEFAULT_FUEL_PRICE = typeof globalThis.DEFAULT_FUEL_PRICE !== 'undefined' ? globalThis.DEFAULT_FUEL_PRICE : 60;
+const WRAPAROUND_RADIUS = typeof globalThis.WRAPAROUND_RADIUS !== 'undefined' ? globalThis.WRAPAROUND_RADIUS : (159 * 159);
+const WRAPAROUND_RADIUS_SQ = typeof globalThis.WRAPAROUND_RADIUS_SQ !== 'undefined' ? globalThis.WRAPAROUND_RADIUS_SQ : (WRAPAROUND_RADIUS * WRAPAROUND_RADIUS);
 let showHitboxes = false;
 let showPivots = false;
+
+/**
+ * Spatial wraparound around an origin (player position) using squared-distance comparison
+ * to avoid square roots on every frame and every normal boundary crossing.
+ * Conserves object velocity and momentum (only position is warped to the opposite side).
+ */
+function wrapPositionAroundOrigin(posObj, originX, originY, radiusSq = WRAPAROUND_RADIUS_SQ) {
+  if (!posObj) return false;
+  const dx = posObj.x - originX;
+  const dy = posObj.y - originY;
+  const distSq = dx * dx + dy * dy;
+  if (distSq <= radiusSq) return false;
+
+  if (distSq <= radiusSq * 1.02) {
+    // Zero-sqrt circle-inversion reflection: maps R + delta -> -(R - delta) strictly inside R
+    const scale = -radiusSq / distSq;
+    posObj.x = originX + dx * scale;
+    posObj.y = originY + dy * scale;
+  } else {
+    // Fallback for objects placed far outside the boundary: place right inside the opposite edge
+    const radius = radiusSq === WRAPAROUND_RADIUS_SQ ? WRAPAROUND_RADIUS : Math.sqrt(radiusSq);
+    const dist = Math.sqrt(distSq);
+    const scale = -(radius - 1) / dist;
+    posObj.x = originX + dx * scale;
+    posObj.y = originY + dy * scale;
+  }
+  return true;
+}
+
+function evalAntipodalWrapDist(theta, ax, ay, bx, by, radius) {
+  const ex = radius * Math.cos(theta);
+  const ey = radius * Math.sin(theta);
+  return Math.hypot(ex - ax, ey - ay) + Math.hypot(bx + ex, by + ey);
+}
+
+/**
+ * Computes the shortest path vector from (fromX, fromY) to (toX, toY) considering both
+ * the direct Euclidean path and wrapping around the circular boundary of radius R centered
+ * at (originX, originY).
+ *
+ * When directDistSq <= R^2, the triangle inequality guarantees directDist <= wrapDist,
+ * so the wraparound search is skipped completely.
+ */
+function getShortestWrappedVector(fromX, fromY, toX, toY, originX, originY, radius = WRAPAROUND_RADIUS) {
+  const directDx = toX - fromX;
+  const directDy = toY - fromY;
+  const directDistSq = directDx * directDx + directDy * directDy;
+  const radiusSq = radius === WRAPAROUND_RADIUS ? WRAPAROUND_RADIUS_SQ : (radius * radius);
+
+  if (directDistSq <= radiusSq || originX == null || originY == null) {
+    return {
+      dx: directDx,
+      dy: directDy,
+      dist: Math.sqrt(directDistSq),
+      distSq: directDistSq,
+      wrapped: false,
+      edgeX: null,
+      edgeY: null,
+    };
+  }
+
+  const directDist = Math.sqrt(directDistSq);
+  const ax = fromX - originX;
+  const ay = fromY - originY;
+  const bx = toX - originX;
+  const by = toY - originY;
+
+  const ra = Math.hypot(ax, ay);
+  const rb = Math.hypot(bx, by);
+  const wa = 1 / Math.max(1, radius - ra);
+  const wb = 1 / Math.max(1, radius - rb);
+
+  const candidates = [
+    Math.atan2(wa * ay - wb * by, wa * ax - wb * bx),
+    Math.atan2(ay - by, ax - bx),
+    Math.atan2(ay, ax),
+    Math.atan2(-by, -bx),
+  ];
+
+  let bestTheta = candidates[0];
+  let bestDist = evalAntipodalWrapDist(bestTheta, ax, ay, bx, by, radius);
+  for (let i = 1; i < candidates.length; i++) {
+    const d = evalAntipodalWrapDist(candidates[i], ax, ay, bx, by, radius);
+    if (d < bestDist) {
+      bestDist = d;
+      bestTheta = candidates[i];
+    }
+  }
+
+  // Monotonic coordinate refinement on boundary angle
+  let step = 0.25;
+  for (let iter = 0; iter < 10; iter++) {
+    const dLeft = evalAntipodalWrapDist(bestTheta - step, ax, ay, bx, by, radius);
+    const dRight = evalAntipodalWrapDist(bestTheta + step, ax, ay, bx, by, radius);
+    if (dLeft < bestDist) {
+      bestDist = dLeft;
+      bestTheta -= step;
+    } else if (dRight < bestDist) {
+      bestDist = dRight;
+      bestTheta += step;
+    } else {
+      step *= 0.5;
+    }
+  }
+
+  if (bestDist < directDist) {
+    const ex = radius * Math.cos(bestTheta);
+    const ey = radius * Math.sin(bestTheta);
+    const edgeX = originX + ex;
+    const edgeY = originY + ey;
+    const sx = edgeX - fromX;
+    const sy = edgeY - fromY;
+    const sLen = Math.hypot(sx, sy);
+    const ux = sLen > 1e-4 ? sx / sLen : ex / radius;
+    const uy = sLen > 1e-4 ? sy / sLen : ey / radius;
+    return {
+      dx: ux * bestDist,
+      dy: uy * bestDist,
+      dist: bestDist,
+      distSq: bestDist * bestDist,
+      wrapped: true,
+      edgeX,
+      edgeY,
+    };
+  }
+
+  return {
+    dx: directDx,
+    dy: directDy,
+    dist: directDist,
+    distSq: directDistSq,
+    wrapped: false,
+    edgeX: null,
+    edgeY: null,
+  };
+}
+
+/**
+ * Shortest squared distance considering wraparound. Avoids Math.sqrt whenever directDistSq <= R^2.
+ */
+function getShortestWrappedDistSq(fromX, fromY, toX, toY, originX, originY, radius = WRAPAROUND_RADIUS) {
+  const directDx = toX - fromX;
+  const directDy = toY - fromY;
+  const directDistSq = directDx * directDx + directDy * directDy;
+  const radiusSq = radius === WRAPAROUND_RADIUS ? WRAPAROUND_RADIUS_SQ : (radius * radius);
+  if (directDistSq <= radiusSq || originX == null || originY == null) {
+    return directDistSq;
+  }
+  return getShortestWrappedVector(fromX, fromY, toX, toY, originX, originY, radius).distSq;
+}
 
 // Radar exponential display constants and mapping function
 // Maps distances 0..4000m continuously using an exponential/logarithmic curve.
@@ -2498,6 +2650,8 @@ function setup() {
   function findNearestHostile(ship, allCombatants) {
     if (!ship || !ship.data || !ship.data.paint) return null;
     const myColor = ship.data.paint.name;
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
     let nearestTarget = null;
     let nearestDistSq = Infinity;
 
@@ -2509,9 +2663,7 @@ function setup() {
       if (!cand.data.paint || cand.data.paint.name === myColor) continue;
       if (cand === playerShip && isGodMode) continue;
 
-      const dx = cand.sprite.x - ship.sprite.x;
-      const dy = cand.sprite.y - ship.sprite.y;
-      const distSq = dx * dx + dy * dy;
+      const distSq = getShortestWrappedDistSq(ship.sprite.x, ship.sprite.y, cand.sprite.x, cand.sprite.y, originX, originY);
       if (distSq < nearestDistSq) {
         nearestDistSq = distSq;
         nearestTarget = cand;
@@ -2527,9 +2679,7 @@ function setup() {
         if (!cand.data.paint || cand.data.paint.name === myColor) continue;
         if (cand === playerShip && isGodMode) continue;
 
-        const dx = cand.sprite.x - ship.sprite.x;
-        const dy = cand.sprite.y - ship.sprite.y;
-        const distSq = dx * dx + dy * dy;
+        const distSq = getShortestWrappedDistSq(ship.sprite.x, ship.sprite.y, cand.sprite.x, cand.sprite.y, originX, originY);
         if (distSq < nearestDistSq) {
           nearestDistSq = distSq;
           nearestTarget = cand;
@@ -2565,9 +2715,12 @@ function setup() {
 
     const fwdX = Math.sin(shooter.sprite.rotation);
     const fwdY = -Math.cos(shooter.sprite.rotation);
-    const dx = target.sprite.x - shooter.sprite.x;
-    const dy = target.sprite.y - shooter.sprite.y;
-    const dist = Math.hypot(dx, dy);
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const wrappedVec = getShortestWrappedVector(shooter.sprite.x, shooter.sprite.y, target.sprite.x, target.sprite.y, originX, originY);
+    const dx = wrappedVec.dx;
+    const dy = wrappedVec.dy;
+    const dist = wrappedVec.dist;
     const losX = dist > 0 ? dx / dist : 0;
     const losY = dist > 0 ? dy / dist : 0;
     const forwardSpeed = Math.max(
@@ -2667,6 +2820,8 @@ function setup() {
     if (!ship || !ship.data || !ship.sprite || ship.data.isDestroyed) return;
     const shipData = ship.data;
     const shipSprite = ship.sprite;
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
 
     shipData._prevRotation = shipSprite.rotation;
     shipData.turnDirection = null;
@@ -2690,6 +2845,7 @@ function setup() {
       }
       shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
       shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+      wrapPositionAroundOrigin(shipSprite, originX, originY);
       return;
     }
 
@@ -2717,9 +2873,10 @@ function setup() {
     // Retreating state: turn to retreat toward lead ship, or flee hostiles if leader
     if (shipData.isRetreating) {
       if (hasSeparateLeader) {
-        const ldx = leader.sprite.x - shipSprite.x;
-        const ldy = leader.sprite.y - shipSprite.y;
-        const distToLeader = Math.sqrt(ldx * ldx + ldy * ldy);
+        const leaderVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, leader.sprite.x, leader.sprite.y, originX, originY);
+        const ldx = leaderVec.dx;
+        const ldy = leaderVec.dy;
+        const distToLeader = leaderVec.dist;
         const maxRange = getShipMaxWeaponRange(ship);
         const rendezvousThreshold = 2 * maxRange;
 
@@ -2757,6 +2914,7 @@ function setup() {
 
           shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+          wrapPositionAroundOrigin(shipSprite, originX, originY);
           return;
         }
       } else {
@@ -2779,14 +2937,13 @@ function setup() {
             if (!other || other === ship || !other.data || !other.sprite || other.data.isDestroyed) continue;
             if (!other.data.paint || other.data.paint.name === myColor) continue;
 
-            const dx = shipSprite.x - other.sprite.x;
-            const dy = shipSprite.y - other.sprite.y;
-            const distSq = dx * dx + dy * dy;
+            const toThreat = getShortestWrappedVector(shipSprite.x, shipSprite.y, other.sprite.x, other.sprite.y, originX, originY);
+            const distSq = toThreat.distSq;
             if (distSq > 0 && distSq < 1500 * 1500) {
-              const dist = Math.sqrt(distSq);
+              const dist = toThreat.dist;
               const weight = 1 / Math.max(10, dist);
-              fleeX += (dx / dist) * weight;
-              fleeY += (dy / dist) * weight;
+              fleeX += (-toThreat.dx / dist) * weight;
+              fleeY += (-toThreat.dy / dist) * weight;
               hostileCount++;
             }
           }
@@ -2814,6 +2971,7 @@ function setup() {
 
           shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+          wrapPositionAroundOrigin(shipSprite, originX, originY);
           return;
         }
       }
@@ -2831,6 +2989,7 @@ function setup() {
       if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
       shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
       shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+      wrapPositionAroundOrigin(shipSprite, originX, originY);
       return;
     }
 
@@ -2838,9 +2997,10 @@ function setup() {
       shipData.combatStrategy = getRandomCombatStrategy();
     }
 
-    const dx = target.sprite.x - shipSprite.x;
-    const dy = target.sprite.y - shipSprite.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    const targetVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, target.sprite.x, target.sprite.y, originX, originY);
+    const dx = targetVec.dx;
+    const dy = targetVec.dy;
+    const dist = targetVec.dist;
 
     const targetHitboxRadius = (target && target.data)
       ? (target.data.hull && target.data.hull.hullRadius != null
@@ -2881,12 +3041,15 @@ function setup() {
       const standoff = 45;
       const wpX = isBeyondThreeRanges ? target.sprite.x : target.sprite.x + rearX * standoff;
       const wpY = isBeyondThreeRanges ? target.sprite.y : target.sprite.y + rearY * standoff;
-      const wpDx = wpX - shipSprite.x;
-      const wpDy = wpY - shipSprite.y;
-      const wpDist = Math.hypot(wpDx, wpDy);
+      const wpVec = isBeyondThreeRanges
+        ? targetVec
+        : getShortestWrappedVector(shipSprite.x, shipSprite.y, wpX, wpY, originX, originY);
+      const wpDx = wpVec.dx;
+      const wpDy = wpVec.dy;
+      const wpDist = wpVec.dist;
 
-      const fromTargetX = shipSprite.x - target.sprite.x;
-      const fromTargetY = shipSprite.y - target.sprite.y;
+      const fromTargetX = -dx;
+      const fromTargetY = -dy;
       const bearingFromTarget = Math.atan2(fromTargetX, -fromTargetY);
       const coneAngleDiff = Math.abs(normalizeAngle(bearingFromTarget - rearAngle));
 
@@ -3191,6 +3354,7 @@ function setup() {
 
     shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
     shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+    wrapPositionAroundOrigin(shipSprite, originX, originY);
 
     updateShipEngineVisuals(ship);
   }
@@ -4709,6 +4873,11 @@ function setup() {
     window.HEX_DIRECTIONS = HEX_DIRECTIONS;
     window.ACCEL_LIMIT = ACCEL_LIMIT;
     window.TURN_RATE = TURN_RATE;
+    window.WRAPAROUND_RADIUS = WRAPAROUND_RADIUS;
+    window.WRAPAROUND_RADIUS_SQ = WRAPAROUND_RADIUS_SQ;
+    window.wrapPositionAroundOrigin = wrapPositionAroundOrigin;
+    window.getShortestWrappedVector = getShortestWrappedVector;
+    window.getShortestWrappedDistSq = getShortestWrappedDistSq;
   }
 
   if (targetIdBadge) {
@@ -5618,6 +5787,8 @@ function setup() {
     // Update active projectiles and check collisions against active ships
     const now = performance.now();
     const allShips = [playerShip, derelictShip, ...ships];
+    const wrapOriginX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const wrapOriginY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
 
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const proj = projectiles[i];
@@ -5630,18 +5801,17 @@ function setup() {
       const pObj = proj.particle || proj.sprite;
       pObj.x += (proj.vx - playerShip.data.vx) * delta * (60 / 1000);
       pObj.y += (proj.vy - playerShip.data.vy) * delta * (60 / 1000);
+      wrapPositionAroundOrigin(pObj, wrapOriginX, wrapOriginY);
       pObj.rotation += (proj.rotation || proj.rotationSpeed || 0) * delta;
 
-      // Hitbox collision check against active ships using distance squared formula
+      // Hitbox collision check against active ships using shortest wrapped distance squared formula
       let hit = false;
       for (let sIdx = 0; sIdx < allShips.length; sIdx++) {
         const targetShip = allShips[sIdx];
         if (!targetShip || !targetShip.sprite || !targetShip.data || targetShip.data.isDestroyed) continue;
         if (targetShip.data.id === proj.shipId) continue; // Do not hit firing ship
 
-        const pdx = pObj.x - targetShip.sprite.x;
-        const pdy = pObj.y - targetShip.sprite.y;
-        const distSq = pdx * pdx + pdy * pdy;
+        const distSq = getShortestWrappedDistSq(pObj.x, pObj.y, targetShip.sprite.x, targetShip.sprite.y, wrapOriginX, wrapOriginY);
 
         const shieldRadius = (targetShip.data.hull && targetShip.data.hull.shieldRadius) ? targetShip.data.hull.shieldRadius : 20;
         const hullRadius = (targetShip.data.hull && targetShip.data.hull.hullRadius) ? targetShip.data.hull.hullRadius : 6;
@@ -5761,6 +5931,7 @@ function setup() {
         // Relative motion tracking with camera
         shipSprite.x -= (playerShip.data.vx - shipData.vx) * delta * (60 / 1000) || 0;
         shipSprite.y -= (playerShip.data.vy - shipData.vy) * delta * (60 / 1000) || 0;
+        wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
         continue;
       }
 
@@ -5782,6 +5953,7 @@ function setup() {
         if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
         shipSprite.x -= (playerShip.data.vx - shipData.vx) * delta * (60 / 1000) || 0;
         shipSprite.y -= (playerShip.data.vy - shipData.vy) * delta * (60 / 1000) || 0;
+        wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
         continue;
       }
 
@@ -5791,10 +5963,11 @@ function setup() {
       const targetX = leader.sprite.x + offset.x;
       const targetY = leader.sprite.y + offset.y;
 
-      // Distance and vector from ship to its assigned formation position
-      const dx = targetX - shipSprite.x;
-      const dy = targetY - shipSprite.y;
-      const distSq = dx * dx + dy * dy;
+      // Shortest wrapped distance and vector from ship to its assigned formation position
+      const formVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, targetX, targetY, wrapOriginX, wrapOriginY);
+      const dx = formVec.dx;
+      const dy = formVec.dy;
+      const distSq = formVec.distSq;
 
       // Relative velocity: v_npc - v_leader
       const relVx = shipData.vx - leader.data.vx;
@@ -5989,6 +6162,7 @@ function setup() {
 
       shipSprite.x -= (playerShip.data.vx - shipData.vx) * delta * (60 / 1000) || 0;
       shipSprite.y -= (playerShip.data.vy - shipData.vy) * delta * (60 / 1000) || 0;
+      wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
 
       updateShipEngineVisuals(ship);
     }
@@ -6004,6 +6178,7 @@ function setup() {
       derelictShip.data.vy = 0;
       derelictShip.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
       derelictShip.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
+      wrapPositionAroundOrigin(derelictShip.sprite, wrapOriginX, wrapOriginY);
     }
 
     // Viewport / Frustum Culling:
@@ -6043,6 +6218,7 @@ function setup() {
         if (!p || !p.sprite) continue;
         p.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
         p.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
+        wrapPositionAroundOrigin(p.sprite, wrapOriginX, wrapOriginY);
 
         const px = p.sprite.x;
         const py = p.sprite.y;
@@ -6067,6 +6243,7 @@ function setup() {
         if (!w || !w.sprite) continue;
         w.sprite.x -= playerShip.data.vx * delta * (60 / 1000) || 0;
         w.sprite.y -= playerShip.data.vy * delta * (60 / 1000) || 0;
+        wrapPositionAroundOrigin(w.sprite, wrapOriginX, wrapOriginY);
 
         const wx = w.sprite.x;
         const wy = w.sprite.y;
