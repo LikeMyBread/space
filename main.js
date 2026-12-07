@@ -4664,12 +4664,6 @@ function setup() {
       }
     }
 
-    // Subtle map legend
-    ctx.textAlign = 'left';
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText('WORMHOLES: ~10km FROM CENTER IN DIRECTION OF NEXT SYSTEM (1 FUEL)', 12, height - 10);
-
     updateGalaxyMapInfo(selectedMapSystemId || currentSystemId);
   }
 
@@ -5395,15 +5389,6 @@ function setup() {
     const bearingRad = Math.atan2(dx, -dy);
     const bearingDeg = Math.round((bearingRad * 180 / Math.PI + 360) % 360);
 
-    // Determine if target is currently offscreen
-    const targetViewBounds = getViewportBounds();
-    const isOffscreen = (
-      targetShip.sprite.x < targetViewBounds.minX ||
-      targetShip.sprite.x > targetViewBounds.maxX ||
-      targetShip.sprite.y < targetViewBounds.minY ||
-      targetShip.sprite.y > targetViewBounds.maxY
-    );
-
     if (targetShip.data.isWormhole) {
       // Draw animated shimmering wormhole distortion preview
       targetCtx.save();
@@ -5433,15 +5418,8 @@ function setup() {
 
       // Tactical OSD overlay
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      if (isOffscreen) {
-        targetCtx.fillStyle = '#f59e0b';
-        targetCtx.fillText('FEED: REMOTE [OFFSCREEN]', 12, 17);
-      } else {
-        targetCtx.fillStyle = '#4ade80';
-        targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
-      }
       targetCtx.fillStyle = '#c084fc';
-      targetCtx.fillText(`JUMP: ${targetShip.data.fuelCost || WORMHOLE_FUEL_COST} FUEL`, 12, 29);
+      targetCtx.fillText(`JUMP: ${targetShip.data.fuelCost || WORMHOLE_FUEL_COST} FUEL`, 12, 17);
 
       targetCtx.textAlign = 'right';
       targetCtx.fillStyle = '#c084fc';
@@ -5498,17 +5476,8 @@ function setup() {
 
       // Tactical OSD overlay
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-
-      // Sensor feed status
-      if (isOffscreen) {
-        targetCtx.fillStyle = '#f59e0b';
-        targetCtx.fillText('FEED: REMOTE [OFFSCREEN]', 12, 17);
-      } else {
-        targetCtx.fillStyle = '#4ade80';
-        targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
-      }
       targetCtx.fillStyle = '#facc15';
-      targetCtx.fillText(targetShip.data.name || 'Planet', 12, 29);
+      targetCtx.fillText(targetShip.data.name || 'Planet', 12, 17);
 
       // Lock status & Destination tag
       targetCtx.textAlign = 'right';
@@ -5671,19 +5640,12 @@ function setup() {
     // 2. Tactical OSD overlay
     targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
 
-    // Sensor feed status & ship identity
-    if (isOffscreen) {
-      targetCtx.fillStyle = '#f59e0b';
-      targetCtx.fillText('FEED: REMOTE [OFFSCREEN]', 12, 17);
-    } else {
-      targetCtx.fillStyle = '#4ade80';
-      targetCtx.fillText('FEED: DIRECT [OPTICAL]', 12, 17);
-    }
+    // Ship identity
     targetCtx.fillStyle = '#e2e8f0';
-    targetCtx.fillText(`#${targetShip.data.id} ${hull ? hull.name : 'Unknown'}`, 12, 29);
+    targetCtx.fillText(`#${targetShip.data.id} ${hull ? hull.name : 'Unknown'}`, 12, 17);
     if (targetShip.data.paint) {
       targetCtx.fillStyle = targetShip.data.paint.hex || '#94a3b8';
-      targetCtx.fillText(targetShip.data.paint.label || targetShip.data.paint.name, 12, 41);
+      targetCtx.fillText(targetShip.data.paint.label || targetShip.data.paint.name, 12, 29);
     }
 
     const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : 10));

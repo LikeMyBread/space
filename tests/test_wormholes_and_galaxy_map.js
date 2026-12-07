@@ -375,6 +375,7 @@ for (const sys of SYSTEMS_DATA) {
   assert(mapTexts.includes(sys.name), `Galaxy Map must render system name "${sys.name}"`);
 }
 assert(mapTexts.includes('YOU ARE HERE'), 'Galaxy Map must mark current system');
+assert(!mapTexts.some((t) => t.includes('~10km') || t.includes('WORMHOLES:')), 'Galaxy Map must not display removed Wormholes ~10km footer note');
 
 // Switch to Controls tab via click
 controlsTabBtn.click();
@@ -421,6 +422,7 @@ global.window.drawTargetView();
 const targetTexts = targetCtx._ops.filter((o) => o.op === 'fillText').map((o) => o.text);
 assert(targetTexts.some((t) => t.includes('TRK: WORMHOLE')), 'Target monitor OSD must display TRK: WORMHOLE');
 assert(targetTexts.some((t) => t.includes(`DEST: ${firstWh.data.targetSystemName.toUpperCase()}`)), 'Target monitor must display wormhole destination');
+assert(!targetTexts.some((t) => t.includes('FEED:')), 'Target monitor must not display removed FEED: annotation');
 console.log('✓ Wormholes render on radar and Target Monitor cleanly');
 
 // 7. Test Entering a Wormhole via Landing Button (L) + Jump Fuel Consumption + System Transition
