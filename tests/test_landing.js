@@ -12,7 +12,7 @@ assert(html.includes('id="planet-modal"'), 'index.html must include #planet-moda
 assert(html.includes('id="planet-modal-title"'), 'index.html must include #planet-modal-title');
 assert(html.includes('id="planet-modal-description"'), 'index.html must include #planet-modal-description');
 assert(html.includes('id="planet-depart-btn"'), 'index.html must include #planet-depart-btn');
-assert(html.includes('Depart</button>'), 'Depart button must be labeled "Depart"');
+assert(html.includes('Launch</button>'), 'Launch button must be labeled "Launch"');
 
 // Check relative layout order
 const posContainer = html.indexOf('id="game-container"');

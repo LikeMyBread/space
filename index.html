@@ -916,6 +916,13 @@
       transform: scale(0.98);
     }
 
+    #planet-modal button:focus,
+    #pause-modal button:focus {
+      outline: 2px solid #38bdf8;
+      outline-offset: 2px;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.55);
+    }
+
     /* Pause Modal */
     #pause-modal {
       position: absolute;
@@ -928,7 +935,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 100;
+      z-index: 110;
       box-sizing: border-box;
       padding: 24px;
     }
@@ -1040,6 +1047,8 @@
       flex-direction: column;
       gap: 4px;
       width: 100%;
+      max-height: 360px;
+      overflow-y: auto;
       background: #060d17;
       border: 1px solid #142238;
       border-radius: 8px;
@@ -1316,7 +1325,7 @@
           </div>
           <div class="planet-modal-footer">
             <button id="planet-refuel-btn" class="btn btn-refuel hidden" type="button">Refuel</button>
-            <button id="planet-depart-btn" class="btn btn-depart" type="button">Depart</button>
+            <button id="planet-depart-btn" class="btn btn-depart" type="button">Launch</button>
           </div>
         </div>
       </div>
@@ -1362,16 +1371,28 @@
                 <div class="binding-keys"><kbd class="key-badge">X</kbd></div>
               </div>
               <div class="binding-row">
-                <span class="binding-action">Land on Planet / Enter Wormhole</span>
+                <span class="binding-action">Target Stellar Object (Planets & Wormholes)</span>
+                <div class="binding-keys"><kbd class="key-badge">1</kbd> <span style="color:#64748b; font-size:11px;">–</span> <kbd class="key-badge">9</kbd> <span style="color:#64748b; font-size:11px;">,</span> <kbd class="key-badge">0</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Land on Planet / Launch / Enter Wormhole</span>
                 <div class="binding-keys"><kbd class="key-badge">L</kbd></div>
               </div>
               <div class="binding-row">
-                <span class="binding-action">Open Galaxy Map</span>
+                <span class="binding-action">Planet Tabs (Overview / Trade) & Refuel</span>
+                <div class="binding-keys"><kbd class="key-badge">O</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">T</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">R</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Open Galaxy Map (Flight or Planet)</span>
                 <div class="binding-keys"><kbd class="key-badge">M</kbd></div>
               </div>
               <div class="binding-row">
                 <span class="binding-action">Pause / Resume Game</span>
-                <div class="binding-keys"><kbd class="key-badge">Esc</kbd></div>
+                <div class="binding-keys"><kbd class="key-badge">Esc</kbd> <span style="color:#64748b; font-size:11px;">or</span> <kbd class="key-badge">P</kbd></div>
+              </div>
+              <div class="binding-row">
+                <span class="binding-action">Select Highlighted UI Button</span>
+                <div class="binding-keys"><kbd class="key-badge">Enter</kbd></div>
               </div>
               <div class="binding-row">
                 <span class="binding-action">Direct Radar / Canvas Targeting</span>
@@ -1391,7 +1412,7 @@
             </div>
           </div>
           <div class="pause-modal-footer">
-            <button id="pause-resume-btn" class="btn btn-resume" type="button">Resume Flight (Esc)</button>
+            <button id="pause-resume-btn" class="btn btn-resume" type="button">Resume (Esc / P)</button>
           </div>
         </div>
       </div>

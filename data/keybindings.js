@@ -52,7 +52,7 @@
       keyCodes: [88],
     },
     land: {
-      name: 'Land / Enter Wormhole',
+      name: 'Land / Launch / Enter Wormhole',
       keys: ['KeyL', 'l'],
       keyCodes: [76],
     },
@@ -63,8 +63,33 @@
     },
     pause: {
       name: 'Pause / Controls',
-      keys: ['Escape', 'escape'],
-      keyCodes: [27],
+      keys: ['Escape', 'escape', 'KeyP', 'p'],
+      keyCodes: [27, 80],
+    },
+    confirm: {
+      name: 'Select Highlighted UI Button',
+      keys: ['Enter', 'NumpadEnter', 'enter'],
+      keyCodes: [13],
+    },
+    tradeTab: {
+      name: 'Planet Trade Tab',
+      keys: ['KeyT', 't'],
+      keyCodes: [84],
+    },
+    overviewTab: {
+      name: 'Planet Overview Tab',
+      keys: ['KeyO', 'o'],
+      keyCodes: [79],
+    },
+    refuel: {
+      name: 'Buy Fuel (Planet Overview)',
+      keys: ['KeyR', 'r'],
+      keyCodes: [82],
+    },
+    targetStellar: {
+      name: 'Target Stellar Object by Index',
+      keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'],
+      keyCodes: [49, 50, 51, 52, 53, 54, 55, 56, 57, 48],
     },
   };
 

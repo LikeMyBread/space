@@ -94,7 +94,11 @@ const statusCargoList = document.getElementById("status-cargo-list");
 
 let onTabPressed = null;
 let onSelectNearestHostile = null;
+let onSelectStellarByIndex = null;
 let onLandPressed = null;
+let onLaunchPressed = null;
+let onPlanetTabRequested = null;
+let onRefuelPressed = null;
 let onPauseMapOpened = null;
 let isLanded = false;
 let isGamePaused = false;
@@ -164,6 +168,61 @@ function setPauseTab(tabName) {
   }
 }
 
+function isElementVisibleInModal(el, modalEl) {
+  if (!el || !modalEl) return false;
+  if (el.disabled) return false;
+  if (typeof modalEl.contains === 'function' && !modalEl.contains(el)) return false;
+  let cur = el;
+  while (cur && cur !== modalEl) {
+    if (cur.classList && typeof cur.classList.contains === 'function' && cur.classList.contains('hidden')) {
+      return false;
+    }
+    cur = cur.parentNode || cur.parentElement || null;
+  }
+  return true;
+}
+
+function activateHighlightedModalButton() {
+  let modalEl = null;
+  let fallbackBtnId = null;
+
+  if (isGamePaused) {
+    modalEl = document.getElementById('pause-modal');
+    fallbackBtnId = 'pause-resume-btn';
+  } else if (isLanded) {
+    modalEl = document.getElementById('planet-modal');
+    fallbackBtnId = 'planet-depart-btn';
+  } else {
+    return false;
+  }
+
+  const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+  const activeTag = activeEl && activeEl.tagName ? activeEl.tagName.toLowerCase() : '';
+  if (activeEl && activeTag === 'button' && isElementVisibleInModal(activeEl, modalEl)) {
+    if (typeof activeEl.click === 'function') {
+      activeEl.click();
+      return true;
+    }
+  }
+
+  const fallbackBtn = fallbackBtnId ? document.getElementById(fallbackBtnId) : null;
+  if (fallbackBtn && !fallbackBtn.disabled && !(fallbackBtn.classList && fallbackBtn.classList.contains('hidden'))) {
+    if (typeof fallbackBtn.click === 'function') {
+      fallbackBtn.click();
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function focusDefaultModalButton(btnId) {
+  const btn = document.getElementById(btnId);
+  if (btn && !btn.disabled && typeof btn.focus === 'function') {
+    btn.focus();
+  }
+}
+
 function pauseGame(tabName = 'controls') {
   isGamePaused = true;
   for (const k in keyState) {
@@ -174,6 +233,7 @@ function pauseGame(tabName = 'controls') {
     modal.classList.remove('hidden');
   }
   setPauseTab(tabName);
+  focusDefaultModalButton('pause-resume-btn');
 }
 
 function unpauseGame() {
@@ -184,6 +244,9 @@ function unpauseGame() {
   const modal = document.getElementById('pause-modal');
   if (modal) {
     modal.classList.add('hidden');
+  }
+  if (isLanded) {
+    focusDefaultModalButton('planet-depart-btn');
   }
 }
 
@@ -217,6 +280,7 @@ if (typeof window !== 'undefined') {
     configurable: true
   });
   window.showGameNotification = showGameNotification;
+  window.activateHighlightedModalButton = activateHighlightedModalButton;
   window.setPauseTab = setPauseTab;
   window.pauseGame = pauseGame;
   window.unpauseGame = unpauseGame;
@@ -557,6 +621,27 @@ const GAME_KEYS = (typeof globalThis.GAME_KEYS !== 'undefined') ? globalThis.GAM
   'shift'
 ]);
 
+function getNumberKeyIndex(event) {
+  if (!event) return -1;
+  const code = event.code || '';
+  const key = event.key || '';
+  const kc = event.keyCode;
+  let digit = -1;
+  if (/^Digit([0-9])$/.test(code)) {
+    digit = Number(code.slice(5));
+  } else if (/^Numpad([0-9])$/.test(code)) {
+    digit = Number(code.slice(6));
+  } else if (/^[0-9]$/.test(key)) {
+    digit = Number(key);
+  } else if (kc >= 48 && kc <= 57) {
+    digit = kc - 48;
+  } else if (kc >= 96 && kc <= 105) {
+    digit = kc - 96;
+  }
+  if (digit === -1) return -1;
+  return digit === 0 ? 9 : digit - 1;
+}
+
 function handleKeydown(event) {
   if (!event || !event.target) return;
   const tag = event.target.tagName ? event.target.tagName.toLowerCase() : '';
@@ -565,16 +650,21 @@ function handleKeydown(event) {
 
   const code = event.code;
   const key = event.key ? event.key.toLowerCase() : '';
+  const hasModifier = !!(event.ctrlKey || event.metaKey || event.altKey);
 
-  // Escape pauses or unpauses the game
-  if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
+  // Escape or P pauses or unpauses the game equivalently
+  if (
+    code === 'Escape' || key === 'escape' || event.keyCode === 27 ||
+    (!hasModifier && (code === 'KeyP' || key === 'p' || event.keyCode === 80))
+  ) {
     event.preventDefault();
     togglePause('controls');
     return;
   }
 
-  // M opens the pause screen directly to the Galaxy Map tab (or closes if already on Map)
-  if (code === 'KeyM' || key === 'm' || event.keyCode === 77) {
+  // M opens the pause screen directly to the Galaxy Map tab (in flight or on a planet),
+  // switches to Map tab if paused on Controls, or closes if already on Map
+  if (!hasModifier && (code === 'KeyM' || key === 'm' || event.keyCode === 77)) {
     event.preventDefault();
     if (isGamePaused) {
       if (activePauseTab === 'map') {
@@ -582,14 +672,56 @@ function handleKeydown(event) {
       } else {
         setPauseTab('map');
       }
-    } else if (!isLanded) {
+    } else {
       pauseGame('map');
     }
     return;
   }
 
-  // When paused or landed, do not process other flight/combat inputs
-  if (isGamePaused || isLanded) {
+  // Return/Enter activates the highlighted button in an active UI window (Pause or Planet modal)
+  if (code === 'Enter' || code === 'NumpadEnter' || key === 'enter' || event.keyCode === 13) {
+    if (isGamePaused || isLanded) {
+      event.preventDefault();
+      activateHighlightedModalButton();
+      return;
+    }
+  }
+
+  // When paused, block all planet and flight/combat inputs
+  if (isGamePaused) {
+    return;
+  }
+
+  // Planet UI window hotkeys when landed
+  if (isLanded) {
+    if (!hasModifier && (code === 'KeyT' || key === 't' || event.keyCode === 84)) {
+      event.preventDefault();
+      if (typeof onPlanetTabRequested === 'function') {
+        onPlanetTabRequested('trade');
+      }
+      return;
+    }
+    if (!hasModifier && (code === 'KeyO' || key === 'o' || event.keyCode === 79)) {
+      event.preventDefault();
+      if (typeof onPlanetTabRequested === 'function') {
+        onPlanetTabRequested('overview');
+      }
+      return;
+    }
+    if (!hasModifier && (code === 'KeyL' || key === 'l' || event.keyCode === 76)) {
+      event.preventDefault();
+      if (typeof onLaunchPressed === 'function') {
+        onLaunchPressed();
+      }
+      return;
+    }
+    if (!hasModifier && (code === 'KeyR' || key === 'r' || event.keyCode === 82)) {
+      event.preventDefault();
+      if (typeof onRefuelPressed === 'function') {
+        onRefuelPressed();
+      }
+      return;
+    }
     return;
   }
 
@@ -601,8 +733,20 @@ function handleKeydown(event) {
     return;
   }
 
+  // Number keys (1-9, 0) in flight target stellar objects (planets & wormholes) by index
+  if (!hasModifier) {
+    const stellarIndex = getNumberKeyIndex(event);
+    if (stellarIndex !== -1) {
+      event.preventDefault();
+      if (typeof onSelectStellarByIndex === 'function') {
+        onSelectStellarByIndex(stellarIndex);
+      }
+      return;
+    }
+  }
+
   // The X key selects the nearest hostile ship
-  if (code === 'KeyX' || key === 'x' || event.keyCode === 88) {
+  if (!hasModifier && (code === 'KeyX' || key === 'x' || event.keyCode === 88)) {
     event.preventDefault();
     if (typeof onSelectNearestHostile === 'function') {
       onSelectNearestHostile();
@@ -610,8 +754,8 @@ function handleKeydown(event) {
     return;
   }
 
-  // The L key attempts to land on a planet
-  if (code === 'KeyL' || key === 'l' || event.keyCode === 76) {
+  // The L key attempts to land on a planet or enter a wormhole
+  if (!hasModifier && (code === 'KeyL' || key === 'l' || event.keyCode === 76)) {
     event.preventDefault();
     if (typeof onLandPressed === 'function') {
       onLandPressed();
@@ -3582,8 +3726,8 @@ function setup() {
     return list;
   }
 
-  function getAllTargets() {
-    const list = getTargetableShips();
+  function getStellarObjects() {
+    const list = [];
     if (typeof planets !== 'undefined' && planets) {
       for (let i = 0; i < planets.length; i++) {
         if (planets[i] && !planets[i].data.isDestroyed) {
@@ -3599,6 +3743,22 @@ function setup() {
       }
     }
     return list;
+  }
+
+  function selectStellarObjectByIndex(index) {
+    const stellar = getStellarObjects();
+    if (index < 0 || index >= stellar.length) return null;
+    const target = stellar[index];
+    if (target && target.data) {
+      currentTargetId = target.data.id;
+      return target;
+    }
+    return null;
+  }
+  onSelectStellarByIndex = selectStellarObjectByIndex;
+
+  function getAllTargets() {
+    return [...getTargetableShips(), ...getStellarObjects()];
   }
 
   let currentTargetId = null;
@@ -4277,6 +4437,7 @@ function setup() {
     if (modal) {
       modal.classList.remove('hidden');
     }
+    focusDefaultModalButton('planet-depart-btn');
   }
 
   function departPlanet() {
@@ -4481,6 +4642,13 @@ function setup() {
   }
 
   onLandPressed = attemptLanding;
+  onLaunchPressed = departPlanet;
+  onPlanetTabRequested = setPlanetTab;
+  onRefuelPressed = () => {
+    if (activePlanetTab === 'overview' && currentLandedPlanet && currentLandedPlanet.data && currentLandedPlanet.data.settled) {
+      refuelShip(currentLandedPlanet);
+    }
+  };
 
   // Galaxy Map rendering & interaction inside the Pause Modal
   function getGalaxyMapProjection(width, height) {
@@ -4902,6 +5070,8 @@ function setup() {
     window.drawGalaxyMap = drawGalaxyMap;
     window.computeWormholePosition = computeWormholePositionLocal;
     window.getAllTargets = getAllTargets;
+    window.getStellarObjects = getStellarObjects;
+    window.selectStellarObjectByIndex = selectStellarObjectByIndex;
     window.planetContainer = planetContainer;
     window.planetTextureContainers = planetTextureContainers;
     window.buildShip = buildShip;
