@@ -1791,13 +1791,13 @@ function spawnProjectile(ship, weaponSlot) {
     : 0;
   const fireAngle = rotation + inaccuracyRad;
 
-  // Apply duration variability (percent +/- modifier to projectile lifetime on spawn)
+  // Apply duration variability (percent max random shortening applied to projectile lifetime on spawn)
   const rawDurationVar = weapon.durationVariability != null
     ? weapon.durationVariability
     : (projData.durationVariability != null ? projData.durationVariability : 0);
   const durationVarPct = (Number.isFinite(rawDurationVar) && rawDurationVar > 0) ? rawDurationVar : 0;
   const durationMultiplier = durationVarPct > 0
-    ? 1 + ((Math.random() * 2 - 1) * (durationVarPct / 100))
+    ? 1 - (Math.random() * (durationVarPct / 100))
     : 1;
   const projectileLifetime = Math.max(0, projData.lifetime * durationMultiplier);
 

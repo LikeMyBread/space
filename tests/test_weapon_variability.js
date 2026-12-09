@@ -157,34 +157,34 @@ try {
   const baseLifetime = WEAPONS_DATA.light_blaster.projectile.lifetime; // 0.875
   const speed = WEAPONS_DATA.light_blaster.projectile.speed; // 100
 
-  // Min extreme (Math.random() === 0 -> -2 deg, -5% lifetime)
+  // Min random (Math.random() === 0 -> -2 deg, full base lifetime — no shortening)
   Math.random = () => 0;
   projectiles.length = 0;
   spawnProjectile(shooter, lbSlot);
   const pMin = projectiles[0];
   const minAngleDeg = (Math.atan2(pMin.vx, -pMin.vy) * 180) / Math.PI;
   assert(Math.abs(minAngleDeg - (-2)) < 1e-6, `Expected -2° at random=0, got ${minAngleDeg}°`);
-  assert(Math.abs(pMin.lifetime - baseLifetime * 0.95) < 1e-9, `Expected ${baseLifetime * 0.95}s at random=0, got ${pMin.lifetime}s`);
+  assert(Math.abs(pMin.lifetime - baseLifetime) < 1e-9, `Expected full base lifetime ${baseLifetime}s at random=0, got ${pMin.lifetime}s`);
   assert(Math.abs(Math.hypot(pMin.vx, pMin.vy) - speed) < 1e-6, 'Muzzle speed must remain conserved');
 
-  // Center (Math.random() === 0.5 -> 0 deg, 0% lifetime change)
+  // Mid random (Math.random() === 0.5 -> 0 deg, -2.5% lifetime)
   Math.random = () => 0.5;
   projectiles.length = 0;
   spawnProjectile(shooter, lbSlot);
   const pMid = projectiles[0];
   const midAngleDeg = (Math.atan2(pMid.vx, -pMid.vy) * 180) / Math.PI;
   assert(Math.abs(midAngleDeg) < 1e-6, `Expected 0° at random=0.5, got ${midAngleDeg}°`);
-  assert(Math.abs(pMid.lifetime - baseLifetime) < 1e-9, `Expected ${baseLifetime}s at random=0.5, got ${pMid.lifetime}s`);
+  assert(Math.abs(pMid.lifetime - baseLifetime * 0.975) < 1e-9, `Expected ${baseLifetime * 0.975}s at random=0.5, got ${pMid.lifetime}s`);
 
-  // Max extreme (Math.random() === 1 -> +2 deg, +5% lifetime)
+  // Max random (Math.random() === 1 -> +2 deg, -5% lifetime — max shortening)
   Math.random = () => 1;
   projectiles.length = 0;
   spawnProjectile(shooter, lbSlot);
   const pMax = projectiles[0];
   const maxAngleDeg = (Math.atan2(pMax.vx, -pMax.vy) * 180) / Math.PI;
   assert(Math.abs(maxAngleDeg - 2) < 1e-6, `Expected +2° at random=1, got ${maxAngleDeg}°`);
-  assert(Math.abs(pMax.lifetime - baseLifetime * 1.05) < 1e-9, `Expected ${baseLifetime * 1.05}s at random=1, got ${pMax.lifetime}s`);
-  console.log('✓ Light Blaster min (-2°, -5%), mid (0°, 0%), and max (+2°, +5%) bounds exact');
+  assert(Math.abs(pMax.lifetime - baseLifetime * 0.95) < 1e-9, `Expected ${baseLifetime * 0.95}s at random=1, got ${pMax.lifetime}s`);
+  console.log('✓ Light Blaster random bounds exact (-2°..+2° spread, 95%..100% lifetime — shorten-only)');
 
   // 4. Custom weapon with 5° inaccuracy and 20% duration variability (verifies prompt example)
   console.log('2. Testing custom weapon with 5° inaccuracy and 20% duration variability...');
@@ -200,15 +200,15 @@ try {
   Math.random = () => 0;
   projectiles.length = 0;
   spawnProjectile(shooter, customSlot);
-  assert(Math.abs((Math.atan2(projectiles[0].vx, -projectiles[0].vy) * 180) / Math.PI - (-5)) < 1e-6, '5° weapon must fire 5° left at min');
-  assert(Math.abs(projectiles[0].lifetime - 0.8) < 1e-9, '20% duration variability must yield 0.8s at min');
+  assert(Math.abs((Math.atan2(projectiles[0].vx, -projectiles[0].vy) * 180) / Math.PI - (-5)) < 1e-6, '5° weapon must fire 5° left at random=0');
+  assert(Math.abs(projectiles[0].lifetime - 1.0) < 1e-9, '20% duration variability must yield full 1.0s at random=0');
 
   Math.random = () => 1;
   projectiles.length = 0;
   spawnProjectile(shooter, customSlot);
-  assert(Math.abs((Math.atan2(projectiles[0].vx, -projectiles[0].vy) * 180) / Math.PI - 5) < 1e-6, '5° weapon must fire 5° right at max');
-  assert(Math.abs(projectiles[0].lifetime - 1.2) < 1e-9, '20% duration variability must yield 1.2s at max');
-  console.log('✓ 5° inaccuracy and 20% duration variability verified at exact bounds');
+  assert(Math.abs((Math.atan2(projectiles[0].vx, -projectiles[0].vy) * 180) / Math.PI - 5) < 1e-6, '5° weapon must fire 5° right at random=1');
+  assert(Math.abs(projectiles[0].lifetime - 0.8) < 1e-9, '20% duration variability must shorten to 0.8s at random=1');
+  console.log('✓ 5° inaccuracy and 20% shorten-only duration variability verified at exact bounds');
 
   // 5. Weapon with 0 / omitted inaccuracy and durationVariability fires dead-straight with exact lifetime
   console.log('3. Testing zero / omitted inaccuracy and durationVariability...');
@@ -232,7 +232,7 @@ try {
   let sawLeft = false;
   let sawRight = false;
   let sawShort = false;
-  let sawLong = false;
+  let sawNearMax = false;
   for (let i = 0; i < 500; i++) {
     spawnProjectile(shooter, lbSlot);
   }
@@ -241,17 +241,17 @@ try {
     const angleDeg = (Math.atan2(p.vx, -p.vy) * 180) / Math.PI;
     assert(angleDeg >= -2 - 1e-6 && angleDeg <= 2 + 1e-6, `Shot angle ${angleDeg}° exceeded ±2° bound`);
     assert(
-      p.lifetime >= baseLifetime * 0.95 - 1e-9 && p.lifetime <= baseLifetime * 1.05 + 1e-9,
-      `Shot lifetime ${p.lifetime}s exceeded ±5% bound`
+      p.lifetime >= baseLifetime * 0.95 - 1e-9 && p.lifetime <= baseLifetime + 1e-9,
+      `Shot lifetime ${p.lifetime}s exceeded [95%, 100%] shorten-only bound`
     );
     if (angleDeg < -0.2) sawLeft = true;
     if (angleDeg > 0.2) sawRight = true;
-    if (p.lifetime < baseLifetime * 0.99) sawShort = true;
-    if (p.lifetime > baseLifetime * 1.01) sawLong = true;
+    if (p.lifetime < baseLifetime * 0.97) sawShort = true;
+    if (p.lifetime > baseLifetime * 0.99) sawNearMax = true;
   }
   assert(sawLeft && sawRight, 'Shots must spread to both left and right of aiming direction');
-  assert(sawShort && sawLong, 'Projectile lifetimes must vary both shorter and longer than base lifetime');
-  console.log('✓ All 500 shots stayed within ±2° and ±5% lifetime and varied across both sides');
+  assert(sawShort && sawNearMax, 'Projectile lifetimes must vary across [95%, 100%] without exceeding base lifetime');
+  console.log('✓ All 500 shots stayed within ±2° and [95%, 100%] lifetime (never exceeding base range)');
 
   // 7. Test projectile fadeStart: damage & opacity scaling based on expected (base) duration
   console.log('5. Testing projectile fadeStart damage & opacity falloff...');
@@ -261,8 +261,8 @@ try {
   assert(projOver && projOver.dynamicProperties && projOver.dynamicProperties.color === true,
     'projectileContainerOver must enable dynamicProperties.color for GPU alpha fading');
 
-  // 7a. Nominal shot (Math.random() = 0.5 -> lifetime === baseLifetime = 0.875s, fadeDuration = 0.4375s)
-  Math.random = () => 0.5;
+  // 7a. Full-duration shot (Math.random() = 0 -> lifetime === baseLifetime = 0.875s, fadeDuration = 0.4375s)
+  Math.random = () => 0;
   mockNow = 10000;
   projectiles.length = 0;
   spawnProjectile(shooter, lbSlot);
@@ -286,20 +286,8 @@ try {
   assert.strictEqual(getProjectileFadeFactor(pNominal, 10000 + 875), 0);
   assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000 + 875), 0);
 
-  // 7b. Longer-lived shot (+5% variability -> lifetime = 0.91875s) deals full damage LONGER (for 0.48125s)
+  // 7b. Shorter-lived shot (-5% variability, Math.random() = 1 -> lifetime = 0.83125s) deals full damage SHORTER (for 0.39375s)
   Math.random = () => 1;
-  mockNow = 20000;
-  projectiles.length = 0;
-  spawnProjectile(shooter, lbSlot);
-  const pLong = projectiles[0];
-  assert(Math.abs(pLong.lifetime - baseLifetime * 1.05) < 1e-9);
-  // At 0.48125s elapsed (remaining = 0.4375s == fadeDuration): STILL 100% full damage!
-  assert.strictEqual(getProjectileFadeFactor(pLong, 20000 + 481.25), 1, 'Longer shot must deal full damage for a longer duration (0.48125s)');
-  // At remaining = 0.21875s (elapsed = 0.70s): exactly 50%
-  assert(Math.abs(getProjectileFadeFactor(pLong, 20000 + 700) - 0.5) < 1e-9, 'Longer shot must be at 50% with 0.21875s remaining');
-
-  // 7c. Shorter-lived shot (-5% variability -> lifetime = 0.83125s) deals full damage SHORTER (for 0.39375s)
-  Math.random = () => 0;
   mockNow = 30000;
   projectiles.length = 0;
   spawnProjectile(shooter, lbSlot);
@@ -312,8 +300,8 @@ try {
   // At remaining = 0.21875s (elapsed = 0.6125s): exactly 50%
   assert(Math.abs(getProjectileFadeFactor(pShort, 30000 + 612.5) - 0.5) < 1e-9, 'Shorter shot must be at 50% with 0.21875s remaining');
 
-  // 7d. Live gameLoop check: opacity drops proportionally and impact deals faded damage to shield & hull
-  Math.random = () => 0.5;
+  // 7c. Live gameLoop check: opacity drops proportionally and impact deals faded damage to shield & hull
+  Math.random = () => 0;
   mockNow = 40000;
   projectiles.length = 0;
   global.window.ships.length = 0;
