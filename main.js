@@ -1737,6 +1737,33 @@ function applyReverseThrust(ship, delta, accelLimit) {
   return checkSpeed(vx, vy, speedLimit);
 }
 
+function getProjectileFadeFactor(proj, now) {
+  if (!proj) return 0;
+  const fadeStart = (proj.fadeStart != null && Number.isFinite(proj.fadeStart) && proj.fadeStart > 0)
+    ? proj.fadeStart
+    : 0;
+  const baseLifetime = (proj.baseLifetime != null && Number.isFinite(proj.baseLifetime) && proj.baseLifetime > 0)
+    ? proj.baseLifetime
+    : (proj.lifetime || 0);
+  const fadeDuration = (proj.fadeDuration != null && Number.isFinite(proj.fadeDuration))
+    ? proj.fadeDuration
+    : (fadeStart * baseLifetime);
+
+  const elapsed = (now - proj.originTime) / 1000;
+  const remaining = Math.max(0, proj.lifetime - elapsed);
+  if (remaining <= 0) return 0;
+  if (fadeDuration <= 0 || remaining >= fadeDuration) return 1;
+  return Math.max(0, Math.min(1, remaining / fadeDuration));
+}
+
+function getProjectileEffectiveDamage(proj, now) {
+  if (!proj) return 0;
+  const fadeFactor = getProjectileFadeFactor(proj, now);
+  const baseDmg = proj.baseDamage != null ? proj.baseDamage : (proj.damage != null ? proj.damage : 1);
+  const absorbed = proj.absorbedDamage || 0;
+  return Math.max(0, baseDmg * fadeFactor - absorbed);
+}
+
 function spawnProjectile(ship, weaponSlot) {
   const weapon = weaponSlot.weapon;
   const hardpoint = weaponSlot.hardpoint;
@@ -1774,6 +1801,19 @@ function spawnProjectile(ship, weaponSlot) {
     : 1;
   const projectileLifetime = Math.max(0, projData.lifetime * durationMultiplier);
 
+  // Fade-out configuration based on the weapon's expected (base) lifetime
+  const rawFadeStart = weapon.fadeStart != null
+    ? weapon.fadeStart
+    : (projData.fadeStart != null ? projData.fadeStart : 0);
+  const fadeStart = (Number.isFinite(rawFadeStart) && rawFadeStart > 0) ? rawFadeStart : 0;
+  const baseLifetime = projData.lifetime;
+  const fadeDuration = fadeStart > 0 && baseLifetime > 0 ? fadeStart * baseLifetime : 0;
+  const baseDamage = projData.damage !== undefined ? projData.damage : 1;
+  const originTime = performance.now();
+  const initialFadeFactor = fadeDuration > 0 && projectileLifetime < fadeDuration
+    ? Math.max(0, Math.min(1, projectileLifetime / fadeDuration))
+    : 1;
+
   // Velocity: parent ship velocity + weapon velocity in fired direction
   const muzzleSpeed = projData.speed;
   const dirX = Math.sin(fireAngle);
@@ -1800,6 +1840,7 @@ function spawnProjectile(ship, weaponSlot) {
       anchorX: anchorX,
       anchorY: anchorY,
     });
+    particle.alpha = initialFadeFactor;
 
     targetContainer.addParticle(particle);
 
@@ -1815,9 +1856,15 @@ function spawnProjectile(ship, weaponSlot) {
       parentShip: ship,
       ship: ship,
       parent: ship,
-      originTime: performance.now(),
+      originTime,
+      baseLifetime,
       lifetime: projectileLifetime,
-      damage: projData.damage !== undefined ? projData.damage : 1,
+      fadeStart,
+      fadeDuration,
+      fadeFactor: initialFadeFactor,
+      baseDamage,
+      absorbedDamage: 0,
+      damage: baseDamage * initialFadeFactor,
     });
   } else {
     // Fallback if ParticleContainer is unavailable (e.g. headless unit tests)
@@ -1832,6 +1879,7 @@ function spawnProjectile(ship, weaponSlot) {
       sprite.y = spawnY;
     }
     sprite.rotation = fireAngle;
+    sprite.alpha = initialFadeFactor;
 
     if (typeof app !== 'undefined' && app && app.stage) {
       const shipIndex = typeof app.stage.getChildIndex === 'function' ? app.stage.getChildIndex(ship.sprite) : -1;
@@ -1858,9 +1906,15 @@ function spawnProjectile(ship, weaponSlot) {
       parentShip: ship,
       ship: ship,
       parent: ship,
-      originTime: performance.now(),
+      originTime,
+      baseLifetime,
       lifetime: projectileLifetime,
-      damage: projData.damage !== undefined ? projData.damage : 1,
+      fadeStart,
+      fadeDuration,
+      fadeFactor: initialFadeFactor,
+      baseDamage,
+      absorbedDamage: 0,
+      damage: baseDamage * initialFadeFactor,
     });
   }
 }
@@ -2339,7 +2393,7 @@ function setup() {
         rotation: true,
         vertex: false,
         uvs: false,
-        color: false,
+        color: true,
       }
     });
     app.stage.addChild(projectileContainerUnder);
@@ -2484,7 +2538,7 @@ function setup() {
         rotation: true,
         vertex: false,
         uvs: false,
-        color: false,
+        color: true,
       }
     });
     app.stage.addChild(projectileContainerOver);
@@ -5138,6 +5192,8 @@ function setup() {
     window.HULLS_DATA = HULLS_DATA;
     window.ENGINES_DATA = ENGINES_DATA;
     window.WEAPONS_DATA = WEAPONS_DATA;
+    window.getProjectileFadeFactor = getProjectileFadeFactor;
+    window.getProjectileEffectiveDamage = getProjectileEffectiveDamage;
     window.FACTION_PAINTS = FACTION_PAINTS;
     window.ASSET_PATHS = ASSET_PATHS;
     window.HEX_DIRECTIONS = HEX_DIRECTIONS;
@@ -6112,6 +6168,16 @@ function setup() {
       wrapPositionAroundOrigin(pObj, wrapOriginX, wrapOriginY);
       pObj.rotation += (proj.rotation || proj.rotationSpeed || 0) * delta;
 
+      // Apply projectile fade-out to both opacity and effective damage
+      if (proj.baseDamage == null) {
+        proj.baseDamage = proj.damage != null ? proj.damage : 1;
+      }
+      const fadeFactor = getProjectileFadeFactor(proj, now);
+      const effectiveDamage = getProjectileEffectiveDamage(proj, now);
+      proj.fadeFactor = fadeFactor;
+      proj.damage = effectiveDamage;
+      pObj.alpha = fadeFactor;
+
       // Hitbox collision check against active ships using shortest wrapped distance squared formula
       let hit = false;
       for (let sIdx = 0; sIdx < allShips.length; sIdx++) {
@@ -6153,7 +6219,9 @@ function setup() {
             } else {
               // Projectile does more damage than shield can absorb:
               // Partially block: subtract remaining shield strength from projectile damage
-              proj.damage -= targetShip.data.shield;
+              const absorbed = targetShip.data.shield;
+              proj.absorbedDamage = (proj.absorbedDamage || 0) + absorbed;
+              proj.damage = Math.max(0, proj.damage - absorbed);
               targetShip.data.shield = 0;
               targetShip.data.shieldDownDelay = 1.0;
 

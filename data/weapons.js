@@ -27,6 +27,7 @@
       fireRate: 2, // shots per second
       inaccuracy: 2, // degrees (+/- spread around aiming direction)
       durationVariability: 5, // percent (+/- modifier applied to projectile lifetime on spawn)
+      fadeStart: 0.5, // fraction of base lifetime remaining below which damage & opacity fade linearly to 0
       projectile: {
         damage: 1,
         img: 'img/weapons/Blaster Bolt.png',

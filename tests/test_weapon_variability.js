@@ -33,7 +33,8 @@ Object.assign(globalThis, assetsMod);
 const lightBlaster = weaponsMod.WEAPONS_DATA.light_blaster;
 assert.strictEqual(lightBlaster.inaccuracy, 2, 'light_blaster must have inaccuracy of 2 degrees');
 assert.strictEqual(lightBlaster.durationVariability, 5, 'light_blaster must have durationVariability of 5 percent');
-console.log('✓ light_blaster defines inaccuracy: 2° and durationVariability: 5%');
+assert.strictEqual(lightBlaster.fadeStart, 0.5, 'light_blaster must have fadeStart of 0.5');
+console.log('✓ light_blaster defines inaccuracy: 2°, durationVariability: 5%, and fadeStart: 0.5');
 
 // 2. Setup headless mock DOM & PIXI for main.js
 const mockElement = (id = '') => ({
@@ -48,6 +49,7 @@ const mockElement = (id = '') => ({
   appendChild() {},
   getContext: () => ({
     clearRect() {}, fillRect() {}, beginPath() {}, arc() {}, stroke() {}, fill() {},
+    clip() {}, rect() {}, strokeRect() {},
     moveTo() {}, lineTo() {}, closePath() {}, fillText() {}, save() {}, restore() {},
     translate() {}, rotate() {}, scale() {}, drawImage() {}, setLineDash() {},
     measureText: () => ({ width: 10 }),
@@ -66,11 +68,14 @@ global.document = {
   body: { appendChild() {} },
 };
 global.window = { addEventListener() {}, innerWidth: 1000, innerHeight: 600 };
-global.performance = { now: () => 1000 };
+let mockNow = 1000;
+global.performance = { now: () => mockNow };
 global.Image = class { constructor() { this.width = 30; this.height = 30; } };
 
 class MockContainer {
-  constructor() {
+  constructor(opts = {}) {
+    this.opts = opts;
+    this.dynamicProperties = opts.dynamicProperties || null;
     this.children = [];
     this.particleChildren = [];
     this._x = 0;
@@ -131,9 +136,10 @@ global.app = {
   ticker: { add() {}, FPS: 60 },
 };
 
-const runCode = new Function(`${code}\nreturn { setup, buildShip, spawnProjectile, projectiles, WEAPONS_DATA };`);
-const { setup, buildShip, spawnProjectile, projectiles, WEAPONS_DATA } = runCode();
+const runCode = new Function(`${code}\nreturn { setup, buildShip, spawnProjectile, projectiles, WEAPONS_DATA, getProjectileFadeFactor, getProjectileEffectiveDamage, getContainers: () => ({ under: projectileContainerUnder, over: projectileContainerOver }) };`);
+const { setup, buildShip, spawnProjectile, projectiles, WEAPONS_DATA, getProjectileFadeFactor, getProjectileEffectiveDamage, getContainers } = runCode();
 setup();
+const gameLoop = global.window.gameLoop;
 
 const shooter = buildShip();
 shooter.sprite.position.set(500, 300);
@@ -246,6 +252,116 @@ try {
   assert(sawLeft && sawRight, 'Shots must spread to both left and right of aiming direction');
   assert(sawShort && sawLong, 'Projectile lifetimes must vary both shorter and longer than base lifetime');
   console.log('✓ All 500 shots stayed within ±2° and ±5% lifetime and varied across both sides');
+
+  // 7. Test projectile fadeStart: damage & opacity scaling based on expected (base) duration
+  console.log('5. Testing projectile fadeStart damage & opacity falloff...');
+  const { under: projUnder, over: projOver } = getContainers();
+  assert(projUnder && projUnder.dynamicProperties && projUnder.dynamicProperties.color === true,
+    'projectileContainerUnder must enable dynamicProperties.color for GPU alpha fading');
+  assert(projOver && projOver.dynamicProperties && projOver.dynamicProperties.color === true,
+    'projectileContainerOver must enable dynamicProperties.color for GPU alpha fading');
+
+  // 7a. Nominal shot (Math.random() = 0.5 -> lifetime === baseLifetime = 0.875s, fadeDuration = 0.4375s)
+  Math.random = () => 0.5;
+  mockNow = 10000;
+  projectiles.length = 0;
+  spawnProjectile(shooter, lbSlot);
+  const pNominal = projectiles[0];
+  assert.strictEqual(pNominal.fadeStart, 0.5);
+  assert(Math.abs(pNominal.fadeDuration - 0.4375) < 1e-9, `fadeDuration must be 0.4375s, got ${pNominal.fadeDuration}`);
+  assert.strictEqual(pNominal.sprite.alpha, 1, 'Initial projectile alpha must be 1');
+
+  // 0% elapsed -> 100%
+  assert.strictEqual(getProjectileFadeFactor(pNominal, 10000), 1);
+  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000), 1);
+  // 50% elapsed (0.4375s) -> still 100%
+  assert.strictEqual(getProjectileFadeFactor(pNominal, 10000 + 437.5), 1);
+  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000 + 437.5), 1);
+  // 75% elapsed (0.65625s) -> exactly 50%
+  assert(Math.abs(getProjectileFadeFactor(pNominal, 10000 + 656.25) - 0.5) < 1e-9, '75% elapsed must yield 0.5 fade factor');
+  assert(Math.abs(getProjectileEffectiveDamage(pNominal, 10000 + 656.25) - 0.5) < 1e-9, '75% elapsed must deal 0.5 damage');
+  // 87.5% elapsed (0.765625s) -> exactly 25%
+  assert(Math.abs(getProjectileFadeFactor(pNominal, 10000 + 765.625) - 0.25) < 1e-9, '87.5% elapsed must yield 0.25 fade factor');
+  // 100% elapsed (0.875s) -> 0%
+  assert.strictEqual(getProjectileFadeFactor(pNominal, 10000 + 875), 0);
+  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000 + 875), 0);
+
+  // 7b. Longer-lived shot (+5% variability -> lifetime = 0.91875s) deals full damage LONGER (for 0.48125s)
+  Math.random = () => 1;
+  mockNow = 20000;
+  projectiles.length = 0;
+  spawnProjectile(shooter, lbSlot);
+  const pLong = projectiles[0];
+  assert(Math.abs(pLong.lifetime - baseLifetime * 1.05) < 1e-9);
+  // At 0.48125s elapsed (remaining = 0.4375s == fadeDuration): STILL 100% full damage!
+  assert.strictEqual(getProjectileFadeFactor(pLong, 20000 + 481.25), 1, 'Longer shot must deal full damage for a longer duration (0.48125s)');
+  // At remaining = 0.21875s (elapsed = 0.70s): exactly 50%
+  assert(Math.abs(getProjectileFadeFactor(pLong, 20000 + 700) - 0.5) < 1e-9, 'Longer shot must be at 50% with 0.21875s remaining');
+
+  // 7c. Shorter-lived shot (-5% variability -> lifetime = 0.83125s) deals full damage SHORTER (for 0.39375s)
+  Math.random = () => 0;
+  mockNow = 30000;
+  projectiles.length = 0;
+  spawnProjectile(shooter, lbSlot);
+  const pShort = projectiles[0];
+  assert(Math.abs(pShort.lifetime - baseLifetime * 0.95) < 1e-9);
+  // At 0.39375s elapsed (remaining = 0.4375s): last moment of full damage
+  assert(Math.abs(getProjectileFadeFactor(pShort, 30000 + 393.75) - 1) < 1e-9, 'Shorter shot deals full damage up to 0.39375s');
+  // At 0.4375s elapsed (halfway through base lifetime, remaining = 0.39375s < 0.4375s): ALREADY fading (0.9)!
+  assert(Math.abs(getProjectileFadeFactor(pShort, 30000 + 437.5) - 0.9) < 1e-9, 'Shorter shot must already be fading at 0.4375s (0.9)');
+  // At remaining = 0.21875s (elapsed = 0.6125s): exactly 50%
+  assert(Math.abs(getProjectileFadeFactor(pShort, 30000 + 612.5) - 0.5) < 1e-9, 'Shorter shot must be at 50% with 0.21875s remaining');
+
+  // 7d. Live gameLoop check: opacity drops proportionally and impact deals faded damage to shield & hull
+  Math.random = () => 0.5;
+  mockNow = 40000;
+  projectiles.length = 0;
+  global.window.ships.length = 0;
+
+  const targetShip = buildShip();
+  targetShip.sprite.position.set(800, 300);
+  targetShip.data.shield = 10;
+  targetShip.data.maxShield = 10;
+  targetShip.data.hullHealth = 20;
+  targetShip.data.maxHullHealth = 20;
+  targetShip.data.armor = 20;
+  targetShip.data.maxArmor = 20;
+  global.window.ships.push(targetShip);
+
+  spawnProjectile(shooter, lbSlot);
+  const liveProj = projectiles[0];
+  liveProj.vx = 0;
+  liveProj.vy = 0;
+  liveProj.sprite.x = 600; // Not hitting target yet
+  liveProj.sprite.y = 300;
+
+  // Advance clock to 75% of expected lifetime (0.65625s): opacity & damage must drop to 0.5
+  mockNow = 40000 + 656.25;
+  gameLoop(0);
+  assert(Math.abs(liveProj.sprite.alpha - 0.5) < 1e-9, `Expected live projectile alpha 0.5 at 75% lifetime, got ${liveProj.sprite.alpha}`);
+  assert(Math.abs(liveProj.damage - 0.5) < 1e-9, `Expected live projectile damage 0.5 at 75% lifetime, got ${liveProj.damage}`);
+
+  // Move projectile onto targetShip's shield and tick -> shield drops by 0.5 (10 -> 9.5)
+  liveProj.sprite.x = 800;
+  liveProj.sprite.y = 305;
+  gameLoop(0);
+  assert(Math.abs(targetShip.data.shield - 9.5) < 1e-9, `Faded shot at 75% lifetime must deal 0.5 shield damage (got shield=${targetShip.data.shield})`);
+  assert.strictEqual(projectiles.length, 0, 'Projectile must be removed after hitting shield');
+
+  // Test hull hit at 87.5% lifetime (remaining = 0.109375s -> 0.25 damage)
+  targetShip.data.shield = 0;
+  mockNow = 50000;
+  spawnProjectile(shooter, lbSlot);
+  const hullProj = projectiles[0];
+  hullProj.vx = 0;
+  hullProj.vy = 0;
+  hullProj.sprite.x = 800;
+  hullProj.sprite.y = 302;
+  mockNow = 50000 + 765.625; // 87.5% elapsed -> 0.25 factor
+  gameLoop(0);
+  assert(Math.abs(targetShip.data.hullHealth - 19.75) < 1e-9, `Faded shot at 87.5% lifetime must deal 0.25 hull damage (got hull=${targetShip.data.hullHealth})`);
+
+  console.log('✓ Projectile fadeStart damage & opacity scaling verified across nominal, +5%, -5%, and live gameLoop collisions');
 } finally {
   Math.random = origRandom;
 }
