@@ -103,6 +103,8 @@ console.log('✓ data/engines.js exports engine specifications');
 const weaponsModule = require('../data/weapons.js');
 const { WEAPONS_DATA } = weaponsModule;
 assert(WEAPONS_DATA && WEAPONS_DATA.light_blaster, 'WEAPONS_DATA must define light_blaster');
+assert.strictEqual(WEAPONS_DATA.light_blaster.inaccuracy, 2, 'Light blaster inaccuracy must be 2 degrees');
+assert.strictEqual(WEAPONS_DATA.light_blaster.durationVariability, 5, 'Light blaster durationVariability must be 5 percent');
 assert.strictEqual(WEAPONS_DATA.light_blaster.projectile.speed, 100, 'Light blaster speed must be 100');
 assert.strictEqual(WEAPONS_DATA.light_blaster.projectile.lifetime, 0.875, 'Light blaster lifetime must be 0.875');
 console.log('✓ data/weapons.js exports weapon specifications');

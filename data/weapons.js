@@ -25,6 +25,8 @@
       attachmentPoint: { x: 2, y: 10 }, // down and to the right of top left corner (0-indexed)
       projectileOrigin: { x: 2, y: 2 }, // relative to weapon top-left
       fireRate: 2, // shots per second
+      inaccuracy: 2, // degrees (+/- spread around aiming direction)
+      durationVariability: 5, // percent (+/- modifier applied to projectile lifetime on spawn)
       projectile: {
         damage: 1,
         img: 'img/weapons/Blaster Bolt.png',

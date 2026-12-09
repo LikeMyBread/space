@@ -1755,10 +1755,29 @@ function spawnProjectile(ship, weaponSlot) {
   const spawnX = ship.sprite.x + (relX * cos - relY * sin);
   const spawnY = ship.sprite.y + (relX * sin + relY * cos);
 
-  // Velocity: parent ship velocity + weapon velocity in facing direction
+  // Apply weapon inaccuracy (degrees +/- around aiming direction)
+  const inaccuracyDeg = (weapon.inaccuracy != null && Number.isFinite(weapon.inaccuracy) && weapon.inaccuracy > 0)
+    ? weapon.inaccuracy
+    : 0;
+  const inaccuracyRad = inaccuracyDeg > 0
+    ? ((Math.random() * 2 - 1) * inaccuracyDeg * Math.PI) / 180
+    : 0;
+  const fireAngle = rotation + inaccuracyRad;
+
+  // Apply duration variability (percent +/- modifier to projectile lifetime on spawn)
+  const rawDurationVar = weapon.durationVariability != null
+    ? weapon.durationVariability
+    : (projData.durationVariability != null ? projData.durationVariability : 0);
+  const durationVarPct = (Number.isFinite(rawDurationVar) && rawDurationVar > 0) ? rawDurationVar : 0;
+  const durationMultiplier = durationVarPct > 0
+    ? 1 + ((Math.random() * 2 - 1) * (durationVarPct / 100))
+    : 1;
+  const projectileLifetime = Math.max(0, projData.lifetime * durationMultiplier);
+
+  // Velocity: parent ship velocity + weapon velocity in fired direction
   const muzzleSpeed = projData.speed;
-  const dirX = Math.sin(rotation);
-  const dirY = -Math.cos(rotation);
+  const dirX = Math.sin(fireAngle);
+  const dirY = -Math.cos(fireAngle);
   const vx = ship.data.vx + muzzleSpeed * dirX;
   const vy = ship.data.vy + muzzleSpeed * dirY;
 
@@ -1777,7 +1796,7 @@ function spawnProjectile(ship, weaponSlot) {
       texture: texture,
       x: spawnX,
       y: spawnY,
-      rotation: rotation,
+      rotation: fireAngle,
       anchorX: anchorX,
       anchorY: anchorY,
     });
@@ -1797,12 +1816,12 @@ function spawnProjectile(ship, weaponSlot) {
       ship: ship,
       parent: ship,
       originTime: performance.now(),
-      lifetime: projData.lifetime,
+      lifetime: projectileLifetime,
       damage: projData.damage !== undefined ? projData.damage : 1,
     });
   } else {
     // Fallback if ParticleContainer is unavailable (e.g. headless unit tests)
-    const sprite = (typeof PIXI !== 'undefined' && typeof PIXI.Sprite === 'function') ? new PIXI.Sprite(texture) : { x: spawnX, y: spawnY, rotation };
+    const sprite = (typeof PIXI !== 'undefined' && typeof PIXI.Sprite === 'function') ? new PIXI.Sprite(texture) : { x: spawnX, y: spawnY, rotation: fireAngle };
     if (sprite.pivot && typeof sprite.pivot.set === 'function') {
       sprite.pivot.set(projData.pivot.x, projData.pivot.y);
     }
@@ -1812,7 +1831,7 @@ function spawnProjectile(ship, weaponSlot) {
       sprite.x = spawnX;
       sprite.y = spawnY;
     }
-    sprite.rotation = rotation;
+    sprite.rotation = fireAngle;
 
     if (typeof app !== 'undefined' && app && app.stage) {
       const shipIndex = typeof app.stage.getChildIndex === 'function' ? app.stage.getChildIndex(ship.sprite) : -1;
@@ -1840,7 +1859,7 @@ function spawnProjectile(ship, weaponSlot) {
       ship: ship,
       parent: ship,
       originTime: performance.now(),
-      lifetime: projData.lifetime,
+      lifetime: projectileLifetime,
       damage: projData.damage !== undefined ? projData.damage : 1,
     });
   }
