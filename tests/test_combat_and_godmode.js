@@ -353,21 +353,21 @@ const diffY = projVy * sol2.interceptTime - (targetMoving.sprite.y + targetMovin
 assert(Math.abs(diffX) < 0.1, 'Lead angle X aligns with target intercept');
 assert(Math.abs(diffY) < 0.1, 'Lead angle Y aligns with target intercept');
 
-// In-range target: 75px away (in range with 87.5px weapon range)
+// In-range target: 250px away (in range with 315px physical weapon range)
 const targetLongRange = buildShip();
-targetLongRange.sprite.position.set(0, -75);
+targetLongRange.sprite.position.set(0, -250);
 targetLongRange.data.vx = 0;
 targetLongRange.data.vy = 0;
 const solLong = getLeadSolution(shooter, targetLongRange);
-assert.strictEqual(solLong.inRange, true, 'Target at 75px must be in range');
+assert.strictEqual(solLong.inRange, true, 'Target at 250px must be in range');
 
-// Out of range target: 150px away (> 100.6px)
+// Out of range target: 400px away (> 315px + hitbox radius)
 const targetFar = buildShip();
-targetFar.sprite.position.set(0, -150);
+targetFar.sprite.position.set(0, -400);
 targetFar.data.vx = 0;
 targetFar.data.vy = 0;
 const solFar = getLeadSolution(shooter, targetFar);
-assert.strictEqual(solFar.inRange, false, 'Target at 150px must be out of range');
+assert.strictEqual(solFar.inRange, false, 'Target at 400px must be out of range');
 
 // Test firing bias: fires even when imperfectly aligned (e.g. angleDiff ~ 0.5 rad)
 const imperfectShooter = buildShip();

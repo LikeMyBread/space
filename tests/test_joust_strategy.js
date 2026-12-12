@@ -262,8 +262,8 @@ assert.strictEqual(jouster.data.strategySubState, 'ATTACK RUN', 'Jouster firing 
 console.log('✓ Jouster opens fire promptly at 130px on inbound attack run');
 
 console.log('--- 4. Testing Jousting Merge and Transition to EXTENDING ---');
-// When the jouster passes the target and is separating (opponent is behind at 80px, radialSpeed > 5)
-opponent.sprite.position.set(500, 580); // 80px south (behind jouster moving north)
+// When the jouster passes the target and is separating beyond 0.7x physical weapon range (~225px, radialSpeed > 5)
+opponent.sprite.position.set(500, 760); // 260px south (behind jouster moving north)
 opponent.data.vx = 0;
 opponent.data.vy = 0;
 
@@ -273,8 +273,8 @@ console.log('✓ Jouster transitions to EXTENDING when separating past target');
 
 console.log('--- 5. Testing Return to ATTACK RUN Once Separation Reverses ---');
 // Jouster reverses course and begins closing again on opponent
-jouster.sprite.position.set(500, 650);
-jouster.sprite.rotation = Math.PI; // facing south back toward opponent at 500, 580
+jouster.sprite.position.set(500, 830);
+jouster.sprite.rotation = Math.PI; // facing south back toward opponent at 500, 760
 jouster.data.vx = 0;
 jouster.data.vy = -10; // velocity turning around towards opponent (closing, radialSpeed <= 0)
 
@@ -316,48 +316,48 @@ assert(jouster.data.vy > 0, `Velocity must have reversed to positive South (obse
 console.log(`✓ Jouster successfully reversed course from backwards drift to forward charge (vy = ${jouster.data.vy.toFixed(1)} px/s)`);
 
 console.log('--- 7. Testing Jousting Firing Calculations While in Range During Pursuit ---');
-// Place jouster at (500, 500) and pursuer at (500, 600) (100px away, within 1.5x range of 131.25px)
+// Place jouster at (500, 500) and pursuer at (500, 750) (250px away, within 1.05x physical range of 337.75px)
 // Both moving North at 80 px/s (jouster flying backwards facing pursuer South)
 jouster.sprite.position.set(500, 500);
 jouster.sprite.rotation = Math.PI; // Facing South
 jouster.data.vx = 0;
 jouster.data.vy = -80;
 
-opponent.sprite.position.set(500, 600); // 100px away
+opponent.sprite.position.set(500, 750); // 250px away
 opponent.data.vx = 0;
 opponent.data.vy = -80;
 
 jouster.data.weapons[0].lastFired = -Infinity;
 jouster.data.weaponGroups = null;
-const firedBefore100 = jouster.data.weapons[0].lastFired;
+const firedBefore250 = jouster.data.weapons[0].lastFired;
 
 updateNpcCombat(jouster, 1, 1/60, [jouster, opponent]);
-assert(jouster.data.weapons[0].lastFired > firedBefore100, 'Jouster must fire at pursuer within 100px range');
-console.log('✓ Jouster continues firing at pursuer at 100px range');
+assert(jouster.data.weapons[0].lastFired > firedBefore250, 'Jouster must fire at pursuer within 250px range');
+console.log('✓ Jouster continues firing at pursuer at 250px range');
 
-// Test at 120px range (still within 1.5x weapon range of 131.25px)
-opponent.sprite.position.set(500, 620); // 120px away
+// Test at 325px range (still within 1.05x physical weapon range of 337.75px)
+opponent.sprite.position.set(500, 825); // 325px away
 jouster.data.weapons[0].lastFired = -Infinity;
 jouster.data.weaponGroups = null;
-const firedBefore120 = jouster.data.weapons[0].lastFired;
+const firedBefore325 = jouster.data.weapons[0].lastFired;
 
 updateNpcCombat(jouster, 1, 1/60, [jouster, opponent]);
-assert(jouster.data.weapons[0].lastFired > firedBefore120, 'Jouster must fire at pursuer within 120px range');
-console.log('✓ Jouster continues firing at pursuer at 120px range');
+assert(jouster.data.weapons[0].lastFired > firedBefore325, 'Jouster must fire at pursuer within 325px range');
+console.log('✓ Jouster continues firing at pursuer at 325px range');
 
-// Test at 145px range (beyond 1.5x range envelope of 131.25px) -> should NOT fire
+// Test at 380px range (beyond 1.05x physical range envelope of 337.75px) -> should NOT fire
 jouster.sprite.position.set(500, 500);
 jouster.data.vx = 0;
 jouster.data.vy = -80;
-opponent.sprite.position.set(500, 645); // 145px away
+opponent.sprite.position.set(500, 880); // 380px away
 opponent.data.vx = 0;
 opponent.data.vy = -80;
 jouster.data.weapons[0].lastFired = -Infinity;
 jouster.data.weaponGroups = null;
-const firedBefore145 = jouster.data.weapons[0].lastFired;
+const firedBefore380 = jouster.data.weapons[0].lastFired;
 
 updateNpcCombat(jouster, 1, 1/60, [jouster, opponent]);
-assert.strictEqual(jouster.data.weapons[0].lastFired, firedBefore145, 'Jouster must NOT fire at 145px (beyond 1.5x range)');
-console.log('✓ Jouster correctly withholds fire at 145px beyond range envelope');
+assert.strictEqual(jouster.data.weapons[0].lastFired, firedBefore380, 'Jouster must NOT fire at 380px (beyond 1.05x physical range)');
+console.log('✓ Jouster correctly withholds fire at 380px beyond range envelope');
 
 console.log('\nALL JOUST STRATEGY TESTS PASSED SUCCESSFULLY! ⚔️🚀');

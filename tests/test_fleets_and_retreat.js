@@ -363,8 +363,8 @@ function runTests() {
   greenFollower.data.isRetreating = false;
 
   const maxWeaponRange = getShipMaxWeaponRange(greenFollower);
-  assert.strictEqual(maxWeaponRange, 87.5, 'Standard Light Blaster max weapon range should be 87.5px (lifetime 0.875s * speed 100)');
-  const rendezvousThreshold = 2 * maxWeaponRange; // 175px
+  assert.strictEqual(maxWeaponRange, 315, 'Standard Light Blaster max weapon range should be 315px (lifetime 0.875s * speed 100 * 3.6)');
+  const rendezvousThreshold = 2 * maxWeaponRange; // 630px
 
   const allCombatants = [greenLeader, greenFollower, enemyShip];
 

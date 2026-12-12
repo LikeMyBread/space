@@ -194,18 +194,19 @@ assert(blaster, "WEAPONS_DATA.light_blaster should exist");
 assert.strictEqual(blaster.projectile.lifetime, 0.875, "Blaster projectile lifetime must be 0.875s (cut in half again from 1.75s)");
 assert.strictEqual(blaster.projectile.speed, 100, "Blaster projectile speed should remain 100 px/s");
 
-const blasterRange = blaster.projectile.speed * blaster.projectile.lifetime;
-assert.strictEqual(blasterRange, 87.5, "Blaster range must be 87.5px (cut in half again from 175px)");
-console.log(`✓ Blaster lifetime is ${blaster.projectile.lifetime}s and effective range is ${blasterRange}px`);
+const SIM_TIME_PER_REAL_SEC = global.window.SIM_TIME_PER_REAL_SEC || 3.6;
+const blasterRange = blaster.projectile.speed * blaster.projectile.lifetime * SIM_TIME_PER_REAL_SEC;
+assert.strictEqual(blasterRange, 315, "Blaster physical range must be 315px (100 * 0.875s * 3.6)");
+console.log(`✓ Blaster lifetime is ${blaster.projectile.lifetime}s and physical range is ${blasterRange}px`);
 
 // --- 2. Testing getShipMaxWeaponRange ---
 console.log("\n--- 2. Testing getShipMaxWeaponRange ---");
 const testShip = buildShip();
 const maxWeaponRange = getShipMaxWeaponRange(testShip);
-assert.strictEqual(maxWeaponRange, 87.5, "getShipMaxWeaponRange for standard ship must return 87.5px");
+assert.strictEqual(maxWeaponRange, 315, "getShipMaxWeaponRange for standard ship must return 315px");
 
 const fallbackRange = getShipMaxWeaponRange(null);
-assert.strictEqual(fallbackRange, 87.5, "getShipMaxWeaponRange fallback for null ship must return 87.5px");
+assert.strictEqual(fallbackRange, 315, "getShipMaxWeaponRange fallback for null ship must return 315px");
 console.log(`✓ getShipMaxWeaponRange returns ${maxWeaponRange}px for ships equipped with light blaster`);
 
 // --- 3. Testing Lead Solution and Weapon Firing Range Envelope ---
@@ -215,24 +216,24 @@ shooter.sprite.position.set(500, 500);
 shooter.data.vx = 0;
 shooter.data.vy = 0;
 
-// Target at 75px away: should be IN RANGE (75 <= 87.5 * 1.15 = 100.625)
+// Target at 250px away: should be IN RANGE (250 <= 315 + hitboxRadius)
 const targetInRange = buildShip();
-targetInRange.sprite.position.set(500, 425); // 75px distance
+targetInRange.sprite.position.set(500, 250); // 250px distance
 targetInRange.data.vx = 0;
 targetInRange.data.vy = 0;
 
 const solInRange = getLeadSolution(shooter, targetInRange);
-assert.strictEqual(solInRange.inRange, true, "Target at 75px must be in range");
+assert.strictEqual(solInRange.inRange, true, "Target at 250px must be in range");
 
-// Target at 150px away: should be OUT OF RANGE (150 > 100.625)
+// Target at 400px away: should be OUT OF RANGE (400 > 315 + hitboxRadius)
 const targetOutOfRange = buildShip();
-targetOutOfRange.sprite.position.set(500, 350); // 150px distance
+targetOutOfRange.sprite.position.set(500, 100); // 400px distance
 targetOutOfRange.data.vx = 0;
 targetOutOfRange.data.vy = 0;
 
 const solOutOfRange = getLeadSolution(shooter, targetOutOfRange);
-assert.strictEqual(solOutOfRange.inRange, false, "Target at 150px must be out of range");
-console.log("✓ Target at 75px is in range; target at 150px is correctly out of range");
+assert.strictEqual(solOutOfRange.inRange, false, "Target at 400px must be out of range");
+console.log("✓ Target at 250px is in range; target at 400px is correctly out of range");
 
 // --- 4. Testing Default Shield Regen Rate Constant and Ship Data ---
 console.log("\n--- 4. Testing Default Shield Regen Rate ---");

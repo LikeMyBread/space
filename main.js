@@ -335,6 +335,9 @@ function applyCameraOffset() {
 }
 const OFFSCREEN = typeof globalThis.OFFSCREEN !== 'undefined' ? globalThis.OFFSCREEN : 100;
 const PIXELS_PER_METER = typeof globalThis.PIXELS_PER_METER !== 'undefined' ? globalThis.PIXELS_PER_METER : 1;
+const SIM_TIME_PER_REAL_SEC = typeof globalThis.SIM_TIME_PER_REAL_SEC !== 'undefined' ? globalThis.SIM_TIME_PER_REAL_SEC : 3.6;
+const STANDOFF_RANGE_MULT = typeof globalThis.STANDOFF_RANGE_MULT !== 'undefined' ? globalThis.STANDOFF_RANGE_MULT : 1.05;
+const JOUST_ATTACK_RANGE_MULT = typeof globalThis.JOUST_ATTACK_RANGE_MULT !== 'undefined' ? globalThis.JOUST_ATTACK_RANGE_MULT : 1.05;
 const TURN_RATE = typeof globalThis.TURN_RATE !== 'undefined' ? globalThis.TURN_RATE : 0.04; // rad/frame
 const ACCEL_LIMIT = typeof globalThis.ACCEL_LIMIT !== 'undefined' ? globalThis.ACCEL_LIMIT : 5; // seconds
 const FORMATION_DISTANCE = typeof globalThis.FORMATION_DISTANCE !== 'undefined' ? globalThis.FORMATION_DISTANCE : 100; // px
@@ -1609,19 +1612,29 @@ function formFleet(leader, followerShips, spacing = FORMATION_DISTANCE) {
 
 function getShipMaxWeaponRange(ship, target) {
   const defaultRange = (typeof WEAPONS_DATA !== 'undefined' && WEAPONS_DATA.light_blaster && WEAPONS_DATA.light_blaster.projectile)
-    ? WEAPONS_DATA.light_blaster.projectile.speed * WEAPONS_DATA.light_blaster.projectile.lifetime
-    : 87.5;
+    ? WEAPONS_DATA.light_blaster.projectile.speed * WEAPONS_DATA.light_blaster.projectile.lifetime * SIM_TIME_PER_REAL_SEC
+    : 100 * 0.875 * SIM_TIME_PER_REAL_SEC;
   if (!ship || !ship.data) return defaultRange;
   let maxRange = 0;
-  const forwardSpeed = (ship.sprite && ship.data)
-    ? Math.max(0, (ship.data.vx || 0) * Math.sin(ship.sprite.rotation) - (ship.data.vy || 0) * Math.cos(ship.sprite.rotation))
-    : 0;
+  let relativeClosingSpeed = 0;
+  if (target && target.sprite && target.data && ship.sprite && ship.data) {
+    const dx = target.sprite.x - ship.sprite.x;
+    const dy = target.sprite.y - ship.sprite.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0) {
+      const losX = dx / dist;
+      const losY = dy / dist;
+      const relVx = (ship.data.vx || 0) - (target.data.vx || 0);
+      const relVy = (ship.data.vy || 0) - (target.data.vy || 0);
+      relativeClosingSpeed = relVx * losX + relVy * losY;
+    }
+  }
   if (ship.data.weapons && ship.data.weapons.length > 0) {
     for (let i = 0; i < ship.data.weapons.length; i++) {
       const slot = ship.data.weapons[i];
       if (slot && slot.weapon && slot.weapon.projectile) {
-        const effectiveSpeed = slot.weapon.projectile.speed + forwardSpeed;
-        const r = effectiveSpeed * slot.weapon.projectile.lifetime;
+        const effectiveSpeed = Math.max(0, slot.weapon.projectile.speed + relativeClosingSpeed);
+        const r = effectiveSpeed * slot.weapon.projectile.lifetime * SIM_TIME_PER_REAL_SEC;
         if (r > maxRange) maxRange = r;
       }
     }
@@ -2989,10 +3002,8 @@ function setup() {
     const lifetime = weapon.projectile.lifetime;
     const mult = (rangeMultiplier !== 1.0)
       ? rangeMultiplier
-      : (shooter.data && shooter.data.combatStrategy === 'standoff' ? 1.5 : 1.0);
+      : (shooter.data && shooter.data.combatStrategy === 'standoff' ? STANDOFF_RANGE_MULT : 1.0);
 
-    const fwdX = Math.sin(shooter.sprite.rotation);
-    const fwdY = -Math.cos(shooter.sprite.rotation);
     const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
     const wrappedVec = getShortestWrappedVector(shooter.sprite.x, shooter.sprite.y, target.sprite.x, target.sprite.y, originX, originY);
@@ -3001,18 +3012,14 @@ function setup() {
     const dist = wrappedVec.dist;
     const losX = dist > 0 ? dx / dist : 0;
     const losY = dist > 0 ? dy / dist : 0;
-    const forwardSpeed = Math.max(
-      0,
-      (shooter.data.vx || 0) * fwdX + (shooter.data.vy || 0) * fwdY,
-      (shooter.data.vx || 0) * losX + (shooter.data.vy || 0) * losY
-    );
 
-    const relVx = target.data.vx - shooter.data.vx;
-    const relVy = target.data.vy - shooter.data.vy;
+    // Galilean-invariant relative velocity (target velocity minus shooter velocity)
+    const relVx = (target.data.vx || 0) - (shooter.data.vx || 0);
+    const relVy = (target.data.vy || 0) - (shooter.data.vy || 0);
 
-    // Account for relative closing speed along LOS when target is approaching / pursuing
-    const closingSpeed = Math.max(0, -(relVx * losX + relVy * losY));
-    const effectiveSpeed = speed + Math.max(forwardSpeed, closingSpeed);
+    // True relative closing speed along line-of-sight (positive when closing, negative when target pulls away)
+    const losClosingSpeed = -(relVx * losX + relVy * losY);
+    const effectiveClosingSpeed = Math.max(0, speed + losClosingSpeed);
 
     // Target's hitbox radius (projectile only needs to hit the near edge of the hitbox)
     const targetHitboxRadius = (target && target.data)
@@ -3023,8 +3030,10 @@ function setup() {
               : (target.data.hitboxRadius != null ? target.data.hitboxRadius : 0)))
       : 0;
 
-    const maxRange = effectiveSpeed * lifetime * mult + targetHitboxRadius;
+    // True physical reach along LOS accounting for SIM_TIME_PER_REAL_SEC (3.6 px/real-sec per velocity unit)
+    const maxRange = effectiveClosingSpeed * lifetime * SIM_TIME_PER_REAL_SEC * mult + targetHitboxRadius;
 
+    // Quadratic intercept in simulation-time units (where 1 real second = SIM_TIME_PER_REAL_SEC sim units)
     const a = (relVx * relVx + relVy * relVy) - speed * speed;
     const b = 2 * (dx * relVx + dy * relVy);
     const c = dx * dx + dy * dy;
@@ -3051,12 +3060,13 @@ function setup() {
     let aimY = dy;
     let inRange = false;
 
-    const maxFlightTime = (mult > 1.0 ? lifetime * mult : lifetime * 1.15) + (speed > 0 ? targetHitboxRadius / speed : 0);
+    // Max ballistic intercept time in simulation-time units matching real wall-clock projectile lifetime
+    const maxSimFlightTime = lifetime * SIM_TIME_PER_REAL_SEC * mult + (speed > 0 ? targetHitboxRadius / speed : 0);
 
     if (t > 0) {
       aimX = dx + relVx * t;
       aimY = dy + relVy * t;
-      inRange = dist <= maxRange || t <= maxFlightTime;
+      inRange = t <= maxSimFlightTime;
     } else {
       const distSq = dx * dx + dy * dy;
       // If no valid intercept solution exists (e.g. crossing faster than muzzle speed),
@@ -3071,7 +3081,7 @@ function setup() {
   function aimAndShoot(ship, target, rangeMultiplier = 1.0) {
     const mult = (rangeMultiplier !== 1.0)
       ? rangeMultiplier
-      : (ship.data && ship.data.combatStrategy === 'standoff' ? 1.5 : 1.0);
+      : (ship.data && ship.data.combatStrategy === 'standoff' ? STANDOFF_RANGE_MULT : 1.0);
     const { aimAngle, inRange, interceptTime, maxRange } = getLeadSolution(ship, target, mult);
     const angleDiff = normalizeAngle(aimAngle - ship.sprite.rotation);
     const turnAmount = Math.max(-TURN_RATE, Math.min(TURN_RATE, angleDiff));
@@ -3293,12 +3303,12 @@ function setup() {
       : WEAPONS_DATA.light_blaster;
     const weaponSpeed = weapon.projectile.speed;
     const weaponLifetime = weapon.projectile.lifetime;
-    const weaponRange = weaponSpeed * weaponLifetime + targetHitboxRadius;
+    const weaponRange = weaponSpeed * weaponLifetime * SIM_TIME_PER_REAL_SEC + targetHitboxRadius;
     let maxWeaponRange = weaponRange;
     if (shipData.weapons && shipData.weapons.length > 0) {
       for (const slot of shipData.weapons) {
         if (slot.weapon && slot.weapon.projectile) {
-          const r = slot.weapon.projectile.speed * slot.weapon.projectile.lifetime + targetHitboxRadius;
+          const r = slot.weapon.projectile.speed * slot.weapon.projectile.lifetime * SIM_TIME_PER_REAL_SEC + targetHitboxRadius;
           if (r > maxWeaponRange) maxWeaponRange = r;
         }
       }
@@ -3426,11 +3436,9 @@ function setup() {
       }
     } else if (shipData.combatStrategy === 'standoff') {
       // === STANDOFF STRATEGY ===
-      // Focus on managing range between attacker and target near maximum weapon range while shooting as much as possible.
-      // Immediately turn and shoot with shot leading, beginning to fire at 1.5x max weapon range.
-      // Aggressively pursue fleeing targets with full thrust to stay on their tail and within weapon range.
-      // Lateral drift is preserved to naturally orbit and maintain range when target is not fleeing.
-      // Ships with reversible thrusters use reverse thrust to back off when inside minimum range.
+      // Manage range within true physical weapon reach while pouring fire on the target.
+      // Uses exact Galilean ballistic intercept (accounting for SIM_TIME_PER_REAL_SEC = 3.6) so
+      // ships immediately recognize when targets reversing/approaching are in firing range.
       const fwdX = Math.sin(shipSprite.rotation);
       const fwdY = -Math.cos(shipSprite.rotation);
       const losX = dx / Math.max(1, dist);
@@ -3441,34 +3449,34 @@ function setup() {
       const relVy = shipData.vy - target.data.vy;
       const closingSpeed = losX * relVx + losY * relVy;
 
-      // Account for velocity gained by projectiles when firing forward at speed
-      const baseWeaponRange = weaponSpeed * weaponLifetime;
-      const forwardSpeed = Math.max(0, shipData.vx * fwdX + shipData.vy * fwdY, (shipData.vx || 0) * losX + (shipData.vy || 0) * losY);
-      const forwardSpeedBoost = Math.max(forwardSpeed, closingSpeed || 0);
-      const effectiveWeaponSpeed = weaponSpeed + forwardSpeedBoost;
-      const effectiveWeaponRange = effectiveWeaponSpeed * weaponLifetime;
+      // True physical stationary weapon range (315px for Light Blaster)
+      const baseWeaponRange = weaponSpeed * weaponLifetime * SIM_TIME_PER_REAL_SEC;
+      const effectiveClosingSpeed = Math.max(0, weaponSpeed + closingSpeed);
+      const effectiveWeaponRange = effectiveClosingSpeed * weaponLifetime * SIM_TIME_PER_REAL_SEC;
 
-      // Standoff strategy begins firing at 1.5x max weapon range
-      const STANDOFF_RANGE_MULT = 1.5;
+      // Aim and fire using true ballistic intercept with slight predictive lead margin
       const { inRange: leadInRange, maxRange: leadMaxRange } = aimAndShoot(ship, target, STANDOFF_RANGE_MULT);
 
       const maxWeaponFiringRange = Math.max(
         leadMaxRange || 0,
-        baseWeaponRange * STANDOFF_RANGE_MULT + targetHitboxRadius,
         effectiveWeaponRange * STANDOFF_RANGE_MULT + targetHitboxRadius
       );
+      // Sweet spot: stay above full-damage threshold (1 - fadeStart = 50% of base range = 157.5px)
+      // and comfortably inside effective firing range (~85% of effective range) so bolts deal strong damage
+      const fadeStart = (weapon.fadeStart != null && Number.isFinite(weapon.fadeStart) && weapon.fadeStart > 0) ? weapon.fadeStart : 0.28;
+      const targetMinRange = baseWeaponRange * Math.max(0.45, Math.min(0.72, 1 - fadeStart));
       const targetMaxRange = Math.max(
-        baseWeaponRange * STANDOFF_RANGE_MULT * 0.92,
-        effectiveWeaponRange * STANDOFF_RANGE_MULT * 0.92
-      ) + targetHitboxRadius;
-      const targetMinRange = baseWeaponRange * 0.72;
-      const inFiringRange = leadInRange || dist <= maxWeaponFiringRange;
+        targetMinRange + 30,
+        effectiveWeaponRange * 0.85 + targetHitboxRadius
+      );
+      // True ballistic in-range check: never stay stuck in CLOSING when shots can reach target
+      const inFiringRange = leadInRange;
 
       if (!inFiringRange) {
-        // Outside weapon firing range: close distance to get back in range
+        // Outside true ballistic firing range: close distance aggressively (up to full maxSpeed)
         shipData.strategySubState = 'CLOSING';
-        const excessDist = dist - maxWeaponFiringRange;
-        const desiredClosingSpeed = Math.min(maxSpeed * 0.8, Math.max(15, excessDist * 0.6));
+        const excessDist = Math.max(0, dist - maxWeaponFiringRange);
+        const desiredClosingSpeed = Math.min(maxSpeed, Math.max(20, excessDist * 0.6));
 
         if (closingSpeed < desiredClosingSpeed && dotFwdLOS > 0.4) {
           const neededDv = (desiredClosingSpeed - closingSpeed) / Math.max(0.1, dotFwdLOS);
@@ -3488,11 +3496,11 @@ function setup() {
           if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
         }
       } else if (dist > targetMaxRange) {
-        // Within weapon firing range, but drifting toward outer edge:
-        // Hold range and gently maintain closing speed without dropping out of range
+        // Within firing range (actively shooting), but near outer fading edge:
+        // Hold range and maintain closing speed into strong-damage envelope
         shipData.strategySubState = 'HOLDING RANGE';
         const excessDist = dist - targetMaxRange;
-        const desiredClosingSpeed = Math.min(maxSpeed * 0.8, Math.max(15, excessDist * 0.6));
+        const desiredClosingSpeed = Math.min(maxSpeed, Math.max(15, excessDist * 0.6));
 
         if (closingSpeed < desiredClosingSpeed && dotFwdLOS > 0.4) {
           const neededDv = (desiredClosingSpeed - closingSpeed) / Math.max(0.1, dotFwdLOS);
@@ -3534,7 +3542,7 @@ function setup() {
             if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
             if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
           }
-        } else if (dist < targetMinRange + 15 && closingSpeed > 15 && dotFwdLOS > 0.4) {
+        } else if (dist < targetMinRange + 25 && closingSpeed > 15 && dotFwdLOS > 0.4) {
           // Only arrest closing speed if close to targetMinRange and closing fast
           shipData.strategySubState = 'BRAKING';
           const neededReverseDv = (closingSpeed - 0) / Math.max(0.1, dotFwdLOS);
@@ -3573,7 +3581,6 @@ function setup() {
       if (!isSeparating) {
         // Inbound attack run / passing run: point and shoot with shot leading
         shipData.strategySubState = 'ATTACK RUN';
-        const JOUST_ATTACK_RANGE_MULT = 1.5;
         aimAndShoot(ship, target, JOUST_ATTACK_RANGE_MULT);
 
         // Keep speed up towards opponent
@@ -3618,7 +3625,7 @@ function setup() {
         }
 
         // Opportunistic shot if serendipitously aligned while extending
-        const { aimAngle, inRange: leadInRange, interceptTime } = getLeadSolution(ship, target, 1.5);
+        const { aimAngle, inRange: leadInRange, interceptTime } = getLeadSolution(ship, target, JOUST_ATTACK_RANGE_MULT);
         const aimDiff = Math.abs(normalizeAngle(aimAngle - shipSprite.rotation));
         if (leadInRange && (interceptTime > 0 || !interceptTime) && aimDiff < 0.75) {
           fireShipWeapons(ship);
@@ -5198,6 +5205,7 @@ function setup() {
     window.ASSET_PATHS = ASSET_PATHS;
     window.HEX_DIRECTIONS = HEX_DIRECTIONS;
     window.ACCEL_LIMIT = ACCEL_LIMIT;
+    window.SIM_TIME_PER_REAL_SEC = SIM_TIME_PER_REAL_SEC;
     window.TURN_RATE = TURN_RATE;
     window.WRAPAROUND_RADIUS = WRAPAROUND_RADIUS;
     window.WRAPAROUND_RADIUS_SQ = WRAPAROUND_RADIUS_SQ;

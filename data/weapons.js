@@ -35,7 +35,7 @@
         speed: 100, // px/s
         rotation: 0.1, // spin speed in rad/tick
         rotationSpeed: 0.1,
-        lifetime: 0.875, // seconds (range is 87.5px at 100 px/s)
+        lifetime: 0.875, // real seconds (actual range is 315px at speed 100 * 3.6 px/s)
       },
     },
   };

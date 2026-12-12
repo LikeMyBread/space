@@ -412,9 +412,9 @@ const lead = getLeadSolution(chaser, enemyAcrossEdge);
 assert(Math.abs(lead.aimAngle - Math.PI / 2) < 0.05, `Lead solution must aim East across wrap seam (got ${lead.aimAngle})`);
 assert.strictEqual(lead.inRange, true, 'Target 60m across wraparound seam must be in blaster range');
 
-// Pursuit across the seam: put chaser 500m inside East edge, target 500m inside West edge (1,000m wrapped),
+// Pursuit across the seam: put chaser 550m inside East edge, target 550m inside West edge (1,100m wrapped > 3x range),
 // with chaser initially facing North; run updateNpcCombat and verify chaser turns EAST toward the edge and crosses it!
-chaser.sprite.x = px + R - 400;
+chaser.sprite.x = px + R - 550;
 chaser.sprite.y = py;
 chaser.sprite.rotation = 0; // Facing North
 chaser.data.vx = 0;
@@ -422,7 +422,7 @@ chaser.data.vy = 0;
 chaser.data.combatStrategy = 'turn_fight';
 chaser.data.combatTarget = enemyAcrossEdge;
 
-enemyAcrossEdge.sprite.x = px - R + 400;
+enemyAcrossEdge.sprite.x = px - R + 550;
 enemyAcrossEdge.sprite.y = py;
 enemyAcrossEdge.data.vx = 0;
 enemyAcrossEdge.data.vy = 0;

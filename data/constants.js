@@ -24,6 +24,9 @@
 
   // Physics & Flight
   const PIXELS_PER_METER = 1;
+  // Engine integrates positions by `v * delta * (60 / 1000)` per frame (at 60 FPS, delta = 1),
+  // so 1 velocity unit travels 60 * (60 / 1000) = 3.6 pixels per real wall-clock second.
+  const SIM_TIME_PER_REAL_SEC = (60 * 60) / 1000; // 3.6
   const TURN_RATE = 0.04; // rad/frame (~2.4 rad/s at 60fps)
   const ACCEL_LIMIT = 5; // seconds to reach max speed from standstill
   const FORMATION_DISTANCE = 100; // px spacing between ships in formation
@@ -67,8 +70,8 @@
 
   // Combat Strategy parameters
   const MAX_TURN_FIGHT_APPROACH_SPEED = 25; // px/s relative approach speed
-  const JOUST_ATTACK_RANGE_MULT = 1.5;
-  const STANDOFF_RANGE_MULT = 1.5;
+  const JOUST_ATTACK_RANGE_MULT = 1.05;
+  const STANDOFF_RANGE_MULT = 1.05;
 
   // Hexagonal Grid & Formation directions
   const HEX_DIRECTIONS = [
@@ -87,6 +90,7 @@
     CULL_MARGIN,
     PLANET_CULL_MARGIN,
     PIXELS_PER_METER,
+    SIM_TIME_PER_REAL_SEC,
     TURN_RATE,
     ACCEL_LIMIT,
     FORMATION_DISTANCE,

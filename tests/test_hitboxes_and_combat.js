@@ -641,44 +641,44 @@ testShooter.data.vx = 0;
 testShooter.data.vy = 0;
 testShooter.sprite.rotation = 0; // Facing North
 
-// Base weapon range for light blaster: 100 * 0.875 = 87.5px.
+// Base physical weapon range for light blaster: 100 * 0.875 * 3.6 = 315px.
 // 1. Verify maxRange property correctly adds target hitbox radius for various hulls
 const deltaTarget = buildShip(deltaHull);
 deltaTarget.sprite.position.set(500, 400); // 100px
 const solDelta = getLeadSolution(testShooter, deltaTarget);
-assert.strictEqual(solDelta.maxRange, 87.5 + 6, 'Delta maxRange must be 87.5 + 6 = 93.5px');
+assert.strictEqual(solDelta.maxRange, 315 + 6, 'Delta maxRange must be 315 + 6 = 321px');
 
 const anvilTarget = buildShip(anvilHullRef);
 anvilTarget.sprite.position.set(500, 400);
 const solAnvil = getLeadSolution(testShooter, anvilTarget);
-assert.strictEqual(solAnvil.maxRange, 87.5 + 7, 'Anvil maxRange must be 87.5 + 7 = 94.5px');
+assert.strictEqual(solAnvil.maxRange, 315 + 7, 'Anvil maxRange must be 315 + 7 = 322px');
 
 const hammerTarget = buildShip(hammerHullRef);
 hammerTarget.sprite.position.set(500, 400);
 const solHammer = getLeadSolution(testShooter, hammerTarget);
-assert.strictEqual(solHammer.maxRange, 87.5 + 8, 'Hammer maxRange must be 87.5 + 8 = 95.5px');
+assert.strictEqual(solHammer.maxRange, 315 + 8, 'Hammer maxRange must be 315 + 8 = 323px');
 
 const shadowTarget = buildShip(shadowHull);
 shadowTarget.sprite.position.set(500, 400);
 const solShadow = getLeadSolution(testShooter, shadowTarget);
-assert.strictEqual(solShadow.maxRange, 87.5 + 10, 'Shadow maxRange must be 87.5 + 10 = 97.5px');
+assert.strictEqual(solShadow.maxRange, 315 + 10, 'Shadow maxRange must be 315 + 10 = 325px');
 
 // 2. Test inRange boundary distinguishing Delta (6px hitbox) from Shadow (10px hitbox)
-// At 108px distance:
-// Delta flight time needed = 1.08s > maxFlightTime (1.00625 + 0.06 = 1.06625s) -> OUT OF RANGE
-// Shadow flight time needed = 1.08s <= maxFlightTime (1.00625 + 0.10 = 1.10625s) -> IN RANGE
-deltaTarget.sprite.position.set(500, 392); // dist = 108px
-const solDelta108 = getLeadSolution(testShooter, deltaTarget);
-assert.strictEqual(solDelta108.inRange, false, 'Delta at 108px must be OUT of range');
+// At 323px distance:
+// Delta sim flight time needed = 3.23 > maxSimFlightTime (3.15 + 0.06 = 3.21) -> OUT OF RANGE
+// Shadow sim flight time needed = 3.23 <= maxSimFlightTime (3.15 + 0.10 = 3.25) -> IN RANGE
+deltaTarget.sprite.position.set(500, 177); // dist = 323px
+const solDelta323 = getLeadSolution(testShooter, deltaTarget);
+assert.strictEqual(solDelta323.inRange, false, 'Delta at 323px must be OUT of range');
 
-shadowTarget.sprite.position.set(500, 392); // dist = 108px
-const solShadow108 = getLeadSolution(testShooter, shadowTarget);
-assert.strictEqual(solShadow108.inRange, true, 'Shadow at 108px must be IN range due to 10px hitbox radius');
+shadowTarget.sprite.position.set(500, 177); // dist = 323px
+const solShadow323 = getLeadSolution(testShooter, shadowTarget);
+assert.strictEqual(solShadow323.inRange, true, 'Shadow at 323px must be IN range due to 10px hitbox radius');
 
-// Beyond Shadow's range envelope at 115px:
-shadowTarget.sprite.position.set(500, 385); // dist = 115px
-const solShadow115 = getLeadSolution(testShooter, shadowTarget);
-assert.strictEqual(solShadow115.inRange, false, 'Shadow at 115px must be OUT of range');
+// Beyond Shadow's range envelope at 330px:
+shadowTarget.sprite.position.set(500, 170); // dist = 330px
+const solShadow330 = getLeadSolution(testShooter, shadowTarget);
+assert.strictEqual(solShadow330.inRange, false, 'Shadow at 330px must be OUT of range');
 
 console.log('✓ Weapon range calculations accurately add target hitbox radius (Delta 6px, Anvil 7px, Hammer 8px, Shadow 10px)');
 

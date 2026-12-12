@@ -388,8 +388,8 @@ assert(frontFighter.data.engineLitSprite.visible === true || frontFighter.data.v
 console.log('✓ Front hemisphere correctly treated as outside the pocket');
 
 console.log('--- Testing Maneuvering Phase: Distance Threshold (> 3x Weapon Range vs <= 3x Weapon Range) ---');
-// Max weapon range for light blaster is 100 * 0.875 = 87.5px.
-// 3x weapon range is 262.5px.
+// Max physical weapon range for light blaster is 100 * 0.875 * 3.6 + 7 (Anvil hullRadius) = 322px.
+// 3x weapon range is 966px.
 const testDistTarget = buildShip(anvilHull, standardEngine, redPaint);
 testDistTarget.sprite.position.set(500, 500);
 testDistTarget.sprite.rotation = Math.PI / 2; // Facing East; rear waypoint is at (455, 500)
@@ -398,8 +398,8 @@ testDistTarget.data.vy = 0;
 
 const distFighter = buildShip(anvilHull, turboEngine, bluePaint);
 distFighter.data.combatStrategy = 'turn_fight';
-// Position 400px South of target (> 3x weapon range of 262.5px)
-distFighter.sprite.position.set(500, 900);
+// Position 1100px South of target (> 3x weapon range of 966px)
+distFighter.sprite.position.set(500, 1600);
 distFighter.sprite.rotation = 0; // Pointing North toward target
 distFighter.data.vx = 0;
 distFighter.data.vy = 0;
@@ -419,8 +419,8 @@ const closingSpeed = Math.abs(distFighter.data.vy);
 assert(closingSpeed > 25, `Direct approach speed should exceed 25 px/s controlled approach limit (observed: ${closingSpeed.toFixed(1)} px/s)`);
 console.log(`✓ Long-range approach accelerates at full speed toward target (${closingSpeed.toFixed(1)} px/s > 25 px/s)`);
 
-// Transition test: place fighter at 250px (within 3x weapon range of 262.5px)
-distFighter.sprite.position.set(500, 750); // dist = 250px <= 262.5px
+// Transition test: place fighter at 800px (within 3x weapon range of 966px)
+distFighter.sprite.position.set(500, 1300); // dist = 800px <= 966px
 distFighter.data.vx = 0;
 distFighter.data.vy = 0;
 distFighter.sprite.rotation = 0;
@@ -431,7 +431,7 @@ console.log('✓ Turn fighter <= 3x weapon range switches to MANEUVERING TO REAR
 
 // Test Case with target facing directly toward turn fighter
 testDistTarget.sprite.rotation = Math.PI; // Facing South toward oncoming fighter; rear is North at (500, 455)
-distFighter.sprite.position.set(500, 850); // 350px away (> 3x range)
+distFighter.sprite.position.set(500, 1600); // 1100px away (> 3x range of 966px)
 distFighter.sprite.rotation = 0; // Pointing North
 distFighter.data.vx = 0;
 distFighter.data.vy = 0;
@@ -439,7 +439,7 @@ distFighter.data.vy = 0;
 updateNpcCombat(distFighter, 1, 1/60, [distFighter, testDistTarget]);
 assert.strictEqual(distFighter.data.strategySubState, 'MANEUVERING TO TARGET', 'Fighter facing target head-on > 3x range flies directly toward target');
 
-distFighter.sprite.position.set(500, 720); // 220px away (<= 3x range)
+distFighter.sprite.position.set(500, 1200); // 700px away (<= 3x range)
 updateNpcCombat(distFighter, 1, 1/60, [distFighter, testDistTarget]);
 assert.strictEqual(distFighter.data.strategySubState, 'MANEUVERING TO REAR', 'Fighter facing target head-on <= 3x range switches to maneuver to rear');
 console.log('✓ Head-on orientation correctly handles > 3x range directly toward target and <= 3x range to rear');

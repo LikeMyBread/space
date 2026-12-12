@@ -258,7 +258,7 @@ attacker.data.vy = 0;
 attacker.data.paint = { name: 'red', hex: '#ef4444' };
 
 const target = buildShip();
-target.sprite.position.set(500, 430); // 70px north (dist = 70, weaponRange = 87.5)
+target.sprite.position.set(500, 300); // 200px north (dist = 200, physical weaponRange = 315)
 target.data.vx = 0;
 target.data.vy = 0;
 target.data.paint = { name: 'blue', hex: '#3b82f6' };
@@ -279,39 +279,39 @@ updateNpcCombat(attacker, 1, 1/60, [attacker, target]);
 assert(attacker.data.weapons[0].lastFired > origLastFired, 'Standoff ship should fire immediately when in range');
 console.log('✓ Standoff ship immediately turns and shoots at target');
 
-console.log('--- 3b. Testing Standoff Strategy Firing at 1.5x Max Weapon Range ---');
-// Max weapon range is 87.5px. 1.5x max weapon range is 131.25px.
-// Place target at 120px (beyond 1.0x range, but within 1.5x range)
-target.sprite.position.set(500, 380); // 120px north
+console.log('--- 3b. Testing Standoff Strategy Firing at 1.05x Physical Max Weapon Range ---');
+// Base physical weapon range is 315px (100 * 0.875s * 3.6). With Anvil hullRadius (7px):
+// Standard 1.0x range = 322px. Standoff 1.05x range = 315 * 1.05 + 7 = 337.75px.
+// Place target at 330px (beyond 1.0x range, within 1.05x standoff range)
+target.sprite.position.set(500, 170); // 330px north
 attacker.sprite.rotation = 0;
 attacker.data.weapons[0].lastFired = -Infinity;
 attacker.data.weaponGroups = null;
-const firedBefore120 = attacker.data.weapons[0].lastFired;
+const firedBefore330 = attacker.data.weapons[0].lastFired;
 updateNpcCombat(attacker, 1, 1/60, [attacker, target]);
-assert(attacker.data.weapons[0].lastFired > firedBefore120, 'Standoff ship must begin firing at 120px (within 1.5x max weapon range of 131.25px)');
+assert(attacker.data.weapons[0].lastFired > firedBefore330, 'Standoff ship must begin firing at 330px (within 1.05x physical weapon range of 337.75px)');
 
-// Place target at 145px (beyond 1.5x range)
-target.sprite.position.set(500, 355); // 145px north
+// Place target at 360px (beyond 1.05x range)
+target.sprite.position.set(500, 140); // 360px north
 attacker.data.weapons[0].lastFired = -Infinity;
 attacker.data.weaponGroups = null;
-const firedBefore145 = attacker.data.weapons[0].lastFired;
+const firedBefore360 = attacker.data.weapons[0].lastFired;
 updateNpcCombat(attacker, 1, 1/60, [attacker, target]);
-assert.strictEqual(attacker.data.weapons[0].lastFired, firedBefore145, 'Standoff ship must NOT fire at 145px (beyond 1.5x max weapon range)');
+assert.strictEqual(attacker.data.weapons[0].lastFired, firedBefore360, 'Standoff ship must NOT fire at 360px (beyond 1.05x physical weapon range)');
 
-// Verify that a non-standoff ship (e.g. jousting) at 120px does NOT fire (since 120px > 1.0x max weapon range)
+// Verify that a non-standoff ship (e.g. jousting, default 1.0x mult = 322px) at 330px does NOT consider target in range
 const jouster = buildShip();
 jouster.data.combatStrategy = 'joust';
 jouster.data.combatTarget = target;
 jouster.sprite.position.set(500, 500);
-target.sprite.position.set(500, 380); // 120px away
+target.sprite.position.set(500, 170); // 330px away
 const joustLead = global.window.getLeadSolution(jouster, target);
-assert.strictEqual(joustLead.inRange, false, 'Non-standoff ship at 120px must not consider target in range');
-console.log('✓ Standoff strategy fires at 1.5x max weapon range (120px in range, 145px out of range, non-standoff excluded)');
+assert.strictEqual(joustLead.inRange, false, 'Non-standoff ship at 330px must not consider target in range');
+console.log('✓ Standoff strategy fires at 1.05x physical weapon range (330px in range, 360px out of range, non-standoff excluded)');
 
 console.log('--- 4. Testing Range Management: Forward Thrust when Drifting Beyond Max Range ---');
-// Standoff weapon range is 87.5 * 1.5 = 131.25px. targetMaxRange is 131.25 * 0.92 = 120.75px.
-// Move target to 150px away (beyond max standoff range)
-target.sprite.position.set(500, 350); // dist = 150px
+// Move target to 400px away (beyond max standoff firing range of 337.75px)
+target.sprite.position.set(500, 100); // dist = 400px
 attacker.data.vx = 0;
 attacker.data.vy = 0;
 attacker.sprite.rotation = 0; // facing north towards target
@@ -323,13 +323,13 @@ assert(attacker.data.vy < 0, `Ship should gain velocity towards target (-y direc
 console.log(`✓ Forward thrust engaged to recover range (vy = ${attacker.data.vy.toFixed(2)}, engineLit = true)`);
 
 console.log('--- 5. Testing Range Management: Reversible Thrusters When Inside Min Range ---');
-// targetMinRange is 87.5 * 0.72 = 63.0px.
-// Place target at 50px away (too close).
+// targetMinRange is 315 * (1 - 0.5) = 157.5px (full-damage threshold for Light Blaster).
+// Place target at 100px away (too close).
 attacker.data.engine.reversible = true;
 attacker.data.vx = 0;
 attacker.data.vy = 0;
 attacker.sprite.rotation = 0; // facing north towards target
-target.sprite.position.set(500, 450); // dist = 50px
+target.sprite.position.set(500, 400); // dist = 100px
 
 updateNpcCombat(attacker, 1, 1/60, [attacker, target]);
 assert(attacker.data.engineReverseSprite.visible === true, 'Reversible thruster should ignite reverse flame when inside min range');
@@ -347,7 +347,7 @@ nonRevAttacker.sprite.position.set(500, 500);
 nonRevAttacker.sprite.rotation = 0;
 nonRevAttacker.data.vx = 0;
 nonRevAttacker.data.vy = 0;
-target.sprite.position.set(500, 450); // dist = 50px (< 63px)
+target.sprite.position.set(500, 400); // dist = 100px (< 157.5px)
 
 updateNpcCombat(nonRevAttacker, 1, 1/60, [nonRevAttacker, target]);
 assert(nonRevAttacker.data.engineLitSprite.visible === false, 'Forward engine must not fire when inside min range');
@@ -357,12 +357,12 @@ if (nonRevAttacker.data.engineReverseSprite) {
 console.log('✓ Non-reversible ship coasts without forward thrust when inside standoff envelope');
 
 console.log('--- 7. Testing Sweet Spot & Lateral Drift Preservation ---');
-// Place ship at dist = 70px (inside sweet spot [63, 80.5]).
+// Place ship at dist = 220px (inside sweet spot [157.5, 274.75]).
 attacker.sprite.position.set(500, 500);
 attacker.sprite.rotation = 0;
 attacker.data.vx = 25;
 attacker.data.vy = 0;
-target.sprite.position.set(500, 430); // dist = 70px
+target.sprite.position.set(500, 280); // dist = 220px
 
 updateNpcCombat(attacker, 1, 1/60, [attacker, target]);
 assert(attacker.data.engineLitSprite.visible === false, 'Forward engine should be off in sweet spot');
@@ -382,13 +382,9 @@ assert.strictEqual(displayedState, 'STANDOFF', 'Target tracker should display ST
 console.log('✓ Shield retreat triggers correctly and strategy display reports STANDOFF');
 
 console.log('--- 9. Testing Standoff Range Calculation when Chasing at Near Max Speed ---');
-// Attacker moving north at near max speed (vy = -50 px/s, facing north)
-// Base weapon range is 87.5px (speed 100 * lifetime 0.875).
-// When chasing at 50 px/s forward velocity, projectile inherits ship velocity:
-// Effective weapon speed is 100 + 50 = 150 px/s.
-// Effective weapon range is 150 * 0.875 = 131.25px!
-// targetMaxRange is 131.25 * 0.92 = 120.75px.
-// targetMinRange is 131.25 * 0.72 = 94.5px.
+// Attacker moving north at vy = -50 px/s facing stationary target:
+// Relative closing speed = 50 -> effective projectile speed = 150 -> effectiveWeaponRange = 150 * 0.875 * 3.6 = 472.5px.
+// targetMaxRange = 472.5 * 0.85 + 7 = 408.625px.
 const chasingAttacker = buildShip(null, revEngine);
 chasingAttacker.data.combatStrategy = 'standoff';
 chasingAttacker.data.paint = { name: 'red', hex: '#ef4444' };
@@ -397,23 +393,21 @@ chasingAttacker.sprite.rotation = 0; // North
 chasingAttacker.data.vx = 0;
 chasingAttacker.data.vy = -50; // Chasing north at 50 px/s
 
-// Place target at 110px ahead (500, 390).
-// Under old static range (80.5px), attacker would underestimate range and continue thrusting forward.
-// With forward velocity accounted for, 110px is inside the sweet spot [94.5px, 120.75px]!
+// Place target at 350px ahead (500, 150).
+// Beyond stationary 315px range, but inside closing sweet spot [157.5px, 408.625px]!
 const chaseTarget = buildShip();
 chaseTarget.data.paint = { name: 'blue', hex: '#3b82f6' };
-chaseTarget.sprite.position.set(500, 390); // 110px ahead
+chaseTarget.sprite.position.set(500, 150); // 350px ahead
 chaseTarget.data.vx = 0;
 chaseTarget.data.vy = 0;
 chasingAttacker.data.combatTarget = chaseTarget;
 
 updateNpcCombat(chasingAttacker, 1, 1/60, [chasingAttacker, chaseTarget]);
-assert.strictEqual(chasingAttacker.data.engineLitSprite.visible, false, 'Forward engine must NOT thrust at 110px when chasing at 50 px/s (already within effective weapon range)');
-console.log('✓ Forward velocity gained by projectiles accounted for: standoff ship recognizes extended range while chasing');
+assert.strictEqual(chasingAttacker.data.engineLitSprite.visible, false, 'Forward engine must NOT thrust at 350px when chasing at 50 px/s (already within effective weapon range)');
+console.log('✓ Relative closing velocity accounted for: standoff ship recognizes extended range while chasing');
 
 console.log('--- 10. Testing Standoff Opens Fire on Target Engaging Near Edge of Range ---');
-// Target is at 80px distance (edge of base range 87.5px) moving away at 40 px/s (relVy = -40).
-// Previously, t = 1.333s exceeded lifetime * 1.5 (1.3125s), causing inRange to be false and withholding fire!
+// Target is at 210px distance moving away at 30 px/s (closingSpeed = -30 -> effective reach = 70 * 0.875 * 3.6 * 1.05 + 7 = 238.5px).
 const edgeAttacker = buildShip(null, revEngine);
 edgeAttacker.data.combatStrategy = 'standoff';
 edgeAttacker.data.paint = { name: 'red', hex: '#ef4444' };
@@ -424,9 +418,9 @@ edgeAttacker.data.vy = 0;
 
 const edgeTarget = buildShip();
 edgeTarget.data.paint = { name: 'blue', hex: '#3b82f6' };
-edgeTarget.sprite.position.set(500, 420); // 80px north
+edgeTarget.sprite.position.set(500, 290); // 210px north
 edgeTarget.data.vx = 0;
-edgeTarget.data.vy = -40; // Moving away at 40 px/s
+edgeTarget.data.vy = -30; // Moving away at 30 px/s
 edgeAttacker.data.combatTarget = edgeTarget;
 
 // Reset weapons
@@ -434,21 +428,21 @@ edgeAttacker.data.weapons[0].lastFired = -Infinity;
 edgeAttacker.data.weaponGroups = null;
 const beforeEdgeFire = edgeAttacker.data.weapons[0].lastFired;
 
-const edgeLead = global.window.getLeadSolution(edgeAttacker, edgeTarget, 1.5);
-assert.strictEqual(edgeLead.inRange, true, 'Target at 80px must be considered inRange even when moving away');
+const edgeLead = global.window.getLeadSolution(edgeAttacker, edgeTarget);
+assert.strictEqual(edgeLead.inRange, true, 'Target at 210px moving away at 30 must be considered inRange');
 
 updateNpcCombat(edgeAttacker, 1, 1/60, [edgeAttacker, edgeTarget]);
-assert(edgeAttacker.data.weapons[0].lastFired > beforeEdgeFire, 'Standoff ship MUST open fire when target engages from edge of weapon range');
-assert.strictEqual(edgeAttacker.data.engineReverseSprite.visible, false, 'Standoff ship must not reverse when target is in sweet spot at 80px');
+assert(edgeAttacker.data.weapons[0].lastFired > beforeEdgeFire, 'Standoff ship MUST open fire when target engages from edge of ballistic range');
+assert.strictEqual(edgeAttacker.data.engineReverseSprite.visible, false, 'Standoff ship must not reverse when target is at 210px (> 157.5px min range)');
 console.log('✓ Standoff ship consistently opens fire on target engaging from edge of range');
 
 console.log('--- 11. Testing Target Min Range Stability while Moving Forward ---');
-// When moving forward at 50 px/s and target is at 80px, targetMinRange should NOT blow up to >80px
-// causing oscillating reverse-thrust maneuvers.
+// When moving forward at 50 px/s matching a target 200px ahead, targetMinRange stays stable at 157.5px
+// without oscillating reverse-thrust maneuvers.
 chasingAttacker.sprite.position.set(500, 500);
 chasingAttacker.data.vx = 0;
 chasingAttacker.data.vy = -50; // Moving forward at 50 px/s
-chaseTarget.sprite.position.set(500, 420); // 80px ahead
+chaseTarget.sprite.position.set(500, 300); // 200px ahead
 chaseTarget.data.vx = 0;
 chaseTarget.data.vy = -50; // Matched speed ahead
 
@@ -457,9 +451,9 @@ chasingAttacker.data.weaponGroups = null;
 const beforeChaseFire = chasingAttacker.data.weapons[0].lastFired;
 
 updateNpcCombat(chasingAttacker, 1, 1/60, [chasingAttacker, chaseTarget]);
-assert.strictEqual(chasingAttacker.data.engineReverseSprite.visible, false, 'Ship at 80px must NOT engage reverse thrusters due to inflated min range');
-assert(chasingAttacker.data.weapons[0].lastFired > beforeChaseFire, 'Ship chasing at 80px must open fire');
-console.log('✓ Standoff min range remains stable at 63px and opens fire without reverse thruster jitter');
+assert.strictEqual(chasingAttacker.data.engineReverseSprite.visible, false, 'Ship at 200px must NOT engage reverse thrusters due to inflated min range');
+assert(chasingAttacker.data.weapons[0].lastFired > beforeChaseFire, 'Ship chasing at 200px must open fire');
+console.log('✓ Standoff min range remains stable at 157.5px and opens fire without reverse thruster jitter');
 
 console.log('--- 12. Testing Strategy Sub-State Tracking & UI Display ---');
 
@@ -487,56 +481,56 @@ subStateAttacker.data.vy = 0;
 
 const subStateTarget = buildShip(null, revEngine);
 subStateTarget.data.paint = { name: 'blue', hex: '#3b82f6' };
-subStateTarget.sprite.position.set(500, 200); // 300px away (> targetMaxRange)
+subStateTarget.sprite.position.set(500, 100); // 400px away (> 337.75px firing range)
 subStateAttacker.data.combatTarget = subStateTarget;
 
-// A. Beyond max range -> CLOSING
+// A. Beyond max firing range -> CLOSING
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
-assert.strictEqual(subStateAttacker.data.strategySubState, 'CLOSING', 'Standoff beyond max range must be CLOSING');
+assert.strictEqual(subStateAttacker.data.strategySubState, 'CLOSING', 'Standoff beyond max firing range must be CLOSING');
 
-// B. Sweet spot (75px, 100px, 120px, 125px, 130px, 135px away) -> HOLDING RANGE
-subStateTarget.sprite.position.set(500, 425); // 75px
+// B. Sweet spot & firing range (200px, 250px, 300px, 330px away) -> HOLDING RANGE
+subStateTarget.sprite.position.set(500, 300); // 200px
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = 0;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
-assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff in sweet spot at 75px must be HOLDING RANGE');
+assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff in sweet spot at 200px must be HOLDING RANGE');
 
-subStateTarget.sprite.position.set(500, 400); // 100px (well within 1.5x weapon range)
+subStateTarget.sprite.position.set(500, 250); // 250px
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = 0;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
-assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff at 100px must be in HOLDING RANGE stage (not stuck in CLOSING)');
+assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff at 250px must be in HOLDING RANGE stage (not stuck in CLOSING)');
 
-subStateTarget.sprite.position.set(500, 375); // 125px (well within 1.5x weapon range)
+subStateTarget.sprite.position.set(500, 200); // 300px
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = 0;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
-assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff at 125px must be in HOLDING RANGE stage (not stuck in CLOSING)');
+assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff at 300px must be in HOLDING RANGE stage (not stuck in CLOSING)');
 
-subStateTarget.sprite.position.set(500, 365); // 135px (within 1.5x weapon range of ~140px)
+subStateTarget.sprite.position.set(500, 170); // 330px (within 1.05x physical range of 337.75px)
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = 0;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
-assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff at 135px must be in HOLDING RANGE stage (not stuck in CLOSING)');
+assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff at 330px must be in HOLDING RANGE stage (not stuck in CLOSING)');
 
-// When chasing at 50 px/s with extended effective weapon range (~200px), 160px must be in HOLDING RANGE
-subStateTarget.sprite.position.set(500, 340); // 160px
+// When chasing at 50 px/s with extended effective weapon range (~503px), 420px must be in HOLDING RANGE
+subStateTarget.sprite.position.set(500, 80); // 420px
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = -50;
 subStateTarget.data.vx = 0;
 subStateTarget.data.vy = 0;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
-assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff chasing at 160px within effective weapon range must be in HOLDING RANGE');
+assert.strictEqual(subStateAttacker.data.strategySubState, 'HOLDING RANGE', 'Standoff chasing at 420px within effective weapon range must be in HOLDING RANGE');
 
-// C. Inside min range (30px away < targetMinRange) -> BACKING OFF
-subStateTarget.sprite.position.set(500, 470);
+// C. Inside min range (100px away < targetMinRange 157.5px) -> BACKING OFF
+subStateTarget.sprite.position.set(500, 400);
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = 0;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
 assert.strictEqual(subStateAttacker.data.strategySubState, 'BACKING OFF', 'Standoff inside min range with reversible engine must be BACKING OFF');
 
 // D. Fast closing speed near min range boundary -> BRAKING
-subStateTarget.sprite.position.set(500, 432); // ~68px away (close to targetMinRange + 15)
+subStateTarget.sprite.position.set(500, 330); // 170px away (within targetMinRange + 25 = 182.5px)
 subStateAttacker.data.vx = 0;
 subStateAttacker.data.vy = -35; // Closing fast at 35px/s along line of sight
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, subStateTarget]);
@@ -546,11 +540,11 @@ assert.strictEqual(subStateAttacker.data.strategySubState, 'BRAKING', 'Standoff 
 subStateAttacker.data.shield = 0;
 subStateAttacker.data.aiState = 'RETREAT';
 subStateAttacker.data.isRetreating = true;
-// With leader
+// With leader (> 2x weapon range = 630px away so it retreats to leader rather than rendezvousing)
 const redLeader = buildShip();
 redLeader.data.id = 1;
 redLeader.data.paint = { name: 'red', hex: '#ef4444' };
-redLeader.sprite.position.set(500, 800);
+redLeader.sprite.position.set(500, 1500);
 subStateAttacker.data.id = 50;
 updateNpcCombat(subStateAttacker, 1, 1/60, [subStateAttacker, redLeader, subStateTarget]);
 assert.strictEqual(subStateAttacker.data.strategySubState, 'TO LEADER', 'Retreating ship with fleet leader must have substate TO LEADER');
@@ -585,12 +579,65 @@ testJouster.data.combatTarget = joustOpponent;
 updateNpcCombat(testJouster, 1, 1/60, [testJouster, joustOpponent]);
 assert.strictEqual(testJouster.data.strategySubState, 'ATTACK RUN', 'Jousting ship approaching target from 150px must be on ATTACK RUN (not stuck in EXTENDING)');
 
-// When separating after a pass (opponent behind jouster at 100px, moving away)
-joustOpponent.sprite.position.set(500, 600); // 100px south (behind jouster moving north)
+// When separating after a pass (opponent behind jouster at 260px > 0.7x physical range, moving away)
+joustOpponent.sprite.position.set(500, 760); // 260px south (behind jouster moving north)
 updateNpcCombat(testJouster, 1, 1/60, [testJouster, joustOpponent]);
 assert.strictEqual(testJouster.data.strategySubState, 'EXTENDING', 'Jousting ship separating past opponent must be in EXTENDING stage');
 
 console.log('✓ Dynamic strategySubState assigns CLOSING, HOLDING RANGE, BACKING OFF, BRAKING, TO LEADER, FLEEING, ATTACK RUN, and EXTENDING accurately');
+
+console.log('--- 13. Regression: Reversing Target vs Approaching Standoff Ship ---');
+// Case A: Reversing target at matched speed (both vy = -50) at 290px distance
+// Previously: underestimated range (87.5px * 1.5 = 131px) kept NPC stuck in CLOSING forever without firing.
+const kitingTarget = buildShip(null, revEngine);
+kitingTarget.data.paint = { name: 'blue', hex: '#3b82f6' };
+kitingTarget.sprite.position.set(500, 210); // 290px north
+kitingTarget.sprite.rotation = Math.PI; // Facing south (flying backwards while shooting)
+kitingTarget.data.vx = 0;
+kitingTarget.data.vy = -50;
+
+const standoffPursuer = buildShip(null, revEngine);
+standoffPursuer.data.combatStrategy = 'standoff';
+standoffPursuer.data.paint = { name: 'red', hex: '#ef4444' };
+standoffPursuer.sprite.position.set(500, 500);
+standoffPursuer.sprite.rotation = 0; // Facing north
+standoffPursuer.data.vx = 0;
+standoffPursuer.data.vy = -50; // Matched speed
+standoffPursuer.data.combatTarget = kitingTarget;
+standoffPursuer.data.weapons[0].lastFired = -Infinity;
+standoffPursuer.data.weaponGroups = null;
+
+updateNpcCombat(standoffPursuer, 1, 1/60, [standoffPursuer, kitingTarget]);
+assert.strictEqual(standoffPursuer.data.strategySubState, 'HOLDING RANGE', 'Standoff NPC at 290px matched speed must NOT stay stuck in CLOSING');
+assert(standoffPursuer.data.weapons[0].lastFired > -Infinity, 'Standoff NPC at 290px matched speed must return fire immediately');
+
+// Case B: Approaching standoff NPC (vy = -90) vs slower reversing target (vy = -40) at 420px distance
+// Relative closing speed = +50 -> effective physical reach = 150 * 0.875 * 3.6 * 1.05 + 7 = 503.125px.
+kitingTarget.sprite.position.set(500, 80); // 420px north
+kitingTarget.data.vy = -40;
+standoffPursuer.sprite.position.set(500, 500);
+standoffPursuer.data.vy = -90;
+standoffPursuer.data.weapons[0].lastFired = -Infinity;
+standoffPursuer.data.weaponGroups = null;
+
+updateNpcCombat(standoffPursuer, 1, 1/60, [standoffPursuer, kitingTarget]);
+assert.strictEqual(standoffPursuer.data.strategySubState, 'HOLDING RANGE', 'Closing standoff NPC at 420px (closing speed +50) must transition out of CLOSING into HOLDING RANGE');
+assert(standoffPursuer.data.weapons[0].lastFired > -Infinity, 'Closing standoff NPC at 420px must fire back before reversing target can kite uncontested');
+
+// Case C: Fast reversing target truly out of ballistic reach (vy = -60 vs stationary NPC at 300px)
+// Relative closing speed = -60 -> effective reach = 40 * 0.875 * 3.6 * 1.05 + 7 = 139.3px < 300px.
+kitingTarget.sprite.position.set(500, 200); // 300px north
+kitingTarget.data.vy = -60;
+standoffPursuer.sprite.position.set(500, 500);
+standoffPursuer.data.vy = 0;
+standoffPursuer.data.weapons[0].lastFired = -Infinity;
+standoffPursuer.data.weaponGroups = null;
+
+updateNpcCombat(standoffPursuer, 1, 1/60, [standoffPursuer, kitingTarget]);
+assert.strictEqual(standoffPursuer.data.strategySubState, 'CLOSING', 'Standoff NPC truly outside ballistic reach of fast-retreating target must be CLOSING');
+assert.strictEqual(standoffPursuer.data.weapons[0].lastFired, -Infinity, 'Standoff NPC must not waste fire when bolts physically cannot catch fast-retreating target');
+assert.strictEqual(standoffPursuer.data.engineLitSprite.visible, true, 'Standoff NPC must thrust forward to close on fast-retreating target');
+console.log('✓ Standoff NPC accurately detects true ballistic reach against reversing targets (no more free-kiting exploit)');
 
 // 3. Target Monitor UI updates
 const targetStateEl = domMap.get('target-state-val');
