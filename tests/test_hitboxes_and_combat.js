@@ -206,20 +206,20 @@ for (const hull of HULLS_DATA) {
 console.log('✓ All 10 hulls define their specific hullRadius and shieldRadius: 20');
 
 console.log('2. Testing WEAPONS_DATA damage...');
-assert.strictEqual(WEAPONS_DATA.light_blaster.damage, 1, 'light_blaster damage must be 1');
-assert.strictEqual(WEAPONS_DATA.light_blaster.projectile.damage, 1, 'light_blaster projectile damage must be 1');
-console.log('✓ WEAPONS_DATA damage: 1');
+assert.strictEqual(WEAPONS_DATA.light_blaster.damage, 4, 'light_blaster damage must be 4');
+assert.strictEqual(WEAPONS_DATA.light_blaster.projectile.damage, 4, 'light_blaster projectile damage must be 4');
+console.log('✓ WEAPONS_DATA damage: 4');
 
 console.log('3. Testing buildShip health defaults...');
 const shipA = buildShip();
-assert.strictEqual(shipA.data.shield, 10, 'Initial shield must be 10');
-assert.strictEqual(shipA.data.maxShield, 10, 'Initial maxShield must be 10');
+assert.strictEqual(shipA.data.shield, 100, 'Initial shield must be 100');
+assert.strictEqual(shipA.data.maxShield, 100, 'Initial maxShield must be 100');
 assert.strictEqual(shipA.data.hullHealth, shipA.data.hull.armor, 'Initial hullHealth must match hull armor');
 assert.strictEqual(shipA.data.maxHullHealth, shipA.data.hull.armor, 'Initial maxHullHealth must match hull armor');
 assert.strictEqual(shipA.data.armor, shipA.data.hull.armor, 'Initial armor must match hull armor');
 assert.strictEqual(shipA.data.maxArmor, shipA.data.hull.armor, 'Initial maxArmor must match hull armor');
 assert.strictEqual(shipA.data.shieldHitTimer, 0, 'Initial shieldHitTimer must be 0');
-console.log('✓ Ships initialized to 10 shield and hull health matching hull armor');
+console.log('✓ Ships initialized to 100 shield and hull health matching hull armor');
 
 console.log('4. Testing checkSpeed with distance/speed squared...');
 const under = checkSpeed(30, 40, 100);
@@ -271,17 +271,17 @@ proj1.sprite.position.set(200, 215); // distance = 15px (< 20px shield radius)
 global.app.stage.addChild(proj1.sprite);
 projectiles.push(proj1);
 
-assert.strictEqual(target.data.shield, 10, 'Shield should start at 10');
+assert.strictEqual(target.data.shield, 100, 'Shield should start at 100');
 console.log('Target sprite position:', target.sprite.x, target.sprite.y, 'id:', target.data.id);
 console.log('Proj1 sprite position:', proj1.sprite.x, proj1.sprite.y, 'shipId:', proj1.shipId);
 // Run game loop frame (delta = 0 so no regen yet to check pure damage)
 gameLoopFn(0);
 console.log('After gameLoop, target shield:', target.data.shield, 'proj count:', projectiles.length);
-assert.strictEqual(target.data.shield, 9, 'Shield should absorb 1 point of damage');
+assert.strictEqual(target.data.shield, 99, 'Shield should absorb 1 point of damage');
 assert.strictEqual(target.data.hullHealth, 40, 'Hull health should remain untouched at 40');
 assert.strictEqual(target.data.shieldHitTimer, 0.25, 'shieldHitTimer should be set to 0.25');
 assert.strictEqual(projectiles.length, 0, 'Projectile should be consumed upon collision');
-console.log('✓ Projectile at 15px absorbed by outer shield hitbox, reduced shield to 9, triggered shield effect');
+console.log('✓ Projectile at 15px absorbed by outer shield hitbox, reduced shield to 99, triggered shield effect');
 
 console.log('7. Testing miss outside outer shield radius (25px > 20px)...');
 const projMiss = {
@@ -300,7 +300,7 @@ global.app.stage.addChild(projMiss.sprite);
 projectiles.push(projMiss);
 
 gameLoopFn(0);
-assert.strictEqual(target.data.shield, 9, 'Shield should remain at 9 on miss');
+assert.strictEqual(target.data.shield, 99, 'Shield should remain at 99 on miss');
 assert.strictEqual(projectiles.length, 1, 'Projectile should NOT be consumed on miss');
 // Clean up miss projectile
 projectiles.pop();
@@ -356,7 +356,7 @@ assert.strictEqual(target.data.shieldHitTimer, 0, 'No shield effect when hull is
 assert.strictEqual(projectiles.length, 0, 'Projectile consumed by hull hit');
 console.log('✓ With shields down, 15px passes through, 5px hits inner hull hitbox and damages hull health without shield circle');
 
-console.log('9. Testing shield regeneration at 0.5 points per second with 1s delay after shields go down...');
+console.log('9. Testing shield regeneration at 1 point per second with 1s delay after shields go down...');
 // target took a hull hit, so shieldDownDelay is 1.0s
 assert.strictEqual(target.data.shieldDownDelay, 1.0, 'shieldDownDelay must be 1.0 after shields go down/hull hit');
 
@@ -368,21 +368,21 @@ assert.strictEqual(target.data.shield, 0, 'Shield must not recharge during 1-sec
 gameLoopFn(30);
 assert.strictEqual(target.data.shield, 0, 'Shield delay finishes at 1.0s');
 
-// Advance 1 full second (delta = 60): shield should regenerate 0.5 points
+// Advance 1 full second (delta = 60): shield should regenerate 1.0 point
 gameLoopFn(60);
-assert(Math.abs(target.data.shield - 0.5) < 0.001, `Shield should regenerate to 0.5 in 1 second, got ${target.data.shield}`);
+assert(Math.abs(target.data.shield - 1.0) < 0.001, `Shield should regenerate to 1.0 in 1 second, got ${target.data.shield}`);
 assert.strictEqual(target.data.hullHealth, 39, 'Hull health should NOT regenerate (remains 39)');
 
-// Advance another 5 seconds (5 * 60 = 300 delta): 0.5 + 5 * 0.5 = 3.0 points
+// Advance another 5 seconds (5 * 60 = 300 delta): 1.0 + 5 * 1.0 = 6.0 points
 gameLoopFn(300);
-assert(Math.abs(target.data.shield - 3.0) < 0.001, `Shield should regenerate to 3.0 after 5 more seconds, got ${target.data.shield}`);
+assert(Math.abs(target.data.shield - 6.0) < 0.001, `Shield should regenerate to 6.0 after 5 more seconds, got ${target.data.shield}`);
 assert.strictEqual(target.data.hullHealth, 39, 'Hull health remains 39');
 
-// Advance 20 more seconds: should clamp at maxShield (10)
-gameLoopFn(1200);
-assert.strictEqual(target.data.shield, 10, 'Shield should clamp at maxShield 10');
+// Advance 100 more seconds: should clamp at maxShield (100)
+gameLoopFn(6000);
+assert.strictEqual(target.data.shield, 100, 'Shield should clamp at maxShield 100');
 assert.strictEqual(target.data.hullHealth, 39, 'Hull health remains 39');
-console.log('✓ Shield regenerates at 0.5 pt/s up to maxShield; hull does not regenerate');
+console.log('✓ Shield regenerates at 1 pt/s up to maxShield (100); hull does not regenerate');
 
 console.log('10. Testing Target Monitor shield and armor readouts...');
 // Call game loop or drawTargetView to refresh target monitor
@@ -397,16 +397,16 @@ assert(targetShieldBarEl, 'target-shield-bar element must exist');
 assert(targetArmorEl, 'target-armor-val element must exist');
 assert(targetArmorBarEl, 'target-armor-bar element must exist');
 
-// target currently has shield: 10, hullHealth: 39 (Boat has 40 armor)
-assert.strictEqual(targetShieldEl.textContent, '10 / 10', 'Target shield text should be 10 / 10');
+// target currently has shield: 100, hullHealth: 39 (Boat has 40 armor)
+assert.strictEqual(targetShieldEl.textContent, '100 / 100', 'Target shield text should be 100 / 100');
 assert.strictEqual(targetShieldBarEl.style.width, '100%', 'Target shield bar should be 100%');
 assert.strictEqual(targetArmorEl.textContent, '39 / 40', 'Target armor text should be 39 / 40');
 assert.strictEqual(targetArmorBarEl.style.width, '97.5%', 'Target armor bar should be 97.5%');
 
-// Damage target shield to 5
-target.data.shield = 5;
+// Damage target shield to 50
+target.data.shield = 50;
 gameLoopFn(0);
-assert.strictEqual(targetShieldEl.textContent, '5 / 10', 'Target shield text should be 5 / 10');
+assert.strictEqual(targetShieldEl.textContent, '50 / 100', 'Target shield text should be 50 / 100');
 assert.strictEqual(targetShieldBarEl.style.width, '50%', 'Target shield bar should be 50%');
 
 // Deplete shield to 0 and armor to 16 (40% of 40)
@@ -414,7 +414,7 @@ target.data.shield = 0;
 target.data.hullHealth = 16;
 target.data.armor = 16;
 gameLoopFn(0);
-assert.strictEqual(targetShieldEl.textContent, '0 / 10', 'Target shield text should be 0 / 10');
+assert.strictEqual(targetShieldEl.textContent, '0 / 100', 'Target shield text should be 0 / 100');
 assert.strictEqual(targetShieldBarEl.style.width, '0%', 'Target shield bar should be 0%');
 assert.strictEqual(targetArmorEl.textContent, '16 / 40', 'Target armor text should be 16 / 40');
 assert.strictEqual(targetArmorBarEl.style.width, '40%', 'Target armor bar should be 40%');
@@ -470,8 +470,8 @@ gameLoopFn(30); // 0.5s
 assert.strictEqual(target.data.shield, 0, 'Shield should not recharge during 1s delay');
 gameLoopFn(30); // 1.0s (delay finishes)
 assert.strictEqual(target.data.shield, 0, 'Shield reaches end of delay');
-gameLoopFn(60); // 1.0s after delay: recharges 0.5 pt at 0.5 pt/s
-assert(Math.abs(target.data.shield - 0.5) < 0.001, 'Shield recharges 0.5 pt/s after delay');
+gameLoopFn(60); // 1.0s after delay: recharges 1.0 pt at 1 pt/s
+assert(Math.abs(target.data.shield - 1.0) < 0.001, 'Shield recharges 1 pt/s after delay');
 console.log('✓ One second delay after shields go down verified');
 
 console.log('12. Testing disabled ship at <= 10% armor and destruction at 0 health...');

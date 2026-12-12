@@ -272,7 +272,8 @@ player.data.vx = 0;
 player.data.vy = 0;
 latestProj.particle.x = player.sprite.x;
 latestProj.particle.y = player.sprite.y + 10; // within 20px shield radius
-player.data.shield = 10;
+player.data.shield = 100;
+player.data.maxShield = 100;
 player.data.id = 999999;
 latestProj.shipId = 888888;
 latestProj.vx = 0;
@@ -284,7 +285,7 @@ const overCountBeforeHit = projContainerOver.particleChildren.length;
 gameLoop(1);
 assert.strictEqual(exp.projectiles.length, totalProjsBeforeHit - 1, 'Projectile should be removed on hit');
 assert.strictEqual(projContainerOver.particleChildren.length, overCountBeforeHit - 1, 'Particle should be removed from ParticleContainer on hit');
-assert.strictEqual(player.data.shield, 8, 'Player shield should be reduced by projectile damage (10 -> 8)');
+assert.strictEqual(player.data.shield, 98, 'Player shield should be reduced by projectile damage (100 -> 98)');
 console.log('✓ Projectile impact removes particle from ParticleContainer and damages target correctly');
 
 console.log('6. Testing projectile lifetime expiry in ParticleContainer...');

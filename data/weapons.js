@@ -19,7 +19,7 @@
   const WEAPONS_DATA = {
     light_blaster: {
       name: 'Light Blaster',
-      damage: 1,
+      damage: 4,
       img: 'img/weapons/Blaster.png',
       size: 0,
       attachmentPoint: { x: 2, y: 10 }, // down and to the right of top left corner (0-indexed)
@@ -29,7 +29,7 @@
       durationVariability: 5, // percent (maximum random shortening applied to projectile lifetime on spawn)
       fadeStart: 0.5, // fraction of base lifetime remaining below which damage & opacity fade linearly to 0
       projectile: {
-        damage: 1,
+        damage: 4,
         img: 'img/weapons/Blaster Bolt.png',
         pivot: { x: 1, y: 1 },
         speed: 100, // px/s

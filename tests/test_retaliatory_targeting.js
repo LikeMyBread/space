@@ -341,7 +341,8 @@ if (!global.window.ships.includes(shipA)) global.window.ships.push(shipA);
 shipA.sprite.position.set(500, 500);
 shipA.data.vx = 0;
 shipA.data.vy = 0;
-shipA.data.shield = 10;
+shipA.data.shield = 100;
+shipA.data.maxShield = 100;
 shipA.data.hullHealth = shipA.data.maxHullHealth || 10;
 shipA.data.armor = shipA.data.hullHealth;
 shipA.data.isDisabled = false;
@@ -364,7 +365,7 @@ projectiles.push({
 
 // Run a frame of gameLoop with delta = 1
 gameLoop(1);
-assert.strictEqual(shipA.data.shield, 8, 'Shield should absorb 2 damage');
+assert.strictEqual(shipA.data.shield, 98, 'Shield should absorb 2 damage');
 assert.strictEqual(shipA.data.combatTarget, shipC, 'shipA combatTarget must be switched to shipC through gameLoop collision');
 console.log('✓ Full collision physics in gameLoop switches target on shield hit');
 

@@ -31,7 +31,8 @@
   const ACCEL_LIMIT = 5; // seconds to reach max speed from standstill
   const FORMATION_DISTANCE = 100; // px spacing between ships in formation
   const DISABLED_ARMOR_THRESHOLD = 0.2; // 20% armor threshold before ship is disabled
-  const DEFAULT_SHIELD_REGEN_RATE = 0.5; // points per second
+  const DEFAULT_MAX_SHIELD = 100; // default maximum shield capacity
+  const DEFAULT_SHIELD_REGEN_RATE = 1; // points per second
   const LANDING_SPEED_LIMIT = 10; // m/s (px/s) maximum speed to land on planets
 
   // Wormholes & interstellar travel
@@ -95,6 +96,7 @@
     ACCEL_LIMIT,
     FORMATION_DISTANCE,
     DISABLED_ARMOR_THRESHOLD,
+    DEFAULT_MAX_SHIELD,
     DEFAULT_SHIELD_REGEN_RATE,
     LANDING_SPEED_LIMIT,
     WORMHOLE_DISTANCE,

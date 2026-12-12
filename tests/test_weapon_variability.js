@@ -271,17 +271,18 @@ try {
   assert(Math.abs(pNominal.fadeDuration - 0.4375) < 1e-9, `fadeDuration must be 0.4375s, got ${pNominal.fadeDuration}`);
   assert.strictEqual(pNominal.sprite.alpha, 1, 'Initial projectile alpha must be 1');
 
-  // 0% elapsed -> 100%
+  // 0% elapsed -> 100% (base damage = 4)
   assert.strictEqual(getProjectileFadeFactor(pNominal, 10000), 1);
-  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000), 1);
+  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000), 4);
   // 50% elapsed (0.4375s) -> still 100%
   assert.strictEqual(getProjectileFadeFactor(pNominal, 10000 + 437.5), 1);
-  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000 + 437.5), 1);
-  // 75% elapsed (0.65625s) -> exactly 50%
+  assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000 + 437.5), 4);
+  // 75% elapsed (0.65625s) -> exactly 50% (2 damage)
   assert(Math.abs(getProjectileFadeFactor(pNominal, 10000 + 656.25) - 0.5) < 1e-9, '75% elapsed must yield 0.5 fade factor');
-  assert(Math.abs(getProjectileEffectiveDamage(pNominal, 10000 + 656.25) - 0.5) < 1e-9, '75% elapsed must deal 0.5 damage');
-  // 87.5% elapsed (0.765625s) -> exactly 25%
+  assert(Math.abs(getProjectileEffectiveDamage(pNominal, 10000 + 656.25) - 2.0) < 1e-9, '75% elapsed must deal 2.0 damage (50% of 4)');
+  // 87.5% elapsed (0.765625s) -> exactly 25% (1 damage)
   assert(Math.abs(getProjectileFadeFactor(pNominal, 10000 + 765.625) - 0.25) < 1e-9, '87.5% elapsed must yield 0.25 fade factor');
+  assert(Math.abs(getProjectileEffectiveDamage(pNominal, 10000 + 765.625) - 1.0) < 1e-9, '87.5% elapsed must deal 1.0 damage (25% of 4)');
   // 100% elapsed (0.875s) -> 0%
   assert.strictEqual(getProjectileFadeFactor(pNominal, 10000 + 875), 0);
   assert.strictEqual(getProjectileEffectiveDamage(pNominal, 10000 + 875), 0);
@@ -323,20 +324,20 @@ try {
   liveProj.sprite.x = 600; // Not hitting target yet
   liveProj.sprite.y = 300;
 
-  // Advance clock to 75% of expected lifetime (0.65625s): opacity & damage must drop to 0.5
+  // Advance clock to 75% of expected lifetime (0.65625s): opacity drops to 0.5, damage drops to 2.0 (50% of 4)
   mockNow = 40000 + 656.25;
   gameLoop(0);
   assert(Math.abs(liveProj.sprite.alpha - 0.5) < 1e-9, `Expected live projectile alpha 0.5 at 75% lifetime, got ${liveProj.sprite.alpha}`);
-  assert(Math.abs(liveProj.damage - 0.5) < 1e-9, `Expected live projectile damage 0.5 at 75% lifetime, got ${liveProj.damage}`);
+  assert(Math.abs(liveProj.damage - 2.0) < 1e-9, `Expected live projectile damage 2.0 at 75% lifetime, got ${liveProj.damage}`);
 
-  // Move projectile onto targetShip's shield and tick -> shield drops by 0.5 (10 -> 9.5)
+  // Move projectile onto targetShip's shield and tick -> shield drops by 2.0 (10 -> 8)
   liveProj.sprite.x = 800;
   liveProj.sprite.y = 305;
   gameLoop(0);
-  assert(Math.abs(targetShip.data.shield - 9.5) < 1e-9, `Faded shot at 75% lifetime must deal 0.5 shield damage (got shield=${targetShip.data.shield})`);
+  assert(Math.abs(targetShip.data.shield - 8.0) < 1e-9, `Faded shot at 75% lifetime must deal 2.0 shield damage (got shield=${targetShip.data.shield})`);
   assert.strictEqual(projectiles.length, 0, 'Projectile must be removed after hitting shield');
 
-  // Test hull hit at 87.5% lifetime (remaining = 0.109375s -> 0.25 damage)
+  // Test hull hit at 87.5% lifetime (remaining = 0.109375s -> 1.0 damage = 25% of 4)
   targetShip.data.shield = 0;
   mockNow = 50000;
   spawnProjectile(shooter, lbSlot);
@@ -345,9 +346,9 @@ try {
   hullProj.vy = 0;
   hullProj.sprite.x = 800;
   hullProj.sprite.y = 302;
-  mockNow = 50000 + 765.625; // 87.5% elapsed -> 0.25 factor
+  mockNow = 50000 + 765.625; // 87.5% elapsed -> 0.25 factor -> 1.0 damage
   gameLoop(0);
-  assert(Math.abs(targetShip.data.hullHealth - 19.75) < 1e-9, `Faded shot at 87.5% lifetime must deal 0.25 hull damage (got hull=${targetShip.data.hullHealth})`);
+  assert(Math.abs(targetShip.data.hullHealth - 19.0) < 1e-9, `Faded shot at 87.5% lifetime must deal 1.0 hull damage (got hull=${targetShip.data.hullHealth})`);
 
   console.log('✓ Projectile fadeStart damage & opacity scaling verified across nominal, +5%, -5%, and live gameLoop collisions');
 } finally {

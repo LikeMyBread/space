@@ -235,20 +235,23 @@ const solOutOfRange = getLeadSolution(shooter, targetOutOfRange);
 assert.strictEqual(solOutOfRange.inRange, false, "Target at 400px must be out of range");
 console.log("✓ Target at 250px is in range; target at 400px is correctly out of range");
 
-// --- 4. Testing Default Shield Regen Rate Constant and Ship Data ---
-console.log("\n--- 4. Testing Default Shield Regen Rate ---");
-assert.strictEqual(DEFAULT_SHIELD_REGEN_RATE, 0.5, "DEFAULT_SHIELD_REGEN_RATE constant must be 0.5 (halved from 1.0)");
-assert.strictEqual(global.window.DEFAULT_SHIELD_REGEN_RATE, 0.5, "window.DEFAULT_SHIELD_REGEN_RATE must be 0.5");
+// --- 4. Testing Default Shield Capacity & Regen Rate Constant and Ship Data ---
+console.log("\n--- 4. Testing Default Shield Capacity & Regen Rate ---");
+assert.strictEqual(DEFAULT_SHIELD_REGEN_RATE, 1, "DEFAULT_SHIELD_REGEN_RATE constant must be 1");
+assert.strictEqual(global.window.DEFAULT_SHIELD_REGEN_RATE, 1, "window.DEFAULT_SHIELD_REGEN_RATE must be 1");
+assert.strictEqual(global.window.DEFAULT_MAX_SHIELD, 100, "window.DEFAULT_MAX_SHIELD must be 100");
 
 const newShip = buildShip();
-assert.strictEqual(newShip.data.shieldRegenRate, 0.5, "New ship data shieldRegenRate must default to 0.5");
-console.log("✓ DEFAULT_SHIELD_REGEN_RATE is 0.5 and applied to ship data on buildShip");
+assert.strictEqual(newShip.data.maxShield, 100, "New ship data maxShield must default to 100");
+assert.strictEqual(newShip.data.shield, 100, "New ship data shield must default to 100");
+assert.strictEqual(newShip.data.shieldRegenRate, 1, "New ship data shieldRegenRate must default to 1");
+console.log("✓ DEFAULT_MAX_SHIELD is 100 and DEFAULT_SHIELD_REGEN_RATE is 1 on buildShip");
 
 // --- 5. Testing regenerateShields Logic ---
 console.log("\n--- 5. Testing regenerateShields Execution ---");
 // Set up ship with 0 shields and 0 shieldDownDelay
 newShip.data.shield = 0;
-newShip.data.maxShield = 10;
+newShip.data.maxShield = 100;
 newShip.data.shieldDownDelay = 0;
 newShip.data.isDestroyed = false;
 newShip.data.isDisabled = false;
@@ -258,28 +261,28 @@ global.window.ships.push(newShip);
 
 // Simulate 1.0 second of time
 regenerateShields(1.0);
-assert(Math.abs(newShip.data.shield - 0.5) < 0.001, `After 1s, shield should be 0.5 (got ${newShip.data.shield})`);
+assert(Math.abs(newShip.data.shield - 1.0) < 0.001, `After 1s, shield should be 1.0 (got ${newShip.data.shield})`);
 
 // Simulate another 2.0 seconds of time
 regenerateShields(2.0);
-assert(Math.abs(newShip.data.shield - 1.5) < 0.001, `After 2 more seconds, shield should be 1.5 (got ${newShip.data.shield})`);
+assert(Math.abs(newShip.data.shield - 3.0) < 0.001, `After 2 more seconds, shield should be 3.0 (got ${newShip.data.shield})`);
 
 // Verify delay after shields drop
 newShip.data.shieldDownDelay = 1.0;
 regenerateShields(0.5);
-assert(Math.abs(newShip.data.shield - 1.5) < 0.001, "Shield should not regenerate while shieldDownDelay > 0");
+assert(Math.abs(newShip.data.shield - 3.0) < 0.001, "Shield should not regenerate while shieldDownDelay > 0");
 assert(Math.abs(newShip.data.shieldDownDelay - 0.5) < 0.001, `shieldDownDelay should tick down to 0.5 (got ${newShip.data.shieldDownDelay})`);
 
 regenerateShields(0.5); // shieldDownDelay expires to 0
-assert(Math.abs(newShip.data.shield - 1.5) < 0.001, "Shield does not recharge on exact tick delay reaches 0");
+assert(Math.abs(newShip.data.shield - 3.0) < 0.001, "Shield does not recharge on exact tick delay reaches 0");
 
 regenerateShields(1.0); // Now recharges
-assert(Math.abs(newShip.data.shield - 2.0) < 0.001, `Shield recharges after delay expires (got ${newShip.data.shield})`);
+assert(Math.abs(newShip.data.shield - 4.0) < 0.001, `Shield recharges after delay expires (got ${newShip.data.shield})`);
 
 // Verify shield caps at maxShield
-newShip.data.shield = 9.8;
+newShip.data.shield = 99.5;
 regenerateShields(1.0);
-assert.strictEqual(newShip.data.shield, 10, "Shield must cap at maxShield (10)");
+assert.strictEqual(newShip.data.shield, 100, "Shield must cap at maxShield (100)");
 
 // Verify disabled ships do not regenerate shields
 newShip.data.isDisabled = true;
@@ -291,6 +294,6 @@ assert.strictEqual(newShip.data.shield, 0, "Disabled ship must not regenerate sh
 const idx = global.window.ships.indexOf(newShip);
 if (idx !== -1) global.window.ships.splice(idx, 1);
 
-console.log("✓ regenerateShields regenerates at 0.5 pt/s, respects delay, caps at maxShield, and ignores disabled ships");
+console.log("✓ regenerateShields regenerates at 1 pt/s, respects delay, caps at maxShield (100), and ignores disabled ships");
 
 console.log("\nALL BLASTER LIFETIME & SHIELD REGEN TESTS PASSED! 🚀🛡️⚡");

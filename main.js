@@ -342,7 +342,8 @@ const TURN_RATE = typeof globalThis.TURN_RATE !== 'undefined' ? globalThis.TURN_
 const ACCEL_LIMIT = typeof globalThis.ACCEL_LIMIT !== 'undefined' ? globalThis.ACCEL_LIMIT : 5; // seconds
 const FORMATION_DISTANCE = typeof globalThis.FORMATION_DISTANCE !== 'undefined' ? globalThis.FORMATION_DISTANCE : 100; // px
 const DISABLED_ARMOR_THRESHOLD = typeof globalThis.DISABLED_ARMOR_THRESHOLD !== 'undefined' ? globalThis.DISABLED_ARMOR_THRESHOLD : 0.2; // 20% armor threshold for disabling ships
-const DEFAULT_SHIELD_REGEN_RATE = typeof globalThis.DEFAULT_SHIELD_REGEN_RATE !== 'undefined' ? globalThis.DEFAULT_SHIELD_REGEN_RATE : 0.5; // points per second (cut in half from 1.0)
+const DEFAULT_MAX_SHIELD = typeof globalThis.DEFAULT_MAX_SHIELD !== 'undefined' ? globalThis.DEFAULT_MAX_SHIELD : 100;
+const DEFAULT_SHIELD_REGEN_RATE = typeof globalThis.DEFAULT_SHIELD_REGEN_RATE !== 'undefined' ? globalThis.DEFAULT_SHIELD_REGEN_RATE : 1; // points per second
 const PIVOT_SIZE = typeof globalThis.PIVOT_SIZE !== 'undefined' ? globalThis.PIVOT_SIZE : 3; // px - size of pivot highlight for high-res visibility
 const PIVOT_HALF = typeof globalThis.PIVOT_HALF !== 'undefined' ? globalThis.PIVOT_HALF : Math.floor(PIVOT_SIZE / 2);
 const LANDING_SPEED_LIMIT = typeof globalThis.LANDING_SPEED_LIMIT !== 'undefined' ? globalThis.LANDING_SPEED_LIMIT : 10;
@@ -1467,8 +1468,8 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
     timeToTurnAround,
     distanceRequiredToStop,
     stoppingDistance,
-    shield: 10,
-    maxShield: 10,
+    shield: DEFAULT_MAX_SHIELD,
+    maxShield: DEFAULT_MAX_SHIELD,
     shieldRegenRate: DEFAULT_SHIELD_REGEN_RATE,
     hullHealth: baseArmor,
     maxHullHealth: baseArmor,
@@ -2428,7 +2429,7 @@ function setup() {
     const currentFuel = Math.max(0, Math.round(data.jumpFuel != null ? data.jumpFuel : 3));
     const maxFuel = Math.max(1, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 3));
 
-    const maxShield = Math.max(1, Math.round(data.maxShield != null ? data.maxShield : 10));
+    const maxShield = Math.max(1, Math.round(data.maxShield != null ? data.maxShield : DEFAULT_MAX_SHIELD));
     const currentShield = Math.max(0, Math.min(maxShield, data.shield != null ? data.shield : maxShield));
     const shieldPct = Math.max(0, Math.min(100, (currentShield / maxShield) * 100));
 
@@ -2578,7 +2579,7 @@ function setup() {
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
-      const maxS = s.data.maxShield || 10;
+      const maxS = s.data.maxShield || DEFAULT_MAX_SHIELD;
 
       // Delay recharging by 1 second after shields go down
       if (s.data.shieldDownDelay > 0) {
@@ -2884,7 +2885,7 @@ function setup() {
       if (isGodMode) {
         godModeBtn.textContent = 'God Mode: ON';
         godModeBtn.classList.add('active');
-        playerShip.data.shield = playerShip.data.maxShield || 10;
+        playerShip.data.shield = playerShip.data.maxShield || DEFAULT_MAX_SHIELD;
         playerShip.data.hullHealth = playerShip.data.maxHullHealth || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
         playerShip.data.armor = playerShip.data.maxArmor || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
         playerShip.data.isDisabled = false;
@@ -3142,7 +3143,7 @@ function setup() {
     const dvMax = accel * dt;
 
     // Retreat condition: shields fall below 25%
-    const maxShield = shipData.maxShield || 10;
+    const maxShield = shipData.maxShield || DEFAULT_MAX_SHIELD;
     if (shipData.shield >= maxShield * 0.25) {
       shipData.justRendezvoused = false;
     }
@@ -3908,7 +3909,7 @@ function setup() {
     }
 
     if (!targetShip.data.isDisabled) {
-      const maxShield = targetShip.data.maxShield || 10;
+      const maxShield = targetShip.data.maxShield || DEFAULT_MAX_SHIELD;
       const shieldsFullyRecovered = targetShip.data.retreatShieldsRecovered || (targetShip.data.shield >= maxShield - 0.01);
 
       if (targetShip.data.isRetreating) {
@@ -5158,6 +5159,7 @@ function setup() {
     window.organizeFleets = organizeFleets;
     window.getFleetLeader = getFleetLeader;
     window.getShipMaxWeaponRange = getShipMaxWeaponRange;
+    window.DEFAULT_MAX_SHIELD = DEFAULT_MAX_SHIELD;
     window.DEFAULT_SHIELD_REGEN_RATE = DEFAULT_SHIELD_REGEN_RATE;
     window.regenerateShields = regenerateShields;
     window.attemptLanding = attemptLanding;
@@ -5901,7 +5903,7 @@ function setup() {
       targetCtx.fillText(targetShip.data.paint.label || targetShip.data.paint.name, 12, 29);
     }
 
-    const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : 10));
+    const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : DEFAULT_MAX_SHIELD));
     const currentTargetShield = Math.max(0, Math.min(maxTargetShield, targetShip.data.shield != null ? targetShip.data.shield : maxTargetShield));
     const targetShieldPct = Math.max(0, Math.min(100, (currentTargetShield / maxTargetShield) * 100));
 
@@ -6085,7 +6087,7 @@ function setup() {
     if (isGodMode) {
       playerShip.data.isDisabled = false;
       playerShip.data.isDestroyed = false;
-      playerShip.data.shield = playerShip.data.maxShield || 10;
+      playerShip.data.shield = playerShip.data.maxShield || DEFAULT_MAX_SHIELD;
       playerShip.data.hullHealth = playerShip.data.maxHullHealth || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
       playerShip.data.armor = playerShip.data.maxArmor || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
     } else {
