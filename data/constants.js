@@ -73,6 +73,7 @@
   const MAX_TURN_FIGHT_APPROACH_SPEED = 25; // px/s relative approach speed
   const JOUST_ATTACK_RANGE_MULT = 1.05;
   const STANDOFF_RANGE_MULT = 1.05;
+  const COMBAT_RETARGET_AVG_INTERVAL_SEC = 60; // expected average interval (once per minute) for random nearest-hostile retarget check
 
   // Hexagonal Grid & Formation directions
   const HEX_DIRECTIONS = [
@@ -124,6 +125,7 @@
     MAX_TURN_FIGHT_APPROACH_SPEED,
     JOUST_ATTACK_RANGE_MULT,
     STANDOFF_RANGE_MULT,
+    COMBAT_RETARGET_AVG_INTERVAL_SEC,
     HEX_DIRECTIONS,
   };
 

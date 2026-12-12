@@ -39,6 +39,7 @@ assert.strictEqual(constantsModule.GAME_HEIGHT, 600, 'GAME_HEIGHT must equal 600
 assert.strictEqual(constantsModule.DISABLED_ARMOR_THRESHOLD, 0.2, 'DISABLED_ARMOR_THRESHOLD must equal 0.2');
 assert.strictEqual(constantsModule.DEFAULT_MAX_SHIELD, 100, 'DEFAULT_MAX_SHIELD must equal 100');
 assert.strictEqual(constantsModule.DEFAULT_SHIELD_REGEN_RATE, 1, 'DEFAULT_SHIELD_REGEN_RATE must equal 1');
+assert.strictEqual(constantsModule.COMBAT_RETARGET_AVG_INTERVAL_SEC, 60, 'COMBAT_RETARGET_AVG_INTERVAL_SEC must equal 60');
 assert.strictEqual(constantsModule.LANDING_SPEED_LIMIT, 10, 'LANDING_SPEED_LIMIT must equal 10');
 assert.deepStrictEqual(constantsModule.RADAR_RINGS, [500, 1000, 2000, 4000], 'RADAR_RINGS must match expected distances');
 assert.strictEqual(constantsModule.HEX_DIRECTIONS.length, 6, 'HEX_DIRECTIONS must contain 6 axial directions');

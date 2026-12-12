@@ -338,6 +338,7 @@ const PIXELS_PER_METER = typeof globalThis.PIXELS_PER_METER !== 'undefined' ? gl
 const SIM_TIME_PER_REAL_SEC = typeof globalThis.SIM_TIME_PER_REAL_SEC !== 'undefined' ? globalThis.SIM_TIME_PER_REAL_SEC : 3.6;
 const STANDOFF_RANGE_MULT = typeof globalThis.STANDOFF_RANGE_MULT !== 'undefined' ? globalThis.STANDOFF_RANGE_MULT : 1.05;
 const JOUST_ATTACK_RANGE_MULT = typeof globalThis.JOUST_ATTACK_RANGE_MULT !== 'undefined' ? globalThis.JOUST_ATTACK_RANGE_MULT : 1.05;
+const COMBAT_RETARGET_AVG_INTERVAL_SEC = typeof globalThis.COMBAT_RETARGET_AVG_INTERVAL_SEC !== 'undefined' ? globalThis.COMBAT_RETARGET_AVG_INTERVAL_SEC : 60;
 const TURN_RATE = typeof globalThis.TURN_RATE !== 'undefined' ? globalThis.TURN_RATE : 0.04; // rad/frame
 const ACCEL_LIMIT = typeof globalThis.ACCEL_LIMIT !== 'undefined' ? globalThis.ACCEL_LIMIT : 5; // seconds
 const FORMATION_DISTANCE = typeof globalThis.FORMATION_DISTANCE !== 'undefined' ? globalThis.FORMATION_DISTANCE : 100; // px
@@ -2941,7 +2942,14 @@ function setup() {
     });
   }
 
-  function findNearestHostile(ship, allCombatants) {
+  function getCombatRetargetProbability(delta) {
+    if (!(delta > 0) || !(COMBAT_RETARGET_AVG_INTERVAL_SEC > 0)) return 0;
+    const dtSec = delta / 60;
+    const ratePerSec = 1 / COMBAT_RETARGET_AVG_INTERVAL_SEC;
+    return 1 - Math.exp(-ratePerSec * dtSec);
+  }
+
+  function findNearestHostile(ship, allCombatants, includeDisabled = true) {
     if (!ship || !ship.data || !ship.data.paint) return null;
     const myColor = ship.data.paint.name;
     const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
@@ -2963,8 +2971,8 @@ function setup() {
       }
     }
 
-    // Second pass: if no active enemies, check disabled hostiles
-    if (!nearestTarget) {
+    // Second pass: if no active enemies, check disabled hostiles (when allowed)
+    if (!nearestTarget && includeDisabled) {
       for (let i = 0; i < allCombatants.length; i++) {
         const cand = allCombatants[i];
         if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed) continue;
@@ -3271,6 +3279,17 @@ function setup() {
     if (!target || !target.sprite || !target.data || target.data.isDestroyed || (target === playerShip && isGodMode) || (target.data.paint && shipData.paint && target.data.paint.name === shipData.paint.name)) {
       target = findNearestHostile(ship, allCombatants);
       shipData.combatTarget = target;
+    } else {
+      // Independent memoryless Poisson check (expected average ~1/minute per ship):
+      // randomly re-evaluate and switch to the nearest non-disabled hostile ship.
+      const retargetProb = getCombatRetargetProbability(delta);
+      if (retargetProb > 0 && Math.random() < retargetProb) {
+        const nearestActive = findNearestHostile(ship, allCombatants, false);
+        if (nearestActive) {
+          target = nearestActive;
+          shipData.combatTarget = target;
+        }
+      }
     }
 
     if (!target || !target.sprite) {
@@ -5161,6 +5180,8 @@ function setup() {
     window.getShipMaxWeaponRange = getShipMaxWeaponRange;
     window.DEFAULT_MAX_SHIELD = DEFAULT_MAX_SHIELD;
     window.DEFAULT_SHIELD_REGEN_RATE = DEFAULT_SHIELD_REGEN_RATE;
+    window.COMBAT_RETARGET_AVG_INTERVAL_SEC = COMBAT_RETARGET_AVG_INTERVAL_SEC;
+    window.getCombatRetargetProbability = getCombatRetargetProbability;
     window.regenerateShields = regenerateShields;
     window.attemptLanding = attemptLanding;
     window.landOnPlanet = landOnPlanet;
@@ -6155,7 +6176,7 @@ function setup() {
     // Update active projectiles
     const dtSec = delta / 60;
 
-    // Regenerate shields for all active ships at default rate of 0.5 points per second (hulls do not regenerate)
+    // Regenerate shields for all active ships at their shield regen rate (hulls do not regenerate)
     regenerateShields(dtSec);
 
     // Update active projectiles and check collisions against active ships
