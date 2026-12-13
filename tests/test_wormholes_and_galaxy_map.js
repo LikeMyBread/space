@@ -13,6 +13,9 @@ assert(html.includes('id="pause-tab-map"'), 'index.html must include #pause-tab-
 assert(html.includes('id="pause-panel-controls"'), 'index.html must include #pause-panel-controls panel');
 assert(html.includes('id="pause-panel-map"'), 'index.html must include #pause-panel-map panel');
 assert(html.includes('id="galaxy-map-canvas"'), 'index.html must include #galaxy-map-canvas');
+assert(html.includes('id="galaxy-map-viewport"'), 'index.html must include scrollable #galaxy-map-viewport');
+assert(html.includes('id="galaxy-map-zoom-in"'), 'index.html must include #galaxy-map-zoom-in button');
+assert(html.includes('id="galaxy-map-zoom-out"'), 'index.html must include #galaxy-map-zoom-out button');
 assert(html.includes('id="galaxy-map-legend"'), 'index.html must include #galaxy-map-legend key to the right of the map');
 assert(html.includes('class="map-main-row"'), 'index.html must lay out map canvas and faction key side by side');
 assert(html.includes('id="galaxy-map-info"'), 'index.html must include #galaxy-map-info');
@@ -44,7 +47,7 @@ Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, assetsMod);
 
 const { SYSTEMS_DATA, DEFAULT_SYSTEM_ID, getSystemById, computeWormholePosition } = systemsMod;
-assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 75, `SYSTEMS_DATA must define exactly 75 star systems (got ${SYSTEMS_DATA.length})`);
+assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 50, `SYSTEMS_DATA must define exactly 50 star systems (got ${SYSTEMS_DATA.length})`);
 const startSys = getSystemById(DEFAULT_SYSTEM_ID);
 assert(startSys, 'Starting system must exist');
 assert(startSys.connections.length >= 2, 'Starting system must connect to at least 2 other systems');
@@ -73,10 +76,10 @@ for (const sys of SYSTEMS_DATA) {
   }
 }
 
-assert(singleCenterPlanetCount >= 60, `Most systems must have a single centered planet (got ${singleCenterPlanetCount}/75)`);
-assert(multiPlanetCount >= 4 && multiPlanetCount <= 12, `Multi-planet systems should be rare (got ${multiPlanetCount}/75)`);
+assert(singleCenterPlanetCount >= 40, `Most systems must have a single centered planet (got ${singleCenterPlanetCount}/50)`);
+assert(multiPlanetCount >= 4 && multiPlanetCount <= 10, `Multi-planet systems should be rare (got ${multiPlanetCount}/50)`);
 
-// Verify entire 75-system graph is connected from DEFAULT_SYSTEM_ID
+// Verify entire 50-system graph is connected from DEFAULT_SYSTEM_ID
 const globalVisited = new Set([DEFAULT_SYSTEM_ID]);
 const globalQueue = [DEFAULT_SYSTEM_ID];
 while (globalQueue.length > 0) {
@@ -88,12 +91,12 @@ while (globalQueue.length > 0) {
     }
   }
 }
-assert.strictEqual(globalVisited.size, 75, `All 75 systems must form one connected galaxy (reached ${globalVisited.size})`);
+assert.strictEqual(globalVisited.size, 50, `All 50 systems must form one connected galaxy (reached ${globalVisited.size})`);
 
 // Verify every one of the 8 factions controls a contiguous connected territory
 for (const fp of paintsMod.FACTION_PAINTS) {
   const owned = systemsByFaction.get(fp.name) || [];
-  assert(owned.length >= 9, `Faction ${fp.name} must control at least 9 systems (got ${owned.length})`);
+  assert(owned.length >= 6, `Faction ${fp.name} must control at least 6 systems (got ${owned.length})`);
   const ownedIds = new Set(owned.map((s) => s.id));
   const visited = new Set([owned[0].id]);
   const q = [owned[0].id];
@@ -108,7 +111,7 @@ for (const fp of paintsMod.FACTION_PAINTS) {
   }
   assert.strictEqual(visited.size, owned.length, `Faction ${fp.name} territory must be contiguous (visited ${visited.size}/${owned.length})`);
 }
-console.log(`✓ 75 systems verified: all 8 factions control contiguous territories; ${singleCenterPlanetCount} single-center-planet and ${multiPlanetCount} multi-planet systems`);
+console.log(`✓ 50 organically scattered systems verified: all 8 factions control contiguous territories; ${singleCenterPlanetCount} single-center-planet and ${multiPlanetCount} multi-planet systems`);
 
 for (const sys of SYSTEMS_DATA) {
   assert(sys.id && sys.name && typeof sys.x === 'number' && typeof sys.y === 'number', `System ${sys.id} must have id, name, x, y`);
@@ -617,4 +620,43 @@ global.window.drawGalaxyMap(1300);
 const arcAtPeak = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rPeak) < 1e-4);
 assert(arcAtStart && arcAtPeak, 'drawGalaxyMap must render the white current-system circle at its pulsing radius');
 console.log(`✓ Current system white circle smoothly expands (${rStart}px -> ${rPeak}px) and contracts while on Galaxy Map`);
+
+// 10. Verify clickable Zoom In / Zoom Out buttons and scrollable viewport resizing
+const zoomInBtn = document.getElementById('galaxy-map-zoom-in');
+const zoomOutBtn = document.getElementById('galaxy-map-zoom-out');
+const zoomLevelEl = document.getElementById('galaxy-map-zoom-level');
+const mapViewport = document.getElementById('galaxy-map-viewport');
+mapViewport.clientWidth = 680;
+mapViewport.clientHeight = 360;
+mapViewport.scrollLeft = 0;
+mapViewport.scrollTop = 0;
+
+assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Galaxy map zoom starts at 1.0');
+assert.strictEqual(zoomOutBtn.disabled, true, 'Zoom out button starts disabled at 1.0x');
+assert.strictEqual(zoomInBtn.disabled, false, 'Zoom in button starts enabled');
+
+zoomInBtn.click();
+assert.strictEqual(global.window.galaxyMapZoom, 1.25, 'Clicking + zooms in to 1.25x');
+assert.strictEqual(zoomLevelEl.textContent, '125%', 'Zoom label updates to 125%');
+assert.strictEqual(mapCanvas.width, 850, 'Canvas width scales to 850px at 1.25x for scrolling');
+assert.strictEqual(mapCanvas.height, 450, 'Canvas height scales to 450px at 1.25x for scrolling');
+assert.strictEqual(zoomOutBtn.disabled, false, 'Zoom out button enables once zoomed in');
+
+zoomInBtn.click();
+assert.strictEqual(global.window.galaxyMapZoom, 1.5, 'Second + click zooms to 1.5x');
+assert.strictEqual(mapCanvas.width, 1020, 'Canvas width scales to 1020px at 1.5x');
+
+// Zoom out back to 1.0x
+zoomOutBtn.click();
+assert.strictEqual(global.window.galaxyMapZoom, 1.25, 'Clicking - zooms back out to 1.25x');
+zoomOutBtn.click();
+assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Second - click returns to 1.0x');
+assert.strictEqual(zoomOutBtn.disabled, true, 'Zoom out disables again at min zoom (1.0x)');
+
+// Clamp at max zoom (3.0x)
+global.window.setGalaxyMapZoom(5.0);
+assert.strictEqual(global.window.galaxyMapZoom, 3.0, 'Zoom clamps at max 3.0x');
+assert.strictEqual(zoomInBtn.disabled, true, 'Zoom in disables at max zoom (3.0x)');
+global.window.setGalaxyMapZoom(1.0);
+console.log('✓ Galaxy Map zoom buttons (+ / −) and scrollable canvas scaling verified (100%–300%)');
 console.log('\n--- All Wormhole & Galaxy Map tests passed! ---');

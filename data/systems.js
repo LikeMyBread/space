@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * Star system definitions (75 faction-controlled systems clustered into 8
- * contiguous regional territories), galaxy map coordinates, planar wormhole
- * hyperlane topology, and deterministic wormhole positioning (~10,000m in the
- * direction of the connected system).
+ * Star system definitions (50 faction-controlled systems scattered organically
+ * across 8 contiguous regional territories with natural rifts and chokepoints),
+ * planar wormhole hyperlane topology, and deterministic wormhole positioning
+ * (~10,000m in the direction of the connected system).
  */
 (function (root, factory) {
   const exported = factory();
@@ -66,7 +66,12 @@
     Orange: 'a Corsair Raiders badlands anchorage',
   };
 
-  // Market archetype presets so every planet across all 75 systems has balanced trade opportunities
+  const IMG_BY_KEY = {
+    S: 'img/planets/Sugar.png',
+    P: 'img/planets/Pepper.png',
+    V: 'img/planets/Pepper2.png',
+  };
+
   const MARKET_TEMPLATES = {
     ice: [
       { goodId: 'water_ice', price: 20, quantity: 95 },
@@ -133,25 +138,23 @@
     ],
   };
 
-  // Deterministic hash in [-1, 1] from a string seed
   function hashToSignedUnit(seed) {
     let h = 2166136261;
     for (let i = 0; i < seed.length; i++) {
       h ^= seed.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
-    const norm = ((h >>> 0) % 10000) / 10000; // [0, 1)
-    return norm * 2 - 1; // [-1, 1)
+    const norm = ((h >>> 0) % 10000) / 10000;
+    return norm * 2 - 1;
   }
 
   function makeMarket(templateKey, seed) {
     const base = MARKET_TEMPLATES[templateKey] || MARKET_TEMPLATES.industrial;
     return base.map((item) => {
       const pctJitter = hashToSignedUnit(`${seed}:${item.goodId}`) * 0.1;
-      const adjustedPrice = Math.max(10, Math.round(item.price * (1 + pctJitter)));
       return {
         goodId: item.goodId,
-        price: adjustedPrice,
+        price: Math.max(10, Math.round(item.price * (1 + pctJitter))),
         quantity: item.quantity,
       };
     });
@@ -187,127 +190,8 @@
 
   const DEFAULT_SYSTEM_ID = 'spice';
 
-  // 75-system staggered hex constellation (rows: 10, 11, 11, 11, 11, 11, 10 = 75):
-  // - Cyan   (Outer Colonies)    : 9 systems  (Northwest Rim)
-  // - Purple (Nebula Fleet)      : 9 systems  (North Rim)
-  // - Blue   (Cobalt Federation) : 10 systems (West-Center)
-  // - Gold   (Solaris Guild)     : 10 systems (Central Trade Belt, incl. Spice)
-  // - Red    (Crimson Vanguard)  : 10 systems (East-Center)
-  // - Pink   (Nova Collective)   : 9 systems  (Far-East Frontier)
-  // - Green  (Emerald Syndicate) : 9 systems  (Southwest)
-  // - Orange (Corsair Raiders)   : 9 systems  (Southeast Badlands)
-  //
-  // Multi-planet systems are rare (8 of 75 = 10.7%, one capital per faction);
-  // 67 of 75 (89.3%) have a single planet directly centered at (gw / 2, gh / 2).
-  //
-  // Each row entry: [id, name, faction, planetName, imgKey, marketKey, fuelPrice]
-  // imgKey: 'S' = Sugar.png, 'P' = Pepper.png, 'V' = Pepper2.png
-  const IMG_BY_KEY = {
-    S: 'img/planets/Sugar.png',
-    P: 'img/planets/Pepper.png',
-    V: 'img/planets/Pepper2.png',
-  };
-
-  const SYSTEM_ROWS = [
-    // Row 0 (10 systems — North Rim: 3 Cyan, 5 Purple, 2 Pink)
-    [
-      ['veridian', 'Veridian', 'Cyan', 'Cairn', 'S', 'ice', 52],
-      ['borealis', 'Borealis', 'Cyan', 'Tundra', 'P', 'mining', 56],
-      ['glacier', 'Glacier', 'Cyan', 'Flint Ice', 'S', 'ice', 54],
-      ['aether', 'Aether', 'Purple', 'Aether Prime', 'S', 'hightech', 68],
-      ['umbra', 'Umbra', 'Purple', 'Vesper', 'P', 'hightech', 66],
-      ['nyx', 'Nyx', 'Purple', 'Nocturne', 'S', 'ice', 70],
-      ['vespera', 'Vespera', 'Purple', 'Dusk', 'P', 'hightech', 68],
-      ['eclipse', 'Eclipse', 'Purple', 'Penumbra', 'V', 'frontier', 72],
-      ['solstice', 'Solstice', 'Pink', 'Lumen', 'S', 'hightech', 72],
-      ['aurora', 'Aurora', 'Pink', 'Gleam', 'S', 'hightech', 74],
-    ],
-    // Row 1 (11 systems — Upper: 3 Cyan, 1 Blue, 4 Purple, 1 Red, 2 Pink)
-    [
-      ['frostgate', 'Frostgate', 'Cyan', 'Rime', 'S', 'ice', 55],
-      ['polar', 'Polaris', 'Cyan', 'Whitecap', 'S', 'ice', 53],
-      ['kestrel', 'Kestrel', 'Cyan', 'Perch', 'P', 'mining', 58],
-      ['cobalt', 'Cobalt', 'Blue', 'Sentinel', 'P', 'industrial', 62],
-      ['nebula', 'Nebula', 'Purple', 'Wisp', 'S', 'hightech', 67],
-      ['shroud', 'Shroud', 'Purple', 'Mistral', 'P', 'hightech', 69],
-      ['mirage', 'Mirage', 'Purple', 'Phantasm', 'S', 'frontier', 71],
-      ['void', 'Voidwatch', 'Purple', 'Nullpost', 'V', 'mining', 73],
-      ['ironhold', 'Ironhold', 'Red', 'Anvil Rock', 'P', 'industrial', 62],
-      ['zenith', 'Zenith', 'Pink', 'Crest', 'S', 'hightech', 70],
-      ['corona', 'Corona', 'Pink', 'Halo', 'P', 'industrial', 74],
-    ],
-    // Row 2 (11 systems — Mid-Upper: 3 Cyan, 3 Blue, 3 Red, 2 Pink)
-    [
-      ['drift', 'Drift', 'Cyan', 'Sleet', 'S', 'ice', 56],
-      ['tundra', 'Tundria', 'Cyan', 'Permafrost', 'P', 'mining', 59],
-      ['cryos', 'Cryos', 'Cyan', 'Shard', 'S', 'ice', 55],
-      ['aegis', 'Aegis', 'Blue', 'Aegis I', 'S', 'hightech', 55],
-      ['vanguard_w', 'Ward', 'Blue', 'Watchtower', 'P', 'industrial', 60],
-      ['trident', 'Trident', 'Blue', 'Tine', 'P', 'industrial', 61],
-      ['anvil_s', 'Forgegate', 'Red', 'Temper', 'P', 'industrial', 63],
-      ['crimson', 'Crimson', 'Red', 'Spire Prime', 'V', 'industrial', 64],
-      ['rampart', 'Rampart', 'Red', 'Parapet', 'P', 'mining', 65],
-      ['kronos', 'Kronos', 'Pink', 'Driftwood', 'S', 'ice', 76],
-      ['luster', 'Luster', 'Pink', 'Sheen', 'S', 'hightech', 74],
-    ],
-    // Row 3 (11 systems — Center: 3 Blue, 3 Gold, 3 Red, 2 Pink)
-    [
-      ['harbor', 'Harbor', 'Blue', 'Anchorage', 'S', 'agri', 54],
-      ['bastion', 'Bastion', 'Blue', 'Bulwark', 'P', 'mining', 58],
-      ['citadel', 'Citadel', 'Blue', 'Keep', 'P', 'industrial', 60],
-      ['spice', 'Spice', 'Gold', 'Sugar', 'S', 'hightech', 50],
-      ['meridian', 'Meridian', 'Gold', 'Exchange', 'S', 'hightech', 64],
-      ['aurum', 'Aurum', 'Gold', 'Gilded', 'P', 'hightech', 68],
-      ['valkyr', 'Valkyr', 'Red', 'Redoubt', 'P', 'mining', 66],
-      ['halberd', 'Halberd', 'Red', 'Pike', 'V', 'mining', 67],
-      ['saber', 'Saber', 'Red', 'Edge', 'P', 'industrial', 64],
-      ['prism', 'Prism', 'Pink', 'Refract', 'P', 'frontier', 76],
-      ['opal', 'Opaline', 'Pink', 'Iridesce', 'S', 'hightech', 75],
-    ],
-    // Row 4 (11 systems — Mid-Lower: 3 Blue, 4 Gold, 3 Red, 1 Pink)
-    [
-      ['mariner', 'Mariner', 'Blue', 'Beacon', 'S', 'agri', 56],
-      ['shield', 'Shieldwall', 'Blue', 'Garrison', 'P', 'industrial', 59],
-      ['corsica', 'Corsica', 'Blue', 'Portage', 'S', 'agri', 57],
-      ['helios', 'Helios', 'Gold', 'Solaria', 'S', 'agri', 54],
-      ['bullion', 'Bullion', 'Gold', 'Ingot', 'P', 'mining', 62],
-      ['sovereign', 'Sovereign', 'Gold', 'Mint', 'S', 'hightech', 66],
-      ['treasury', 'Treasury', 'Gold', 'Vault', 'P', 'industrial', 65],
-      ['talon', 'Talon', 'Red', 'Claw', 'V', 'mining', 68],
-      ['bastille', 'Bastille', 'Red', 'Barricade', 'P', 'industrial', 66],
-      ['pyre', 'Pyre', 'Red', 'Emberstone', 'V', 'mining', 69],
-      ['radiant', 'Radiant', 'Pink', 'Beacon IX', 'S', 'frontier', 78],
-    ],
-    // Row 5 (11 systems — Lower: 4 Green, 3 Gold, 4 Orange)
-    [
-      ['verdant', 'Verdant', 'Green', 'Bramble', 'S', 'agri', 48],
-      ['jade', 'Jade', 'Green', 'Jade Prime', 'S', 'agri', 50],
-      ['canopy', 'Canopy', 'Green', 'Arbor', 'P', 'agri', 54],
-      ['briar', 'Briar', 'Green', 'Thorn', 'P', 'mining', 56],
-      ['caravan', 'Caravan', 'Gold', 'Waystation', 'S', 'agri', 58],
-      ['bazaar', 'Bazaar', 'Gold', 'Souk', 'P', 'hightech', 60],
-      ['crossroad', 'Crossroad', 'Gold', 'Junction', 'P', 'industrial', 62],
-      ['cinder', 'Cinder', 'Orange', 'Basalt', 'V', 'mining', 82],
-      ['scorch', 'Scorch', 'Orange', 'Obsidian Outpost', 'V', 'frontier', 92],
-      ['furnace', 'Furnace', 'Orange', 'Crucible', 'V', 'mining', 86],
-      ['slag_rim', 'Slagrim', 'Orange', 'Clinker', 'V', 'frontier', 90],
-    ],
-    // Row 6 (10 systems — South Rim: 5 Green, 5 Orange)
-    [
-      ['clover', 'Clover', 'Green', 'Meadow', 'S', 'agri', 49],
-      ['fern', 'Fernwood', 'Green', 'Frond', 'S', 'agri', 51],
-      ['willow', 'Willow', 'Green', 'Grove', 'P', 'agri', 52],
-      ['moss_s', 'Mossvale', 'Green', 'Lichen', 'S', 'agri', 53],
-      ['thicket', 'Thicket', 'Green', 'Bough', 'P', 'mining', 55],
-      ['ember', 'Ember', 'Orange', 'Ashfall', 'V', 'frontier', 88],
-      ['ash', 'Ashen', 'Orange', 'Soot', 'V', 'mining', 85],
-      ['magma', 'Magma', 'Orange', 'Caldera II', 'V', 'frontier', 91],
-      ['brimstone', 'Brimstone', 'Orange', 'Sulfur', 'V', 'mining', 89],
-      ['abyss', 'Abyssal', 'Orange', 'Riftrock', 'V', 'frontier', 95],
-    ],
-  ];
-
-  // Rare multi-planet capital systems (8 of 75 = 10.7%; the other 67 have 1 centered planet)
+  // Rare multi-planet capital systems (6 of 50 = 12%);
+  // the remaining 44 systems (88%) have a single planet centered at (gw / 2, gh / 2).
   const MULTI_PLANET_OVERRIDES = {
     spice: basePlanets,
     veridian: [
@@ -382,30 +266,6 @@
         seed: 'jade:moss',
       }),
     ],
-    aether: [
-      makeOffsetPlanet({
-        name: 'Aether Prime',
-        img: IMG_BY_KEY.S,
-        description: 'Aether Prime orbits beneath pale auroras, home to Nebula Fleet astrogation academies.',
-        dx: -700,
-        dy: -580,
-        settled: true,
-        fuelPrice: 68,
-        marketKey: 'hightech',
-        seed: 'aether:prime',
-      }),
-      makeOffsetPlanet({
-        name: 'Observatory IV',
-        img: IMG_BY_KEY.P,
-        description: 'Observatory IV is a dense mineral moon dotted with deep-space telemetry arrays.',
-        dx: 900,
-        dy: 540,
-        settled: true,
-        fuelPrice: 64,
-        marketKey: 'mining',
-        seed: 'aether:obs4',
-      }),
-    ],
     crimson: [
       makeOffsetPlanet({
         name: 'Spire Prime',
@@ -428,30 +288,6 @@
         fuelPrice: null,
         marketKey: 'unsettled_volcanic',
         seed: 'crimson:slag',
-      }),
-    ],
-    solstice: [
-      makeOffsetPlanet({
-        name: 'Lumen',
-        img: IMG_BY_KEY.S,
-        description: 'Lumen sparkles beneath reflective dust rings, serving as the diplomatic capital of the Nova Collective.',
-        dx: -780,
-        dy: -480,
-        settled: true,
-        fuelPrice: 72,
-        marketKey: 'hightech',
-        seed: 'solstice:lumen',
-      }),
-      makeOffsetPlanet({
-        name: 'Chroma',
-        img: IMG_BY_KEY.P,
-        description: 'Chroma supplies rare prism silicates and industrial optics to Collective starports.',
-        dx: 880,
-        dy: 610,
-        settled: true,
-        fuelPrice: 74,
-        marketKey: 'industrial',
-        seed: 'solstice:chroma',
       }),
     ],
     scorch: [
@@ -480,135 +316,278 @@
     ],
   };
 
-  // Build 75 systems with clean hex-staggered positions + gentle deterministic organic jitter
-  const COL_SPACING = 94;
-  const ROW_SPACING = 82;
-  const gridLookup = []; // gridLookup[r][c] = system object
+  // 50 organically scattered star systems forming curved arms, natural rifts,
+  // and 8 contiguous faction territories (6–7 systems per faction):
+  //   Cyan   (Outer Colonies, NW arc)          : 6
+  //   Blue   (Cobalt Federation, West cluster) : 7
+  //   Green  (Emerald Syndicate, SW reach)     : 6
+  //   Gold   (Solaris Guild, Central nexus)    : 7
+  //   Purple (Nebula Fleet, North arc)         : 6
+  //   Red    (Crimson Vanguard, East-Center)   : 6
+  //   Pink   (Nova Collective, Far-East spur)  : 6
+  //   Orange (Corsair Raiders, SE badlands)    : 6
+  //
+  // Entry: [id, name, faction, x, y, planetName, imgKey, marketKey, fuelPrice]
+  const SYSTEM_SPECS = [
+    // === OUTER COLONIES (Cyan — 6 systems, Northwest curved frontier) ===
+    ['veridian', 'Veridian', 'Cyan', -470, -170, 'Cairn', 'S', 'ice', 52],
+    ['borealis', 'Borealis', 'Cyan', -355, -245, 'Tundra', 'P', 'mining', 56],
+    ['glacier', 'Glacier', 'Cyan', -215, -225, 'Flint Ice', 'S', 'ice', 54],
+    ['frostgate', 'Frostgate', 'Cyan', -390, -85, 'Rime', 'S', 'ice', 55],
+    ['drift', 'Drift', 'Cyan', -495, -25, 'Sleet', 'S', 'ice', 56],
+    ['kestrel', 'Kestrel', 'Cyan', -285, -140, 'Perch', 'P', 'mining', 58],
+
+    // === COBALT FEDERATION (Blue — 7 systems, West-Central cluster) ===
+    ['cobalt', 'Cobalt', 'Blue', -170, -135, 'Sentinel', 'P', 'industrial', 62],
+    ['aegis', 'Aegis', 'Blue', -255, -45, 'Aegis I', 'S', 'hightech', 55],
+    ['harbor', 'Harbor', 'Blue', -410, 45, 'Anchorage', 'S', 'agri', 54],
+    ['bastion', 'Bastion', 'Blue', -310, 60, 'Bulwark', 'P', 'mining', 58],
+    ['citadel', 'Citadel', 'Blue', -190, 40, 'Keep', 'P', 'industrial', 60],
+    ['trident', 'Trident', 'Blue', -135, -45, 'Tine', 'P', 'industrial', 61],
+    ['mariner', 'Mariner', 'Blue', -255, 130, 'Beacon', 'S', 'agri', 56],
+
+    // === EMERALD SYNDICATE (Green — 6 systems, Southwest curved reach) ===
+    ['verdant', 'Verdant', 'Green', -465, 145, 'Bramble', 'S', 'agri', 48],
+    ['clover', 'Clover', 'Green', -390, 235, 'Meadow', 'S', 'agri', 49],
+    ['jade', 'Jade', 'Green', -315, 195, 'Jade Prime', 'S', 'agri', 50],
+    ['willow', 'Willow', 'Green', -220, 250, 'Grove', 'P', 'agri', 52],
+    ['canopy', 'Canopy', 'Green', -145, 185, 'Arbor', 'P', 'agri', 54],
+    ['briar', 'Briar', 'Green', -85, 255, 'Thorn', 'P', 'mining', 56],
+
+    // === SOLARIS GUILD (Gold — 7 systems, Central trade belt) ===
+    ['spice', 'Spice', 'Gold', -85, 20, 'Sugar', 'S', 'hightech', 50],
+    ['meridian', 'Meridian', 'Gold', -35, -75, 'Exchange', 'S', 'hightech', 64],
+    ['aurum', 'Aurum', 'Gold', 35, -5, 'Gilded', 'P', 'hightech', 68],
+    ['helios', 'Helios', 'Gold', -110, 105, 'Solaria', 'S', 'agri', 54],
+    ['bullion', 'Bullion', 'Gold', -5, 100, 'Ingot', 'P', 'mining', 62],
+    ['caravan', 'Caravan', 'Gold', -30, 185, 'Waystation', 'S', 'agri', 58],
+    ['bazaar', 'Bazaar', 'Gold', 85, 95, 'Souk', 'P', 'hightech', 60],
+
+    // === NEBULA FLEET (Purple — 6 systems, North-Central/Northeast arc) ===
+    ['aether', 'Aether', 'Purple', -95, -205, 'Aether Prime', 'S', 'hightech', 68],
+    ['nebula', 'Nebula', 'Purple', 20, -175, 'Wisp', 'S', 'hightech', 67],
+    ['umbra', 'Umbra', 'Purple', 100, -245, 'Vesper', 'P', 'hightech', 66],
+    ['shroud', 'Shroud', 'Purple', 155, -165, 'Mistral', 'P', 'hightech', 69],
+    ['nyx', 'Nyx', 'Purple', 235, -240, 'Nocturne', 'S', 'ice', 70],
+    ['void', 'Voidwatch', 'Purple', 270, -155, 'Nullpost', 'V', 'mining', 73],
+
+    // === CRIMSON VANGUARD (Red — 6 systems, East-Central martial core) ===
+    ['ironhold', 'Ironhold', 'Red', 90, -90, 'Anvil Rock', 'P', 'industrial', 62],
+    ['crimson', 'Crimson', 'Red', 210, -75, 'Spire Prime', 'V', 'industrial', 64],
+    ['valkyr', 'Valkyr', 'Red', 150, -5, 'Redoubt', 'P', 'mining', 66],
+    ['rampart', 'Rampart', 'Red', 285, -35, 'Parapet', 'P', 'mining', 65],
+    ['halberd', 'Halberd', 'Red', 240, 45, 'Pike', 'V', 'mining', 67],
+    ['talon', 'Talon', 'Red', 165, 80, 'Claw', 'V', 'mining', 68],
+
+    // === NOVA COLLECTIVE (Pink — 6 systems, Far-East nebula spur) ===
+    ['solstice', 'Solstice', 'Pink', 375, -210, 'Lumen', 'S', 'hightech', 72],
+    ['aurora', 'Aurora', 'Pink', 480, -145, 'Gleam', 'S', 'hightech', 74],
+    ['zenith', 'Zenith', 'Pink', 385, -100, 'Crest', 'S', 'hightech', 70],
+    ['kronos', 'Kronos', 'Pink', 485, -20, 'Driftwood', 'S', 'ice', 76],
+    ['prism', 'Prism', 'Pink', 375, 20, 'Refract', 'P', 'frontier', 76],
+    ['opal', 'Opaline', 'Pink', 465, 100, 'Iridesce', 'S', 'hightech', 75],
+
+    // === CORSAIR RAIDERS (Orange — 6 systems, Southeast badlands) ===
+    ['ember', 'Ember', 'Orange', 60, 215, 'Ashfall', 'V', 'frontier', 88],
+    ['cinder', 'Cinder', 'Orange', 155, 175, 'Basalt', 'V', 'mining', 82],
+    ['ash', 'Ashen', 'Orange', 245, 250, 'Soot', 'V', 'mining', 85],
+    ['scorch', 'Scorch', 'Orange', 270, 150, 'Obsidian Outpost', 'V', 'frontier', 92],
+    ['furnace', 'Furnace', 'Orange', 360, 125, 'Crucible', 'V', 'mining', 86],
+    ['abyss', 'Abyssal', 'Orange', 400, 225, 'Riftrock', 'V', 'frontier', 95],
+  ];
+
+  // Hand-curated planar hyperlanes: natural corridors, rift chokepoints, and
+  // contiguous faction territories with zero crossing edges.
+  const HYPERLANE_PAIRS = [
+    // Cyan (Northwest)
+    ['veridian', 'borealis'],
+    ['veridian', 'drift'],
+    ['veridian', 'frostgate'],
+    ['borealis', 'glacier'],
+    ['borealis', 'kestrel'],
+    ['glacier', 'kestrel'],
+    ['frostgate', 'drift'],
+    ['frostgate', 'kestrel'],
+
+    // Cyan <-> Blue & Purple borders
+    ['glacier', 'aether'],
+    ['kestrel', 'cobalt'],
+    ['frostgate', 'aegis'],
+    ['drift', 'harbor'],
+
+    // Blue (West-Center)
+    ['cobalt', 'aegis'],
+    ['cobalt', 'trident'],
+    ['aegis', 'trident'],
+    ['aegis', 'bastion'],
+    ['aegis', 'citadel'],
+    ['harbor', 'bastion'],
+    ['bastion', 'citadel'],
+    ['bastion', 'mariner'],
+    ['citadel', 'mariner'],
+    ['citadel', 'trident'],
+
+    // Blue <-> Purple, Gold, Green borders
+    ['cobalt', 'aether'],
+    ['trident', 'meridian'],
+    ['trident', 'spice'],
+    ['citadel', 'spice'],
+    ['harbor', 'verdant'],
+    ['mariner', 'jade'],
+    ['mariner', 'helios'],
+
+    // Green (Southwest)
+    ['verdant', 'clover'],
+    ['verdant', 'jade'],
+    ['clover', 'jade'],
+    ['jade', 'willow'],
+    ['jade', 'canopy'],
+    ['willow', 'canopy'],
+    ['willow', 'briar'],
+    ['canopy', 'briar'],
+
+    // Green <-> Gold & Orange borders
+    ['canopy', 'helios'],
+    ['canopy', 'caravan'],
+    ['briar', 'caravan'],
+    ['briar', 'ember'],
+
+    // Gold (Central Trade Belt)
+    ['spice', 'meridian'],
+    ['spice', 'aurum'],
+    ['spice', 'helios'],
+    ['meridian', 'aurum'],
+    ['helios', 'bullion'],
+    ['helios', 'caravan'],
+    ['aurum', 'bullion'],
+    ['aurum', 'bazaar'],
+    ['bullion', 'caravan'],
+    ['bullion', 'bazaar'],
+
+    // Gold <-> Purple, Red, Orange borders
+    ['meridian', 'aether'],
+    ['meridian', 'nebula'],
+    ['meridian', 'ironhold'],
+    ['aurum', 'valkyr'],
+    ['caravan', 'ember'],
+    ['bazaar', 'talon'],
+    ['bazaar', 'cinder'],
+    ['bazaar', 'ember'],
+
+    // Purple (North Arc)
+    ['aether', 'nebula'],
+    ['nebula', 'umbra'],
+    ['nebula', 'shroud'],
+    ['umbra', 'shroud'],
+    ['umbra', 'nyx'],
+    ['shroud', 'nyx'],
+    ['shroud', 'void'],
+    ['nyx', 'void'],
+
+    // Purple <-> Red & Pink borders
+    ['nebula', 'ironhold'],
+    ['shroud', 'ironhold'],
+    ['shroud', 'crimson'],
+    ['void', 'crimson'],
+    ['nyx', 'solstice'],
+    ['void', 'zenith'],
+
+    // Red (East-Center)
+    ['ironhold', 'crimson'],
+    ['ironhold', 'valkyr'],
+    ['crimson', 'valkyr'],
+    ['crimson', 'rampart'],
+    ['valkyr', 'halberd'],
+    ['valkyr', 'talon'],
+    ['rampart', 'halberd'],
+    ['halberd', 'talon'],
+
+    // Red <-> Pink & Orange borders
+    ['rampart', 'zenith'],
+    ['rampart', 'prism'],
+    ['halberd', 'prism'],
+    ['halberd', 'scorch'],
+    ['talon', 'cinder'],
+    ['talon', 'scorch'],
+
+    // Pink (Far-East Spur)
+    ['solstice', 'aurora'],
+    ['solstice', 'zenith'],
+    ['aurora', 'zenith'],
+    ['aurora', 'kronos'],
+    ['zenith', 'kronos'],
+    ['zenith', 'prism'],
+    ['kronos', 'prism'],
+    ['kronos', 'opal'],
+    ['prism', 'opal'],
+
+    // Pink <-> Orange border
+    ['prism', 'furnace'],
+    ['opal', 'furnace'],
+    ['opal', 'abyss'],
+
+    // Orange (Southeast Badlands)
+    ['ember', 'cinder'],
+    ['ember', 'ash'],
+    ['cinder', 'ash'],
+    ['cinder', 'scorch'],
+    ['ash', 'scorch'],
+    ['ash', 'abyss'],
+    ['scorch', 'furnace'],
+    ['scorch', 'abyss'],
+    ['furnace', 'abyss'],
+  ];
+
   const SYSTEMS_DATA = [];
+  const byId = new Map();
 
-  for (let r = 0; r < SYSTEM_ROWS.length; r++) {
-    const row = SYSTEM_ROWS[r];
-    gridLookup[r] = [];
-    const rowCenterOffset = (row.length - 1) / 2;
-    const staggerX = (r % 2 === 1) ? 0 : 0; // 10-11-11-11-11-11-10 already shifts row 0 & 6 by half-col; add subtle alternating wave
-    const waveX = (r % 2 === 1) ? 14 : -14;
+  for (let i = 0; i < SYSTEM_SPECS.length; i++) {
+    const [id, name, faction, x, y, planetName, imgKey, marketKey, fuelPrice] = SYSTEM_SPECS[i];
+    const factionFlavor = FACTION_DESC_FLAVOR[faction] || 'a charted star system';
+    const multiPlanets = MULTI_PLANET_OVERRIDES[id];
+    const planets = multiPlanets
+      ? multiPlanets
+      : [
+          makeCenterPlanet({
+            name: planetName,
+            img: IMG_BY_KEY[imgKey] || IMG_BY_KEY.P,
+            description: `${planetName} anchors the ${name} system, ${factionFlavor}.`,
+            settled: true,
+            fuelPrice,
+            marketKey,
+            seed: `${id}:${planetName}`,
+          }),
+        ];
 
-    for (let c = 0; c < row.length; c++) {
-      const [id, name, faction, planetName, imgKey, marketKey, fuelPrice] = row[c];
-      const baseX = (c - rowCenterOffset) * COL_SPACING + staggerX + waveX;
-      const baseY = (r - 3) * ROW_SPACING;
-      const jitterX = Math.round(hashToSignedUnit(`${id}:jx`) * 12);
-      const jitterY = Math.round(hashToSignedUnit(`${id}:jy`) * 9);
+    const sysObj = {
+      id,
+      name,
+      faction,
+      x,
+      y,
+      starColor: FACTION_HEX[faction] || '#fbbf24',
+      description: id === 'spice'
+        ? 'A bustling Solaris Guild trade hub anchored by the frozen port of Sugar and the rich mining worlds of Pepper.'
+        : `${name} is ${factionFlavor}, linked to neighboring systems by charted wormhole corridors.`,
+      connections: [],
+      planets,
+    };
 
-      const factionFlavor = FACTION_DESC_FLAVOR[faction] || 'a charted star system';
-      const multiPlanets = MULTI_PLANET_OVERRIDES[id];
-      const planets = multiPlanets
-        ? multiPlanets
-        : [
-            makeCenterPlanet({
-              name: planetName,
-              img: IMG_BY_KEY[imgKey] || IMG_BY_KEY.P,
-              description: `${planetName} anchors the ${name} system, ${factionFlavor}.`,
-              settled: true,
-              fuelPrice,
-              marketKey,
-              seed: `${id}:${planetName}`,
-            }),
-          ];
-
-      const sysObj = {
-        id,
-        name,
-        faction,
-        x: Math.round(baseX + jitterX),
-        y: Math.round(baseY + jitterY),
-        starColor: FACTION_HEX[faction] || '#fbbf24',
-        description: id === 'spice'
-          ? 'A bustling Solaris Guild trade hub anchored by the frozen port of Sugar and the rich mining worlds of Pepper.'
-          : `${name} is ${factionFlavor}, linked to neighboring systems by charted wormhole corridors.`,
-        connections: [],
-        planets,
-      };
-
-      gridLookup[r][c] = sysObj;
-      SYSTEMS_DATA.push(sysObj);
-    }
+    SYSTEMS_DATA.push(sysObj);
+    byId.set(id, sysObj);
   }
 
-  // Connect planar hyperlanes on the 7-row lattice:
-  // - Guarantees zero crossing edges, full 75-system connectivity, and contiguous faction territories.
-  function linkSystems(a, b) {
-    if (!a || !b || a === b) return;
-    if (!a.connections.includes(b.id)) a.connections.push(b.id);
-    if (!b.connections.includes(a.id)) b.connections.push(a.id);
+  for (let i = 0; i < HYPERLANE_PAIRS.length; i++) {
+    const [aId, bId] = HYPERLANE_PAIRS[i];
+    const a = byId.get(aId);
+    const b = byId.get(bId);
+    if (!a || !b || a === b) continue;
+    if (!a.connections.includes(bId)) a.connections.push(bId);
+    if (!b.connections.includes(aId)) b.connections.push(aId);
   }
-
-  for (let r = 0; r < gridLookup.length; r++) {
-    const row = gridLookup[r];
-    for (let c = 0; c < row.length; c++) {
-      const cur = row[c];
-      // Horizontal connection to right neighbor (keep most intra-faction links and select border links)
-      if (c + 1 < row.length) {
-        const right = row[c + 1];
-        const sameFaction = cur.faction === right.faction;
-        const hashVal = hashToSignedUnit(`h:${cur.id}:${right.id}`);
-        if (sameFaction || hashVal > -0.35) {
-          linkSystems(cur, right);
-        }
-      }
-
-      // Vertical / staggered connection to row below (planar triangulation subset without X-crossings)
-      if (r + 1 < gridLookup.length) {
-        const nextRow = gridLookup[r + 1];
-        if (row.length === nextRow.length) {
-          // Direct vertical link (always planar)
-          const down = nextRow[c];
-          const sameFaction = cur.faction === down.faction;
-          const hashVal = hashToSignedUnit(`v:${cur.id}:${down.id}`);
-          if (sameFaction || hashVal > -0.25) {
-            linkSystems(cur, down);
-          }
-          // One-sided diagonal on alternating cells (strictly planar: never crosses another diagonal!)
-          if ((r + c) % 2 === 0 && c + 1 < nextRow.length) {
-            const diagR = nextRow[c + 1];
-            if (cur.faction === diagR.faction && hashToSignedUnit(`dr:${cur.id}:${diagR.id}`) > 0.1) {
-              linkSystems(cur, diagR);
-            }
-          }
-        } else if (row.length < nextRow.length) {
-          // 10 -> 11 (row 0 -> row 1): cur[c] sits cleanly between nextRow[c] and nextRow[c+1]
-          const downL = nextRow[c];
-          const downR = nextRow[c + 1];
-          if (cur.faction === downL.faction || hashToSignedUnit(`dl:${cur.id}:${downL.id}`) > -0.2) {
-            linkSystems(cur, downL);
-          }
-          if (cur.faction === downR.faction || hashToSignedUnit(`dr:${cur.id}:${downR.id}`) > 0.15) {
-            linkSystems(cur, downR);
-          }
-        } else {
-          // 11 -> 10 (row 5 -> row 6): nextRow[c] sits between cur[c] and cur[c+1]
-          if (c < nextRow.length) {
-            const downR = nextRow[c];
-            if (cur.faction === downR.faction || hashToSignedUnit(`dr:${cur.id}:${downR.id}`) > -0.2) {
-              linkSystems(cur, downR);
-            }
-          }
-          if (c - 1 >= 0) {
-            const downL = nextRow[c - 1];
-            if (cur.faction === downL.faction && hashToSignedUnit(`dl:${cur.id}:${downL.id}`) > -0.1) {
-              linkSystems(cur, downL);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // Ensure Blue's western corridor (aegis [2,3] <-> citadel [3,2]) connects cleanly without crossings
-  linkSystems(gridLookup[2][3], gridLookup[3][2]);
 
   function getSystemById(id) {
-    return SYSTEMS_DATA.find((s) => s.id === id) || null;
+    return byId.get(id) || null;
   }
 
   /**

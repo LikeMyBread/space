@@ -5157,6 +5157,13 @@ function setup() {
     legendEl.appendChild(listEl);
   }
 
+  const GALAXY_MAP_BASE_WIDTH = 680;
+  const GALAXY_MAP_BASE_HEIGHT = 360;
+  const GALAXY_MAP_MIN_ZOOM = 1.0;
+  const GALAXY_MAP_MAX_ZOOM = 3.0;
+  const GALAXY_MAP_ZOOM_STEP = 0.25;
+  let galaxyMapZoom = 1.0;
+
   const MAP_CURRENT_RING_MIN_RADIUS = 7.5;
   const MAP_CURRENT_RING_MAX_RADIUS = 15.5;
   const MAP_CURRENT_RING_PERIOD_MS = 2600;
@@ -5170,6 +5177,86 @@ function setup() {
     return MAP_CURRENT_RING_MIN_RADIUS + wave * (MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
   }
 
+  function updateGalaxyMapZoomUI() {
+    const zoomInBtn = document.getElementById('galaxy-map-zoom-in');
+    const zoomOutBtn = document.getElementById('galaxy-map-zoom-out');
+    const zoomLevelEl = document.getElementById('galaxy-map-zoom-level');
+    if (zoomLevelEl) {
+      zoomLevelEl.textContent = `${Math.round(galaxyMapZoom * 100)}%`;
+    }
+    if (zoomInBtn) {
+      zoomInBtn.disabled = galaxyMapZoom >= GALAXY_MAP_MAX_ZOOM - 1e-6;
+    }
+    if (zoomOutBtn) {
+      zoomOutBtn.disabled = galaxyMapZoom <= GALAXY_MAP_MIN_ZOOM + 1e-6;
+    }
+  }
+
+  function setGalaxyMapZoom(targetZoom) {
+    const clamped = Math.max(
+      GALAXY_MAP_MIN_ZOOM,
+      Math.min(GALAXY_MAP_MAX_ZOOM, Math.round(Number(targetZoom) * 100) / 100)
+    );
+    if (!Number.isFinite(clamped)) return galaxyMapZoom;
+
+    const prevZoom = galaxyMapZoom;
+    const mapCanvas = document.getElementById('galaxy-map-canvas');
+    const viewport = document.getElementById('galaxy-map-viewport');
+    const oldW = (mapCanvas && mapCanvas.width) ? mapCanvas.width : Math.round(GALAXY_MAP_BASE_WIDTH * prevZoom);
+    const oldH = (mapCanvas && mapCanvas.height) ? mapCanvas.height : Math.round(GALAXY_MAP_BASE_HEIGHT * prevZoom);
+    const viewW = (viewport && viewport.clientWidth > 0) ? viewport.clientWidth : GALAXY_MAP_BASE_WIDTH;
+    const viewH = (viewport && viewport.clientHeight > 0) ? viewport.clientHeight : GALAXY_MAP_BASE_HEIGHT;
+
+    // Determine normalized focus point (0..1) to preserve while zooming
+    let focusRatioX = 0.5;
+    let focusRatioY = 0.5;
+    if (prevZoom <= GALAXY_MAP_MIN_ZOOM + 1e-6 && clamped > prevZoom) {
+      const focusSys = getSystemByIdLocal(selectedMapSystemId || currentSystemId);
+      if (focusSys) {
+        const prevProj = getGalaxyMapProjection(oldW, oldH);
+        const pt = prevProj.toCanvas(focusSys.x, focusSys.y);
+        focusRatioX = pt.cx / Math.max(1, oldW);
+        focusRatioY = pt.cy / Math.max(1, oldH);
+      }
+    } else if (viewport) {
+      focusRatioX = ((viewport.scrollLeft || 0) + viewW / 2) / Math.max(1, oldW);
+      focusRatioY = ((viewport.scrollTop || 0) + viewH / 2) / Math.max(1, oldH);
+    }
+
+    galaxyMapZoom = clamped;
+    const newW = Math.round(GALAXY_MAP_BASE_WIDTH * galaxyMapZoom);
+    const newH = Math.round(GALAXY_MAP_BASE_HEIGHT * galaxyMapZoom);
+
+    if (mapCanvas) {
+      mapCanvas.width = newW;
+      mapCanvas.height = newH;
+      if (mapCanvas.style) {
+        mapCanvas.style.width = `${newW}px`;
+        mapCanvas.style.height = `${newH}px`;
+      }
+    }
+
+    updateGalaxyMapZoomUI();
+    drawGalaxyMap();
+
+    if (viewport) {
+      const maxScrollX = Math.max(0, newW - viewW);
+      const maxScrollY = Math.max(0, newH - viewH);
+      viewport.scrollLeft = Math.max(0, Math.min(maxScrollX, Math.round(focusRatioX * newW - viewW / 2)));
+      viewport.scrollTop = Math.max(0, Math.min(maxScrollY, Math.round(focusRatioY * newH - viewH / 2)));
+    }
+
+    return galaxyMapZoom;
+  }
+
+  function zoomGalaxyMapIn() {
+    return setGalaxyMapZoom(galaxyMapZoom + GALAXY_MAP_ZOOM_STEP);
+  }
+
+  function zoomGalaxyMapOut() {
+    return setGalaxyMapZoom(galaxyMapZoom - GALAXY_MAP_ZOOM_STEP);
+  }
+
   function getGalaxyMapProjection(width, height) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const s of SYSTEMS_DATA) {
@@ -5178,8 +5265,9 @@ function setup() {
       if (s.y < minY) minY = s.y;
       if (s.y > maxY) maxY = s.y;
     }
-    const padX = 38;
-    const padY = 26;
+    const zoomScale = Math.max(1, width / GALAXY_MAP_BASE_WIDTH);
+    const padX = 44 * zoomScale;
+    const padY = 30 * zoomScale;
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
     const usableW = Math.max(1, width - padX * 2);
@@ -5307,8 +5395,9 @@ function setup() {
       }
     }
 
-    const currentRingRadius = getCurrentSystemRingRadius(nowMs);
-    const pulseNorm = (currentRingRadius - MAP_CURRENT_RING_MIN_RADIUS) / Math.max(0.001, MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
+    const uiScale = 1 + Math.max(0, galaxyMapZoom - 1) * 0.35;
+    const currentRingRadius = getCurrentSystemRingRadius(nowMs) * uiScale;
+    const pulseNorm = (getCurrentSystemRingRadius(nowMs) - MAP_CURRENT_RING_MIN_RADIUS) / Math.max(0.001, MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
     const currentRingAlpha = 0.95 - pulseNorm * 0.35;
 
     // Draw star system nodes in their controlling faction's color
@@ -5320,7 +5409,7 @@ function setup() {
 
       // Soft faction territory halo
       ctx.beginPath();
-      ctx.arc(cx, cy, isCurrent ? 11 : 7.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, (isCurrent ? 11.5 : 8) * uiScale, 0, Math.PI * 2);
       ctx.fillStyle = hexToRgba(factionColor, isCurrent ? 0.32 : 0.16);
       ctx.fill();
 
@@ -5335,8 +5424,8 @@ function setup() {
 
       // Selected system tactical brackets
       if (isSelected) {
-        const b = 11.5;
-        const arm = 3.5;
+        const b = 12.5 * uiScale;
+        const arm = 3.8 * uiScale;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -5348,7 +5437,7 @@ function setup() {
       }
 
       // System core dot colored by controlling faction
-      const coreRadius = isCurrent ? 4.8 : 3.8;
+      const coreRadius = (isCurrent ? 5.2 : 4.2) * uiScale;
       ctx.beginPath();
       ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
       ctx.fillStyle = factionColor;
@@ -5358,21 +5447,23 @@ function setup() {
       ctx.beginPath();
       ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = 0.85;
       ctx.stroke();
 
       // System name label
+      const labelFontPx = ((isCurrent || isSelected) ? 9.5 : 8.5) * uiScale;
       ctx.font = (isCurrent || isSelected)
-        ? 'bold 8.5px ui-monospace, SFMono-Regular, Menlo, monospace'
-        : '7.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ? `bold ${labelFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`
+        : `${labelFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textAlign = 'center';
       ctx.fillStyle = (isCurrent || isSelected) ? '#f8fafc' : '#cbd5e1';
-      ctx.fillText(sys.name, cx, cy + 14);
+      ctx.fillText(sys.name, cx, cy + 16 * uiScale);
 
       if (isCurrent) {
-        ctx.font = 'bold 7.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const badgeFontPx = 8 * uiScale;
+        ctx.font = `bold ${badgeFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         ctx.fillStyle = '#f8fafc';
-        ctx.fillText('YOU ARE HERE', cx, cy - 14);
+        ctx.fillText('YOU ARE HERE', cx, cy - 15 * uiScale);
       }
     }
 
@@ -5384,8 +5475,10 @@ function setup() {
 
   onPauseMapOpened = () => {
     selectedMapSystemId = currentSystemId;
+    updateGalaxyMapZoomUI();
     drawGalaxyMap();
   };
+  updateGalaxyMapZoomUI();
   renderGalaxyMapLegend();
 
   // === FACTION & PLAYER DIPLOMACY MATRIX UI ===
@@ -5508,12 +5601,74 @@ function setup() {
   };
   renderDiplomacyTable();
 
+  const galaxyMapViewport = document.getElementById('galaxy-map-viewport');
   const galaxyMapCanvas = document.getElementById('galaxy-map-canvas');
+  let mapDragActive = false;
+  let mapDragMoved = false;
+  let mapDragStartX = 0;
+  let mapDragStartY = 0;
+  let mapDragStartScrollLeft = 0;
+  let mapDragStartScrollTop = 0;
+
+  if (galaxyMapViewport) {
+    galaxyMapViewport.addEventListener('mousedown', (event) => {
+      if (event && event.button != null && event.button !== 0) return;
+      mapDragActive = true;
+      mapDragMoved = false;
+      mapDragStartX = event ? (event.clientX || 0) : 0;
+      mapDragStartY = event ? (event.clientY || 0) : 0;
+      mapDragStartScrollLeft = galaxyMapViewport.scrollLeft || 0;
+      mapDragStartScrollTop = galaxyMapViewport.scrollTop || 0;
+      if (galaxyMapViewport.classList) galaxyMapViewport.classList.add('dragging');
+    });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('mousemove', (event) => {
+        if (!mapDragActive || !galaxyMapViewport) return;
+        const dx = (event ? (event.clientX || 0) : 0) - mapDragStartX;
+        const dy = (event ? (event.clientY || 0) : 0) - mapDragStartY;
+        if (!mapDragMoved && Math.hypot(dx, dy) > 4) {
+          mapDragMoved = true;
+        }
+        if (mapDragMoved) {
+          galaxyMapViewport.scrollLeft = Math.max(0, mapDragStartScrollLeft - dx);
+          galaxyMapViewport.scrollTop = Math.max(0, mapDragStartScrollTop - dy);
+        }
+      });
+      window.addEventListener('mouseup', () => {
+        if (!mapDragActive) return;
+        mapDragActive = false;
+        if (galaxyMapViewport && galaxyMapViewport.classList) {
+          galaxyMapViewport.classList.remove('dragging');
+        }
+      });
+    }
+  }
+
+  const galaxyMapZoomInBtn = document.getElementById('galaxy-map-zoom-in');
+  if (galaxyMapZoomInBtn) {
+    galaxyMapZoomInBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      zoomGalaxyMapIn();
+    });
+  }
+
+  const galaxyMapZoomOutBtn = document.getElementById('galaxy-map-zoom-out');
+  if (galaxyMapZoomOutBtn) {
+    galaxyMapZoomOutBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      zoomGalaxyMapOut();
+    });
+  }
+
   if (galaxyMapCanvas) {
     galaxyMapCanvas.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-      const width = galaxyMapCanvas.width || 680;
-      const height = galaxyMapCanvas.height || 360;
+      if (mapDragMoved) {
+        mapDragMoved = false;
+        return;
+      }
+      const width = galaxyMapCanvas.width || GALAXY_MAP_BASE_WIDTH;
+      const height = galaxyMapCanvas.height || GALAXY_MAP_BASE_HEIGHT;
       const rect = galaxyMapCanvas.getBoundingClientRect
         ? galaxyMapCanvas.getBoundingClientRect()
         : { left: 0, top: 0, width, height };
@@ -5528,7 +5683,8 @@ function setup() {
 
       const proj = getGalaxyMapProjection(width, height);
       let closest = null;
-      let bestDistSq = 20 * 20;
+      const hitRadius = 24 * (1 + Math.max(0, galaxyMapZoom - 1) * 0.35);
+      let bestDistSq = hitRadius * hitRadius;
       for (const sys of SYSTEMS_DATA) {
         const { cx, cy } = proj.toCanvas(sys.x, sys.y);
         const dSq = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
@@ -5745,6 +5901,14 @@ function setup() {
     window.orientShipForWormholeExit = orientShipForWormholeExit;
     window.drawGalaxyMap = drawGalaxyMap;
     window.getCurrentSystemRingRadius = getCurrentSystemRingRadius;
+    window.setGalaxyMapZoom = setGalaxyMapZoom;
+    window.zoomGalaxyMapIn = zoomGalaxyMapIn;
+    window.zoomGalaxyMapOut = zoomGalaxyMapOut;
+    Object.defineProperty(window, 'galaxyMapZoom', {
+      get: () => galaxyMapZoom,
+      set: (val) => { setGalaxyMapZoom(val); },
+      configurable: true,
+    });
     window.renderGalaxyMapLegend = renderGalaxyMapLegend;
     window.getSystemFactionColor = getSystemFactionColor;
     window.computeWormholePosition = computeWormholePositionLocal;
