@@ -99,6 +99,7 @@ let onLaunchPressed = null;
 let onPlanetTabRequested = null;
 let onRefuelPressed = null;
 let onPauseMapOpened = null;
+let onPauseShipOpened = null;
 let onPauseDiplomacyOpened = null;
 let isLanded = false;
 let isGamePaused = false;
@@ -140,13 +141,17 @@ function showGameNotification(message) {
 function setPauseTab(tabName) {
   const normalized = tabName === 'map'
     ? 'map'
-    : (tabName === 'diplomacy' ? 'diplomacy' : 'controls');
+    : (tabName === 'diplomacy'
+        ? 'diplomacy'
+        : (tabName === 'ship' ? 'ship' : 'controls'));
   activePauseTab = normalized;
 
   const controlsTabBtn = document.getElementById('pause-tab-controls');
+  const shipTabBtn = document.getElementById('pause-tab-ship');
   const mapTabBtn = document.getElementById('pause-tab-map');
   const diplomacyTabBtn = document.getElementById('pause-tab-diplomacy');
   const controlsPanel = document.getElementById('pause-panel-controls');
+  const shipPanel = document.getElementById('pause-panel-ship');
   const mapPanel = document.getElementById('pause-panel-map');
   const diplomacyPanel = document.getElementById('pause-panel-diplomacy');
   const pauseModalEl = document.getElementById('pause-modal');
@@ -157,6 +162,10 @@ function setPauseTab(tabName) {
   if (controlsTabBtn) {
     if (normalized === 'controls') controlsTabBtn.classList.add('active');
     else controlsTabBtn.classList.remove('active');
+  }
+  if (shipTabBtn) {
+    if (normalized === 'ship') shipTabBtn.classList.add('active');
+    else shipTabBtn.classList.remove('active');
   }
   if (mapTabBtn) {
     if (normalized === 'map') mapTabBtn.classList.add('active');
@@ -169,6 +178,10 @@ function setPauseTab(tabName) {
   if (controlsPanel) {
     if (normalized === 'controls') controlsPanel.classList.remove('hidden');
     else controlsPanel.classList.add('hidden');
+  }
+  if (shipPanel) {
+    if (normalized === 'ship') shipPanel.classList.remove('hidden');
+    else shipPanel.classList.add('hidden');
   }
   if (mapPanel) {
     if (normalized === 'map') mapPanel.classList.remove('hidden');
@@ -185,6 +198,9 @@ function setPauseTab(tabName) {
     else pauseContentEl.classList.remove('pause-diplomacy-active');
   }
 
+  if (normalized === 'ship' && typeof onPauseShipOpened === 'function') {
+    onPauseShipOpened();
+  }
   if (normalized === 'map' && typeof onPauseMapOpened === 'function') {
     onPauseMapOpened();
   }
@@ -382,6 +398,7 @@ const WORMHOLE_FUEL_COST = typeof globalThis.WORMHOLE_FUEL_COST !== 'undefined' 
 const WORMHOLE_CULL_MARGIN = typeof globalThis.WORMHOLE_CULL_MARGIN !== 'undefined' ? globalThis.WORMHOLE_CULL_MARGIN : 160;
 const STARTING_CREDITS = typeof globalThis.STARTING_CREDITS !== 'undefined' ? globalThis.STARTING_CREDITS : 2000;
 const DEFAULT_FUEL_PRICE = typeof globalThis.DEFAULT_FUEL_PRICE !== 'undefined' ? globalThis.DEFAULT_FUEL_PRICE : 60;
+const DEFAULT_PLAYER_SHIP_NAME = typeof globalThis.DEFAULT_PLAYER_SHIP_NAME !== 'undefined' ? globalThis.DEFAULT_PLAYER_SHIP_NAME : 'SS Wanderer';
 const GALACTIC_START_YEAR = typeof globalThis.GALACTIC_START_YEAR !== 'undefined' ? globalThis.GALACTIC_START_YEAR : 2943;
 const GALACTIC_START_MONTH = typeof globalThis.GALACTIC_START_MONTH !== 'undefined' ? globalThis.GALACTIC_START_MONTH : 3;
 const GALACTIC_START_DAY = typeof globalThis.GALACTIC_START_DAY !== 'undefined' ? globalThis.GALACTIC_START_DAY : 30;
@@ -2640,6 +2657,7 @@ function setup() {
 
   // Player ship starts with Neutral (off-white) paint and default blaster
   const playerShip = buildShip(null, null, NEUTRAL_PAINT);
+  playerShip.data.shipName = DEFAULT_PLAYER_SHIP_NAME;
   playerShip.sprite.position.set(GAME_WIDTH / 2, GAME_HEIGHT / 2);
   app.stage.addChild(playerShip.sprite);
 
@@ -4037,6 +4055,9 @@ function setup() {
     playerShip.data.engineReverseSprites = newRevSprites;
 
     updatePlayerStatusUI();
+    if (activePauseTab === 'ship') {
+      renderPauseShipInfo();
+    }
   }
 
   // Synchronize dropdown controls with player's loadout
@@ -5481,6 +5502,249 @@ function setup() {
   updateGalaxyMapZoomUI();
   renderGalaxyMapLegend();
 
+  // === PAUSE MENU: PLAYER SHIP SHEET ===
+  function getShipOutfitsList(ship = playerShip) {
+    if (!ship || !ship.data) return [];
+    const data = ship.data;
+    const outfits = [];
+
+    // 1. Propulsion (Engines)
+    if (data.engine) {
+      const mounts = data.hull ? getEngineMounts(data.hull) : [null];
+      const engineCount = Math.max(1, mounts.length);
+      const engineDisplayName = data.engine.name === 'turbo_thruster' ? 'Turbo Thruster' : 'Standard Thruster';
+      const totalThrust = (data.engine.thrust || 0) * engineCount;
+      const totalEngMass = (data.engine.mass || 0) * engineCount;
+      const revLabel = data.engine.reversible ? 'Reversible' : 'Forward Only';
+      outfits.push({
+        category: 'Propulsion',
+        name: engineDisplayName,
+        quantity: engineCount,
+        meta: `${totalThrust} kN • ${revLabel} • ${totalEngMass.toLocaleString()} kg`,
+      });
+    }
+
+    // 2. Weapons (grouped by weapon name)
+    if (Array.isArray(data.weapons) && data.weapons.length > 0) {
+      const weaponCounts = new Map();
+      for (let i = 0; i < data.weapons.length; i++) {
+        const slot = data.weapons[i];
+        if (!slot || !slot.weapon) continue;
+        const w = slot.weapon;
+        const key = w.name || 'Weapon';
+        if (!weaponCounts.has(key)) {
+          weaponCounts.set(key, { weapon: w, count: 0 });
+        }
+        weaponCounts.get(key).count += 1;
+      }
+      for (const [wName, entry] of weaponCounts.entries()) {
+        const w = entry.weapon;
+        const dmg = w.damage != null ? w.damage : (w.projectile && w.projectile.damage != null ? w.projectile.damage : 1);
+        const rate = w.fireRate != null ? w.fireRate : 1;
+        const range = w.projectile
+          ? Math.round((w.projectile.speed || 0) * (w.projectile.lifetime || 0) * SIM_TIME_PER_REAL_SEC)
+          : 0;
+        outfits.push({
+          category: 'Weapon',
+          name: wName,
+          quantity: entry.count,
+          meta: `${dmg} dmg • ${rate}/s • ${range}m range`,
+        });
+      }
+    }
+
+    // 3. Shield Generator
+    const maxShield = Math.round(data.maxShield != null ? data.maxShield : DEFAULT_MAX_SHIELD);
+    const regenRate = data.shieldRegenRate != null ? data.shieldRegenRate : DEFAULT_SHIELD_REGEN_RATE;
+    outfits.push({
+      category: 'Defense',
+      name: 'Shield Generator',
+      quantity: 1,
+      meta: `${maxShield} cap • +${regenRate}/s regen`,
+    });
+
+    // 4. Jump Drive
+    const maxFuel = Math.max(1, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 3));
+    outfits.push({
+      category: 'Navigation',
+      name: 'Jump Drive',
+      quantity: 1,
+      meta: `${maxFuel} jump fuel capacity`,
+    });
+
+    return outfits;
+  }
+
+  function setPlayerShipName(newName) {
+    if (!playerShip || !playerShip.data) return '';
+    const trimmed = String(newName || '').trim();
+    if (!trimmed) return playerShip.data.shipName || DEFAULT_PLAYER_SHIP_NAME;
+    playerShip.data.shipName = trimmed;
+    if (activePauseTab === 'ship') {
+      renderPauseShipInfo();
+    }
+    return playerShip.data.shipName;
+  }
+
+  function renderPauseShipInfo() {
+    if (!playerShip || !playerShip.data) return;
+    const data = playerShip.data;
+    const hull = data.hull || {};
+    const engine = data.engine || {};
+    const paint = data.paint || NEUTRAL_PAINT;
+
+    const shipName = data.shipName || DEFAULT_PLAYER_SHIP_NAME;
+    const hullType = hull.name || 'Unknown';
+    const hullClass = hull.hullClass || 'Starship';
+    const factionLabel = paint.label || paint.name || 'Neutral';
+
+    const mounts = getEngineMounts(hull);
+    const engineCount = Math.max(1, mounts.length);
+    const totalThrust = (engine.thrust || 0) * engineCount;
+    const hullMass = hull.mass || 0;
+    const enginesMass = (engine.mass || 0) * engineCount;
+    const cargoMass = getShipCargoMass(playerShip);
+    const cargoCapacity = getShipCargoCapacity(playerShip);
+    const totalMass = getShipTotalMass(playerShip);
+    const maxSpeed = Math.round(data.maxSpeed || 0);
+    const accelVal = Number(data.accel || 0);
+    const currentFuel = Math.max(0, Math.round(data.jumpFuel != null ? data.jumpFuel : 3));
+    const maxFuel = Math.max(1, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 3));
+
+    const nameEl = document.getElementById('pause-ship-name');
+    const factionEl = document.getElementById('pause-ship-faction');
+    const hullTypeEl = document.getElementById('pause-ship-hull-type');
+    const hullClassEl = document.getElementById('pause-ship-hull-class');
+    const speedEl = document.getElementById('pause-ship-speed');
+    const thrustEl = document.getElementById('pause-ship-thrust');
+    const accelEl = document.getElementById('pause-ship-accel');
+    const reverseEl = document.getElementById('pause-ship-reverse');
+    const totalMassEl = document.getElementById('pause-ship-total-mass');
+    const massBreakdownEl = document.getElementById('pause-ship-mass-breakdown');
+    const cargoEl = document.getElementById('pause-ship-cargo');
+    const fuelEl = document.getElementById('pause-ship-fuel');
+
+    if (nameEl) nameEl.textContent = shipName;
+    if (factionEl) {
+      factionEl.textContent = factionLabel;
+      if (factionEl.style && paint.hex) {
+        factionEl.style.borderColor = paint.hex;
+        factionEl.style.color = paint.hex;
+      }
+    }
+    if (hullTypeEl) hullTypeEl.textContent = hullType;
+    if (hullClassEl) hullClassEl.textContent = hullClass;
+    if (speedEl) speedEl.textContent = `${maxSpeed} px/s`;
+    if (thrustEl) thrustEl.textContent = `${totalThrust} kN thrust`;
+    if (accelEl) accelEl.textContent = `${accelVal.toFixed(1)} px/s²`;
+    if (reverseEl) reverseEl.textContent = engine.reversible ? 'Reversible' : 'Forward Only';
+    if (totalMassEl) totalMassEl.textContent = `${Math.round(totalMass).toLocaleString()} kg`;
+    if (massBreakdownEl) {
+      massBreakdownEl.textContent = `Hull ${Math.round(hullMass).toLocaleString()} + Eng ${Math.round(enginesMass).toLocaleString()} + Cargo ${Math.round(cargoMass).toLocaleString()}`;
+    }
+    if (cargoEl) cargoEl.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg`;
+    if (fuelEl) fuelEl.textContent = `Jump Fuel: ${currentFuel} / ${maxFuel}`;
+
+    // Render crisp preview of the player's ship onto #pause-ship-preview-canvas
+    const previewCanvas = document.getElementById('pause-ship-preview-canvas');
+    if (previewCanvas && typeof previewCanvas.getContext === 'function') {
+      const pctx = previewCanvas.getContext('2d');
+      if (pctx) {
+        const pw = previewCanvas.width || 64;
+        const ph = previewCanvas.height || 64;
+        pctx.clearRect(0, 0, pw, ph);
+        if (data.bakedCanvas && typeof pctx.drawImage === 'function') {
+          const bw = data.bakedCanvas.width || 30;
+          const bh = data.bakedCanvas.height || 30;
+          const scale = Math.min((pw - 12) / Math.max(1, bw), (ph - 12) / Math.max(1, bh), 2);
+          const dw = bw * scale;
+          const dh = bh * scale;
+          pctx.save();
+          if ('imageSmoothingEnabled' in pctx) pctx.imageSmoothingEnabled = false;
+          pctx.drawImage(data.bakedCanvas, (pw - dw) / 2, (ph - dh) / 2, dw, dh);
+          pctx.restore();
+        }
+      }
+    }
+
+    // Render Installed Outfits list
+    const outfitsListEl = document.getElementById('pause-ship-outfits-list');
+    if (outfitsListEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      outfitsListEl.innerHTML = '';
+      const outfits = getShipOutfitsList(playerShip);
+      for (let i = 0; i < outfits.length; i++) {
+        const item = outfits[i];
+        const row = document.createElement('div');
+        row.className = 'ship-outfit-row';
+        if (typeof row.setAttribute === 'function') {
+          row.setAttribute('data-outfit', item.name);
+        }
+
+        const main = document.createElement('div');
+        main.className = 'ship-outfit-main';
+        const title = document.createElement('span');
+        title.className = 'ship-outfit-name';
+        title.textContent = item.name;
+        const meta = document.createElement('span');
+        meta.className = 'ship-outfit-meta';
+        meta.textContent = item.meta;
+        main.appendChild(title);
+        main.appendChild(meta);
+
+        const qty = document.createElement('span');
+        qty.className = 'ship-outfit-qty';
+        qty.textContent = `×${item.quantity}`;
+
+        row.appendChild(main);
+        row.appendChild(qty);
+        outfitsListEl.appendChild(row);
+      }
+    }
+
+    // Render Cargo Hold contents
+    const cargoListEl = document.getElementById('pause-ship-cargo-list');
+    if (cargoListEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      cargoListEl.innerHTML = '';
+      const entries = getShipCargoEntries(playerShip);
+      if (entries.length === 0) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'ship-cargo-empty';
+        emptyEl.textContent = 'Cargo hold empty';
+        cargoListEl.appendChild(emptyEl);
+      } else {
+        for (let i = 0; i < entries.length; i++) {
+          const item = entries[i];
+          const row = document.createElement('div');
+          row.className = 'ship-cargo-row';
+
+          const main = document.createElement('div');
+          main.className = 'ship-outfit-main';
+          const title = document.createElement('span');
+          title.className = 'ship-outfit-name';
+          title.textContent = item.name;
+          const meta = document.createElement('span');
+          meta.className = 'ship-outfit-meta';
+          meta.textContent = `${Math.round(item.totalMass).toLocaleString()} kg`;
+          main.appendChild(title);
+          main.appendChild(meta);
+
+          const qty = document.createElement('span');
+          qty.className = 'ship-outfit-qty';
+          qty.textContent = `×${item.quantity}`;
+
+          row.appendChild(main);
+          row.appendChild(qty);
+          cargoListEl.appendChild(row);
+        }
+      }
+    }
+  }
+
+  onPauseShipOpened = () => {
+    renderPauseShipInfo();
+  };
+  renderPauseShipInfo();
+
   // === FACTION & PLAYER DIPLOMACY MATRIX UI ===
   function renderDiplomacyTable() {
     const tableEl = document.getElementById('diplomacy-table');
@@ -5708,6 +5972,14 @@ function setup() {
     });
   }
 
+  const pauseTabShipBtn = document.getElementById('pause-tab-ship');
+  if (pauseTabShipBtn) {
+    pauseTabShipBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPauseTab('ship');
+    });
+  }
+
   const pauseTabMapBtn = document.getElementById('pause-tab-map');
   if (pauseTabMapBtn) {
     pauseTabMapBtn.addEventListener('click', (event) => {
@@ -5930,6 +6202,9 @@ function setup() {
     window.getFactionRelation = getLiveFactionRelation;
     window.setFactionRelation = setLiveFactionRelation;
     window.renderDiplomacyTable = renderDiplomacyTable;
+    window.getShipOutfitsList = getShipOutfitsList;
+    window.renderPauseShipInfo = renderPauseShipInfo;
+    window.setPlayerShipName = setPlayerShipName;
     window.regenerateShields = regenerateShields;
     window.attemptLanding = attemptLanding;
     window.landOnPlanet = landOnPlanet;

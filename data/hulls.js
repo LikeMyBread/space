@@ -19,6 +19,7 @@
   const HULLS_DATA = [
     {
       name: 'Anvil',
+      hullClass: 'Fighter',
       mass: 1416, // kg
       cargoCapacity: 200, // kg
       armor: 10,
@@ -40,6 +41,7 @@
     },
     {
       name: 'Avocado',
+      hullClass: 'Medium Freighter',
       mass: 3804, // kg
       cargoCapacity: 4500, // kg
       armor: 10,
@@ -61,6 +63,7 @@
     },
     {
       name: 'Boat',
+      hullClass: 'Heavy Freighter',
       mass: 8977, // kg
       cargoCapacity: 13000, // kg
       armor: 40,
@@ -88,6 +91,7 @@
     },
     {
       name: 'Crab',
+      hullClass: 'Light Freighter',
       mass: 2119, // kg
       cargoCapacity: 2400, // kg
       armor: 10,
@@ -114,6 +118,7 @@
     },
     {
       name: 'Delta',
+      hullClass: 'Interceptor',
       mass: 906, // kg
       cargoCapacity: 200, // kg
       armor: 10,
@@ -135,6 +140,7 @@
     },
     {
       name: 'Hammer',
+      hullClass: 'Heavy Fighter',
       mass: 1743, // kg
       cargoCapacity: 100, // kg
       armor: 100,
@@ -171,6 +177,7 @@
     },
     {
       name: 'Protogon',
+      hullClass: 'Courier',
       mass: 3643, // kg
       cargoCapacity: 2000, // kg
       armor: 10,
@@ -192,6 +199,7 @@
     },
     {
       name: 'Shadow',
+      hullClass: 'Heavy Interceptor',
       mass: 2767, // kg
       cargoCapacity: 200, // kg
       armor: 10,
@@ -219,6 +227,7 @@
     },
     {
       name: 'Shuttle',
+      hullClass: 'Light Shuttle',
       mass: 2050, // kg
       cargoCapacity: 1500, // kg
       armor: 10,
@@ -240,6 +249,7 @@
     },
     {
       name: 'Skate',
+      hullClass: 'Light Fighter',
       mass: 1865, // kg
       cargoCapacity: 150, // kg
       armor: 10,

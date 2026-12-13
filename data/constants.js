@@ -46,6 +46,7 @@
   // Economy & trading
   const STARTING_CREDITS = 2000; // starting player credit balance
   const DEFAULT_FUEL_PRICE = 60; // default credits per jump fuel unit on settled planets
+  const DEFAULT_PLAYER_SHIP_NAME = 'SS Wanderer'; // default player ship name
 
   // Galactic Date (starts on GD 2943-Mar-30)
   const GALACTIC_START_YEAR = 2943;
@@ -109,6 +110,7 @@
     WORMHOLE_CULL_MARGIN,
     STARTING_CREDITS,
     DEFAULT_FUEL_PRICE,
+    DEFAULT_PLAYER_SHIP_NAME,
     GALACTIC_START_YEAR,
     GALACTIC_START_MONTH,
     GALACTIC_START_DAY,

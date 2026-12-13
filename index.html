@@ -970,6 +970,211 @@
       max-height: 590px;
     }
 
+    .ship-overview-card {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      padding: 10px 14px;
+      box-sizing: border-box;
+    }
+
+    #pause-ship-preview-canvas {
+      width: 64px;
+      height: 64px;
+      flex-shrink: 0;
+      background: radial-gradient(circle at center, #0c1d34 0%, #030814 75%);
+      border: 1px solid #1a2942;
+      border-radius: 8px;
+      image-rendering: pixelated;
+    }
+
+    .ship-identity-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ship-identity-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .ship-name-heading {
+      font-size: 18px;
+      font-weight: 700;
+      color: #f1f5f9;
+      letter-spacing: 0.04em;
+    }
+
+    .ship-faction-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: #0a1628;
+      border: 1px solid #1e3a5f;
+      border-radius: 4px;
+      padding: 2px 8px;
+    }
+
+    .ship-hull-subtitle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    .ship-hull-type {
+      color: #38bdf8;
+      font-weight: 700;
+    }
+
+    .ship-hull-class {
+      color: #cbd5e1;
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.05em;
+    }
+
+    .ship-stats-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .ship-stat-tile {
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 7px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      box-sizing: border-box;
+    }
+
+    .ship-stat-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748b;
+    }
+
+    .ship-stat-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+
+    .ship-stat-sub {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.5px;
+      color: #94a3b8;
+    }
+
+    .ship-details-columns {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 10px;
+    }
+
+    .ship-detail-box {
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      padding: 9px 12px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 175px;
+      overflow-y: auto;
+    }
+
+    .ship-detail-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: #38bdf8;
+      border-bottom: 1px solid #132238;
+      padding-bottom: 4px;
+    }
+
+    .ship-outfit-list,
+    .ship-cargo-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .ship-outfit-row,
+    .ship-cargo-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #0e1b2e;
+    }
+
+    .ship-outfit-row:last-child,
+    .ship-cargo-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .ship-outfit-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .ship-outfit-name {
+      color: #e2e8f0;
+      font-weight: 600;
+    }
+
+    .ship-outfit-meta {
+      font-size: 10px;
+      color: #64748b;
+    }
+
+    .ship-outfit-qty {
+      color: #38bdf8;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .ship-cargo-empty {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #64748b;
+      font-style: italic;
+    }
+
     .pause-modal-header {
       display: flex;
       align-items: center;
@@ -1736,6 +1941,7 @@
           </div>
           <div class="pause-tabs" role="tablist">
             <button id="pause-tab-controls" class="pause-tab-btn active" type="button" role="tab" data-tab="controls">Controls</button>
+            <button id="pause-tab-ship" class="pause-tab-btn" type="button" role="tab" data-tab="ship">Ship</button>
             <button id="pause-tab-map" class="pause-tab-btn" type="button" role="tab" data-tab="map">Galaxy Map</button>
             <button id="pause-tab-diplomacy" class="pause-tab-btn" type="button" role="tab" data-tab="diplomacy">Diplomacy</button>
           </div>
@@ -1796,6 +2002,54 @@
               <div class="binding-row">
                 <span class="binding-action">Direct Radar / Canvas Targeting</span>
                 <div class="binding-keys"><kbd class="key-badge">Click Ship or Radar Dot</kbd></div>
+              </div>
+            </div>
+          </div>
+          <div id="pause-panel-ship" class="pause-tab-panel hidden" role="tabpanel">
+            <div class="ship-overview-card">
+              <canvas id="pause-ship-preview-canvas" width="64" height="64"></canvas>
+              <div class="ship-identity-block">
+                <div class="ship-identity-top">
+                  <span id="pause-ship-name" class="ship-name-heading">SS Wanderer</span>
+                  <span id="pause-ship-faction" class="ship-faction-pill">Neutral</span>
+                </div>
+                <div class="ship-hull-subtitle">
+                  <span>Hull: <span id="pause-ship-hull-type" class="ship-hull-type">Anvil</span></span>
+                  <span>•</span>
+                  <span>Class: <span id="pause-ship-hull-class" class="ship-hull-class">Fighter</span></span>
+                </div>
+              </div>
+            </div>
+            <div class="ship-stats-grid">
+              <div class="ship-stat-tile">
+                <span class="ship-stat-label">Max Speed</span>
+                <span id="pause-ship-speed" class="ship-stat-value">0 px/s</span>
+                <span id="pause-ship-thrust" class="ship-stat-sub">50 kN thrust</span>
+              </div>
+              <div class="ship-stat-tile">
+                <span class="ship-stat-label">Acceleration</span>
+                <span id="pause-ship-accel" class="ship-stat-value">0.0 px/s²</span>
+                <span id="pause-ship-reverse" class="ship-stat-sub">Reversible</span>
+              </div>
+              <div class="ship-stat-tile">
+                <span class="ship-stat-label">Total Mass</span>
+                <span id="pause-ship-total-mass" class="ship-stat-value">0 kg</span>
+                <span id="pause-ship-mass-breakdown" class="ship-stat-sub">Hull + Outfits + Cargo</span>
+              </div>
+              <div class="ship-stat-tile">
+                <span class="ship-stat-label">Cargo</span>
+                <span id="pause-ship-cargo" class="ship-stat-value">0 / 0 kg</span>
+                <span id="pause-ship-fuel" class="ship-stat-sub">Jump Fuel: 3 / 3</span>
+              </div>
+            </div>
+            <div class="ship-details-columns">
+              <div class="ship-detail-box">
+                <div class="ship-detail-title">Installed Outfits</div>
+                <div id="pause-ship-outfits-list" class="ship-outfit-list"></div>
+              </div>
+              <div class="ship-detail-box">
+                <div class="ship-detail-title">Cargo Hold</div>
+                <div id="pause-ship-cargo-list" class="ship-cargo-list"></div>
               </div>
             </div>
           </div>
