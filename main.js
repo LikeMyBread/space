@@ -5157,6 +5157,19 @@ function setup() {
     legendEl.appendChild(listEl);
   }
 
+  const MAP_CURRENT_RING_MIN_RADIUS = 7.5;
+  const MAP_CURRENT_RING_MAX_RADIUS = 15.5;
+  const MAP_CURRENT_RING_PERIOD_MS = 2600;
+
+  function getCurrentSystemRingRadius(nowMs) {
+    const t = nowMs != null
+      ? nowMs
+      : (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+    const phase = ((t % MAP_CURRENT_RING_PERIOD_MS) / MAP_CURRENT_RING_PERIOD_MS) * Math.PI * 2;
+    const wave = 0.5 - 0.5 * Math.cos(phase);
+    return MAP_CURRENT_RING_MIN_RADIUS + wave * (MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
+  }
+
   function getGalaxyMapProjection(width, height) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const s of SYSTEMS_DATA) {
@@ -5165,8 +5178,8 @@ function setup() {
       if (s.y < minY) minY = s.y;
       if (s.y > maxY) maxY = s.y;
     }
-    const padX = 56;
-    const padY = 34;
+    const padX = 38;
+    const padY = 26;
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
     const usableW = Math.max(1, width - padX * 2);
@@ -5229,14 +5242,14 @@ function setup() {
     }
   }
 
-  function drawGalaxyMap() {
+  function drawGalaxyMap(nowMs, options = {}) {
     const mapCanvas = document.getElementById('galaxy-map-canvas');
     if (!mapCanvas) return;
     const ctx = mapCanvas.getContext && mapCanvas.getContext('2d');
     if (!ctx) return;
 
-    const width = mapCanvas.width || 640;
-    const height = mapCanvas.height || 330;
+    const width = mapCanvas.width || 680;
+    const height = mapCanvas.height || 360;
     const proj = getGalaxyMapProjection(width, height);
 
     ctx.clearRect(0, 0, width, height);
@@ -5244,7 +5257,7 @@ function setup() {
     ctx.fillRect(0, 0, width, height);
 
     // Subtle tactical grid
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)';
     ctx.lineWidth = 1;
     for (let gx = 40; gx < width; gx += 48) {
       ctx.beginPath();
@@ -5280,19 +5293,23 @@ function setup() {
         ctx.lineTo(p2.cx, p2.cy);
         if (touchesCurrent) {
           ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
-          ctx.lineWidth = 2;
-          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([5, 3]);
+          ctx.lineWidth = 1.8;
+          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
         } else if (sameFaction) {
-          ctx.strokeStyle = hexToRgba(getSystemFactionColor(sys), 0.45);
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = hexToRgba(getSystemFactionColor(sys), 0.42);
+          ctx.lineWidth = 1.3;
         } else {
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = 1;
         }
         ctx.stroke();
         ctx.restore();
       }
     }
+
+    const currentRingRadius = getCurrentSystemRingRadius(nowMs);
+    const pulseNorm = (currentRingRadius - MAP_CURRENT_RING_MIN_RADIUS) / Math.max(0.001, MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
+    const currentRingAlpha = 0.95 - pulseNorm * 0.35;
 
     // Draw star system nodes in their controlling faction's color
     for (const sys of SYSTEMS_DATA) {
@@ -5303,25 +5320,25 @@ function setup() {
 
       // Soft faction territory halo
       ctx.beginPath();
-      ctx.arc(cx, cy, isCurrent ? 14 : 10, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(factionColor, isCurrent ? 0.30 : 0.16);
+      ctx.arc(cx, cy, isCurrent ? 11 : 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(factionColor, isCurrent ? 0.32 : 0.16);
       ctx.fill();
 
-      // Current system ring
+      // Slowly expanding and contracting white circle around the current system
       if (isCurrent) {
         ctx.beginPath();
-        ctx.arc(cx, cy, 11, 0, Math.PI * 2);
-        ctx.strokeStyle = '#f8fafc';
+        ctx.arc(cx, cy, currentRingRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(248, 250, 252, ${currentRingAlpha.toFixed(3)})`;
         ctx.lineWidth = 1.75;
         ctx.stroke();
       }
 
       // Selected system tactical brackets
       if (isSelected) {
-        const b = 15;
-        const arm = 4;
+        const b = 11.5;
+        const arm = 3.5;
         ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(cx - b, cy - b + arm); ctx.lineTo(cx - b, cy - b); ctx.lineTo(cx - b + arm, cy - b);
         ctx.moveTo(cx + b - arm, cy - b); ctx.lineTo(cx + b, cy - b); ctx.lineTo(cx + b, cy - b + arm);
@@ -5331,33 +5348,38 @@ function setup() {
       }
 
       // System core dot colored by controlling faction
+      const coreRadius = isCurrent ? 4.8 : 3.8;
       ctx.beginPath();
-      ctx.arc(cx, cy, isCurrent ? 6 : 5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
       ctx.fillStyle = factionColor;
       ctx.fill();
 
       // Crisp outline for contrast on dark space
       ctx.beginPath();
-      ctx.arc(cx, cy, isCurrent ? 6 : 5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
-      ctx.lineWidth = 0.9;
+      ctx.lineWidth = 0.8;
       ctx.stroke();
 
       // System name label
-      ctx.font = isCurrent ? 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace' : '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = (isCurrent || isSelected)
+        ? 'bold 8.5px ui-monospace, SFMono-Regular, Menlo, monospace'
+        : '7.5px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = isCurrent ? '#f8fafc' : '#cbd5e1';
-      ctx.fillText(sys.name, cx, cy + 20);
+      ctx.fillStyle = (isCurrent || isSelected) ? '#f8fafc' : '#cbd5e1';
+      ctx.fillText(sys.name, cx, cy + 14);
 
       if (isCurrent) {
-        ctx.font = 'bold 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText('YOU ARE HERE', cx, cy - 17);
+        ctx.font = 'bold 7.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText('YOU ARE HERE', cx, cy - 14);
       }
     }
 
-    renderGalaxyMapLegend();
-    updateGalaxyMapInfo(selectedMapSystemId || currentSystemId);
+    if (!options || !options.skipDom) {
+      renderGalaxyMapLegend();
+      updateGalaxyMapInfo(selectedMapSystemId || currentSystemId);
+    }
   }
 
   onPauseMapOpened = () => {
@@ -5490,8 +5512,8 @@ function setup() {
   if (galaxyMapCanvas) {
     galaxyMapCanvas.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-      const width = galaxyMapCanvas.width || 640;
-      const height = galaxyMapCanvas.height || 330;
+      const width = galaxyMapCanvas.width || 680;
+      const height = galaxyMapCanvas.height || 360;
       const rect = galaxyMapCanvas.getBoundingClientRect
         ? galaxyMapCanvas.getBoundingClientRect()
         : { left: 0, top: 0, width, height };
@@ -5506,7 +5528,7 @@ function setup() {
 
       const proj = getGalaxyMapProjection(width, height);
       let closest = null;
-      let bestDistSq = 28 * 28;
+      let bestDistSq = 20 * 20;
       for (const sys of SYSTEMS_DATA) {
         const { cx, cy } = proj.toCanvas(sys.x, sys.y);
         const dSq = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
@@ -5722,6 +5744,7 @@ function setup() {
     window.enterWormhole = enterWormhole;
     window.orientShipForWormholeExit = orientShipForWormholeExit;
     window.drawGalaxyMap = drawGalaxyMap;
+    window.getCurrentSystemRingRadius = getCurrentSystemRingRadius;
     window.renderGalaxyMapLegend = renderGalaxyMapLegend;
     window.getSystemFactionColor = getSystemFactionColor;
     window.computeWormholePosition = computeWormholePositionLocal;
@@ -6647,7 +6670,13 @@ function setup() {
   let fpsTimer = 0;
 
   function gameLoop(delta){
-    if (isGamePaused || isLanded) return;
+    if (isGamePaused) {
+      if (activePauseTab === 'map') {
+        drawGalaxyMap(performance.now(), { skipDom: true });
+      }
+      return;
+    }
+    if (isLanded) return;
 
     fpsTimer += delta;
     if (fpsTimer >= 15) {

@@ -44,7 +44,7 @@ Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, assetsMod);
 
 const { SYSTEMS_DATA, DEFAULT_SYSTEM_ID, getSystemById, computeWormholePosition } = systemsMod;
-assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 25, `SYSTEMS_DATA must define exactly 25 star systems (got ${SYSTEMS_DATA.length})`);
+assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 75, `SYSTEMS_DATA must define exactly 75 star systems (got ${SYSTEMS_DATA.length})`);
 const startSys = getSystemById(DEFAULT_SYSTEM_ID);
 assert(startSys, 'Starting system must exist');
 assert(startSys.connections.length >= 2, 'Starting system must connect to at least 2 other systems');
@@ -73,10 +73,10 @@ for (const sys of SYSTEMS_DATA) {
   }
 }
 
-assert(singleCenterPlanetCount >= 18, `Most systems must have a single centered planet (got ${singleCenterPlanetCount}/25)`);
-assert(multiPlanetCount >= 2 && multiPlanetCount <= 7, `Multi-planet systems should be rare (got ${multiPlanetCount}/25)`);
+assert(singleCenterPlanetCount >= 60, `Most systems must have a single centered planet (got ${singleCenterPlanetCount}/75)`);
+assert(multiPlanetCount >= 4 && multiPlanetCount <= 12, `Multi-planet systems should be rare (got ${multiPlanetCount}/75)`);
 
-// Verify entire 25-system graph is connected from DEFAULT_SYSTEM_ID
+// Verify entire 75-system graph is connected from DEFAULT_SYSTEM_ID
 const globalVisited = new Set([DEFAULT_SYSTEM_ID]);
 const globalQueue = [DEFAULT_SYSTEM_ID];
 while (globalQueue.length > 0) {
@@ -88,12 +88,12 @@ while (globalQueue.length > 0) {
     }
   }
 }
-assert.strictEqual(globalVisited.size, 25, `All 25 systems must form one connected galaxy (reached ${globalVisited.size})`);
+assert.strictEqual(globalVisited.size, 75, `All 75 systems must form one connected galaxy (reached ${globalVisited.size})`);
 
 // Verify every one of the 8 factions controls a contiguous connected territory
 for (const fp of paintsMod.FACTION_PAINTS) {
   const owned = systemsByFaction.get(fp.name) || [];
-  assert(owned.length >= 3, `Faction ${fp.name} must control at least 3 systems (got ${owned.length})`);
+  assert(owned.length >= 9, `Faction ${fp.name} must control at least 9 systems (got ${owned.length})`);
   const ownedIds = new Set(owned.map((s) => s.id));
   const visited = new Set([owned[0].id]);
   const q = [owned[0].id];
@@ -108,7 +108,7 @@ for (const fp of paintsMod.FACTION_PAINTS) {
   }
   assert.strictEqual(visited.size, owned.length, `Faction ${fp.name} territory must be contiguous (visited ${visited.size}/${owned.length})`);
 }
-console.log(`✓ 25 systems verified: all 8 factions control contiguous territories; ${singleCenterPlanetCount} single-center-planet and ${multiPlanetCount} multi-planet systems`);
+console.log(`✓ 75 systems verified: all 8 factions control contiguous territories; ${singleCenterPlanetCount} single-center-planet and ${multiPlanetCount} multi-planet systems`);
 
 for (const sys of SYSTEMS_DATA) {
   assert(sys.id && sys.name && typeof sys.x === 'number' && typeof sys.y === 'number', `System ${sys.id} must have id, name, x, y`);
@@ -596,4 +596,25 @@ const legendList = legendEl.children[1];
 assert.strictEqual(legendList.children.length, paintsMod.FACTION_PAINTS.length,
   `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions`);
 console.log('✓ Galaxy Map colors every system by controlling faction and renders Faction Key legend to the right');
+
+// 9. Verify slowly expanding & contracting white ring around the current system
+const getCurrentSystemRingRadius = global.window.getCurrentSystemRingRadius;
+assert.strictEqual(typeof getCurrentSystemRingRadius, 'function', 'getCurrentSystemRingRadius must be exposed');
+const rStart = getCurrentSystemRingRadius(0);
+const rQuarter = getCurrentSystemRingRadius(650);
+const rPeak = getCurrentSystemRingRadius(1300);
+const rContract = getCurrentSystemRingRadius(2600);
+assert(rStart < rQuarter && rQuarter < rPeak, `Current system ring must expand smoothly (${rStart} < ${rQuarter} < ${rPeak})`);
+assert(Math.abs(rContract - rStart) < 1e-6, 'Current system ring must contract back to initial radius over one cycle');
+
+// Verify drawGalaxyMap draws the pulsing white ring at the current timestamp and animates while paused on Map tab
+const mapCtxOps = mapCanvas.getContext('2d')._ops;
+mapCtxOps.length = 0;
+global.window.drawGalaxyMap(0);
+const arcAtStart = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rStart) < 1e-4);
+mapCtxOps.length = 0;
+global.window.drawGalaxyMap(1300);
+const arcAtPeak = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rPeak) < 1e-4);
+assert(arcAtStart && arcAtPeak, 'drawGalaxyMap must render the white current-system circle at its pulsing radius');
+console.log(`✓ Current system white circle smoothly expands (${rStart}px -> ${rPeak}px) and contracts while on Galaxy Map`);
 console.log('\n--- All Wormhole & Galaxy Map tests passed! ---');

@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * Star system definitions (25 faction-controlled systems clustered into
- * contiguous regional territories), galaxy map coordinates, wormhole hyperlane
- * topology, and deterministic wormhole positioning (~10,000m in the direction
- * of the connected system).
+ * Star system definitions (75 faction-controlled systems clustered into 8
+ * contiguous regional territories), galaxy map coordinates, planar wormhole
+ * hyperlane topology, and deterministic wormhole positioning (~10,000m in the
+ * direction of the connected system).
  */
 (function (root, factory) {
   const exported = factory();
@@ -55,7 +55,18 @@
     Pink: '#d4218b',
   };
 
-  // Market archetype presets so every planet across all 25 systems has balanced trade opportunities
+  const FACTION_DESC_FLAVOR = {
+    Cyan: 'an Outer Colonies glacial frontier world',
+    Blue: 'a Cobalt Federation naval and trade world',
+    Gold: 'a Solaris Guild mercantile exchange system',
+    Green: 'an Emerald Syndicate agricultural and biotech hub',
+    Purple: 'a Nebula Fleet deep-space research enclave',
+    Red: 'a Crimson Vanguard fortified industrial bastion',
+    Pink: 'a Nova Collective eastern frontier colony',
+    Orange: 'a Corsair Raiders badlands anchorage',
+  };
+
+  // Market archetype presets so every planet across all 75 systems has balanced trade opportunities
   const MARKET_TEMPLATES = {
     ice: [
       { goodId: 'water_ice', price: 20, quantity: 95 },
@@ -122,634 +133,6 @@
     ],
   };
 
-  function makeMarket(templateKey, priceDelta = 0) {
-    const base = MARKET_TEMPLATES[templateKey] || MARKET_TEMPLATES.industrial;
-    return base.map((item) => ({
-      goodId: item.goodId,
-      price: Math.max(10, item.price + priceDelta),
-      quantity: item.quantity,
-    }));
-  }
-
-  function makeCenterPlanet({ name, img, description, settled = true, fuelPrice = 60, marketKey = 'industrial', priceDelta = 0 }) {
-    return {
-      name,
-      img,
-      description,
-      x: gw / 2,
-      y: gh / 2,
-      radius: 100,
-      settled,
-      fuelPrice: settled ? fuelPrice : null,
-      market: makeMarket(marketKey, priceDelta),
-    };
-  }
-
-  function makeOffsetPlanet({ name, img, description, dx, dy, settled = true, fuelPrice = 60, marketKey = 'industrial', priceDelta = 0 }) {
-    return {
-      name,
-      img,
-      description,
-      x: gw / 2 + dx,
-      y: gh / 2 + dy,
-      radius: 100,
-      settled,
-      fuelPrice: settled ? fuelPrice : null,
-      market: makeMarket(marketKey, priceDelta),
-    };
-  }
-
-  const DEFAULT_SYSTEM_ID = 'spice';
-
-  // 25 star systems grouped into 8 contiguous faction territories:
-  // - Cyan   (Outer Colonies)     : Northwest Rim (3 systems)
-  // - Blue   (Cobalt Federation)  : West-Center (3 systems)
-  // - Gold   (Solaris Guild)      : Central Trade Belt (4 systems, incl. Spice)
-  // - Green  (Emerald Syndicate)  : Southwest (3 systems)
-  // - Purple (Nebula Fleet)       : North Rim (3 systems)
-  // - Red    (Crimson Vanguard)   : East-Center (3 systems)
-  // - Pink   (Nova Collective)    : Far-East Frontier (3 systems)
-  // - Orange (Corsair Raiders)    : Southeast Badlands (3 systems)
-  // 20 systems have a single planet centered at (gw/2, gh/2); 5 rare systems have multiple planets.
-  const SYSTEMS_DATA = [
-    // ==================== OUTER COLONIES (Cyan — Northwest) ====================
-    {
-      id: 'veridian',
-      name: 'Veridian Drift',
-      faction: 'Cyan',
-      x: -295,
-      y: -135,
-      starColor: FACTION_HEX.Cyan,
-      description: 'A quiet glacial frontier on the outer northwestern rim, favored by long-range scouts and ice haulers.',
-      connections: ['frostgate', 'borealis'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Cairn',
-          img: 'img/planets/Sugar.png',
-          description: 'Cairn is a windswept glacial world whose deep canyons shelter Outer Colonies fuel depots and ice-mining rigs.',
-          settled: true,
-          fuelPrice: 52,
-          marketKey: 'ice',
-        }),
-      ],
-    },
-    {
-      id: 'frostgate',
-      name: 'Frostgate',
-      faction: 'Cyan',
-      x: -290,
-      y: -25,
-      starColor: FACTION_HEX.Cyan,
-      description: 'An icy customs waypoint linking the Outer Colonies heartland to Cobalt Federation trade lanes.',
-      connections: ['veridian', 'borealis', 'aegis'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Rime',
-          img: 'img/planets/Sugar.png',
-          description: 'Rime gleams beneath crystalline glaciers and orbital relay towers guiding convoys along the western frontier.',
-          settled: true,
-          fuelPrice: 55,
-          marketKey: 'ice',
-          priceDelta: 4,
-        }),
-      ],
-    },
-    {
-      id: 'borealis',
-      name: 'Borealis',
-      faction: 'Cyan',
-      x: -205,
-      y: -140,
-      starColor: FACTION_HEX.Cyan,
-      description: 'An aurora-lit colonial hub on the northern rim, exporting harvested volatiles and frontier ore.',
-      connections: ['veridian', 'frostgate', 'cobalt'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Tundra',
-          img: 'img/planets/Pepper.png',
-          description: 'Tundra hosts dome-covered frontier townships built over geothermal vents beneath brilliant polar auroras.',
-          settled: true,
-          fuelPrice: 58,
-          marketKey: 'mining',
-          priceDelta: -4,
-        }),
-      ],
-    },
-
-    // ==================== COBALT FEDERATION (Blue — West-Center) ====================
-    {
-      id: 'aegis',
-      name: 'Aegis Prime',
-      faction: 'Blue',
-      x: -175,
-      y: -45,
-      starColor: FACTION_HEX.Blue,
-      description: 'The fortified seat of the Cobalt Federation, anchored by twin worlds of shipyards and fleet academies.',
-      connections: ['frostgate', 'cobalt', 'bastion', 'spice'],
-      planets: [
-        makeOffsetPlanet({
-          name: 'Aegis I',
-          img: 'img/planets/Sugar.png',
-          description: 'Aegis I is the polished administrative capital of the Cobalt Federation, ringed by orbital defense docks.',
-          dx: -750,
-          dy: -550,
-          settled: true,
-          fuelPrice: 55,
-          marketKey: 'hightech',
-        }),
-        makeOffsetPlanet({
-          name: 'Foundry',
-          img: 'img/planets/Pepper.png',
-          description: 'Foundry supplies refined alloys and precision drive assemblies to the Federation navy.',
-          dx: 950,
-          dy: 650,
-          settled: true,
-          fuelPrice: 60,
-          marketKey: 'industrial',
-        }),
-      ],
-    },
-    {
-      id: 'cobalt',
-      name: 'Cobalt Reach',
-      faction: 'Blue',
-      x: -105,
-      y: -110,
-      starColor: FACTION_HEX.Blue,
-      description: 'A bustling Federation patrol corridor watching the northern border toward Nebula Fleet space.',
-      connections: ['borealis', 'aegis', 'aether', 'meridian'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Sentinel',
-          img: 'img/planets/Pepper.png',
-          description: 'Sentinel is a heavily monitored rocky world serving as a logistics base for northern Federation fleets.',
-          settled: true,
-          fuelPrice: 62,
-          marketKey: 'industrial',
-          priceDelta: 5,
-        }),
-      ],
-    },
-    {
-      id: 'bastion',
-      name: 'Bastion',
-      faction: 'Blue',
-      x: -195,
-      y: 55,
-      starColor: FACTION_HEX.Blue,
-      description: 'A southern Federation garrison system bridging Cobalt space with the Emerald Syndicate and Spice.',
-      connections: ['aegis', 'spice', 'verdant', 'jade'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Bulwark',
-          img: 'img/planets/Pepper.png',
-          description: 'Bulwark is a high-gravity armored world whose subterranean hangars refit convoy escorts.',
-          settled: true,
-          fuelPrice: 58,
-          marketKey: 'mining',
-          priceDelta: 6,
-        }),
-      ],
-    },
-
-    // ==================== SOLARIS GUILD (Gold — Central Trade Belt) ====================
-    {
-      id: 'spice',
-      name: 'Spice',
-      faction: 'Gold',
-      x: -75,
-      y: 15,
-      starColor: FACTION_HEX.Gold,
-      description: 'A bustling Solaris Guild trade hub anchored by the frozen port of Sugar and the rich mining worlds of Pepper.',
-      connections: ['aegis', 'bastion', 'meridian', 'aurum', 'helios'],
-      planets: basePlanets,
-    },
-    {
-      id: 'meridian',
-      name: 'Meridian',
-      faction: 'Gold',
-      x: -5,
-      y: -45,
-      starColor: FACTION_HEX.Gold,
-      description: 'A central clearinghouse along the core crossroads, where merchants from four empires exchange cargo.',
-      connections: ['cobalt', 'spice', 'aether', 'ironhold', 'aurum'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Exchange',
-          img: 'img/planets/Sugar.png',
-          description: 'Exchange is a gleaming commercial world run by Solaris Guild factors, bustling with bulk freighters.',
-          settled: true,
-          fuelPrice: 64,
-          marketKey: 'hightech',
-          priceDelta: -8,
-        }),
-      ],
-    },
-    {
-      id: 'aurum',
-      name: 'Aurum',
-      faction: 'Gold',
-      x: 15,
-      y: 25,
-      starColor: FACTION_HEX.Gold,
-      description: 'The golden banking capital of the Solaris Guild, radiating mercantile convoys in every direction.',
-      connections: ['spice', 'meridian', 'valkyr', 'cinder'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Gilded',
-          img: 'img/planets/Pepper.png',
-          description: 'Gilded sits beneath golden dust clouds, home to the Guild vault complexes and luxury markets.',
-          settled: true,
-          fuelPrice: 68,
-          marketKey: 'hightech',
-          priceDelta: 10,
-        }),
-      ],
-    },
-    {
-      id: 'helios',
-      name: 'Helios',
-      faction: 'Gold',
-      x: -90,
-      y: 95,
-      starColor: FACTION_HEX.Gold,
-      description: 'A sun-drenched southern trade station linking Solaris routes to Emerald agriculture and the Ember Rift.',
-      connections: ['spice', 'jade', 'canopy', 'ember'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Solaria',
-          img: 'img/planets/Sugar.png',
-          description: 'Solaria harvests abundant solar energy to power hydroponic trade depots for south-bound freighters.',
-          settled: true,
-          fuelPrice: 54,
-          marketKey: 'agri',
-          priceDelta: 5,
-        }),
-      ],
-    },
-
-    // ==================== EMERALD SYNDICATE (Green — Southwest) ====================
-    {
-      id: 'verdant',
-      name: 'Verdant',
-      faction: 'Green',
-      x: -275,
-      y: 130,
-      starColor: FACTION_HEX.Green,
-      description: 'A lush southwestern breadbasket system controlled by the Emerald Syndicate.',
-      connections: ['bastion', 'jade'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Bramble',
-          img: 'img/planets/Sugar.png',
-          description: 'Bramble is blanketed in biodome orchards and pharmaceutical labs supplying half the western galaxy.',
-          settled: true,
-          fuelPrice: 48,
-          marketKey: 'agri',
-          priceDelta: -5,
-        }),
-      ],
-    },
-    {
-      id: 'jade',
-      name: 'Jade Hollow',
-      faction: 'Green',
-      x: -180,
-      y: 145,
-      starColor: FACTION_HEX.Green,
-      description: 'The prosperous dual-world heart of the Emerald Syndicate, famous for botanical medicine and discreet brokers.',
-      connections: ['bastion', 'verdant', 'helios', 'canopy'],
-      planets: [
-        makeOffsetPlanet({
-          name: 'Jade Prime',
-          img: 'img/planets/Sugar.png',
-          description: 'Jade Prime houses the Syndicate council chambers amid terraced emerald agro-towers.',
-          dx: -850,
-          dy: 550,
-          settled: true,
-          fuelPrice: 50,
-          marketKey: 'agri',
-        }),
-        makeOffsetPlanet({
-          name: 'Moss',
-          img: 'img/planets/Pepper.png',
-          description: 'Moss is a humid mineral moon supplying trace elements to Syndicate bio-refineries.',
-          dx: 1000,
-          dy: -600,
-          settled: true,
-          fuelPrice: 58,
-          marketKey: 'mining',
-        }),
-      ],
-    },
-    {
-      id: 'canopy',
-      name: 'Canopy',
-      faction: 'Green',
-      x: -80,
-      y: 160,
-      starColor: FACTION_HEX.Green,
-      description: 'An eastern Syndicate border post standing watch against Corsair Raider incursions from Ember Rift.',
-      connections: ['jade', 'helios', 'ember'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Arbor',
-          img: 'img/planets/Pepper.png',
-          description: 'Arbor is a forested frontier colony whose fortified orbital ring screens incoming southern traffic.',
-          settled: true,
-          fuelPrice: 56,
-          marketKey: 'agri',
-          priceDelta: 8,
-        }),
-      ],
-    },
-
-    // ==================== NEBULA FLEET (Purple — North Rim) ====================
-    {
-      id: 'aether',
-      name: 'Aether Reach',
-      faction: 'Purple',
-      x: -5,
-      y: -145,
-      starColor: FACTION_HEX.Purple,
-      description: 'An astral Nebula Fleet crossroads known for unusually stable spacetime currents and deep-space observatories.',
-      connections: ['cobalt', 'meridian', 'umbra'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Aether Prime',
-          img: 'img/planets/Sugar.png',
-          description: 'Aether Prime orbits beneath pale auroras caused by nearby wormhole radiation. Its orbital observatories chart shifting transit corridors.',
-          settled: true,
-          fuelPrice: 68,
-          marketKey: 'hightech',
-        }),
-      ],
-    },
-    {
-      id: 'umbra',
-      name: 'Umbra Veil',
-      faction: 'Purple',
-      x: 95,
-      y: -150,
-      starColor: FACTION_HEX.Purple,
-      description: 'A shadowed nebula sanctuary housing the covert shipyards and research vaults of the Nebula Fleet.',
-      connections: ['aether', 'nyx', 'ironhold', 'crimson'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Vesper',
-          img: 'img/planets/Pepper.png',
-          description: 'Vesper is shrouded in ionized dust clouds that conceal Nebula Fleet sensor arrays and dark-matter labs.',
-          settled: true,
-          fuelPrice: 65,
-          marketKey: 'hightech',
-          priceDelta: -4,
-        }),
-      ],
-    },
-    {
-      id: 'nyx',
-      name: 'Nyx',
-      faction: 'Purple',
-      x: 195,
-      y: -140,
-      starColor: FACTION_HEX.Purple,
-      description: 'A serene northeastern border system linking the Nebula Fleet with their Nova Collective allies.',
-      connections: ['umbra', 'solstice'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Nocturne',
-          img: 'img/planets/Sugar.png',
-          description: 'Nocturne orbits a dim violet star, supplying rare cryogenics and optical components to allied fleets.',
-          settled: true,
-          fuelPrice: 70,
-          marketKey: 'ice',
-          priceDelta: 8,
-        }),
-      ],
-    },
-
-    // ==================== CRIMSON VANGUARD (Red — East-Center) ====================
-    {
-      id: 'ironhold',
-      name: 'Ironhold',
-      faction: 'Red',
-      x: 80,
-      y: -65,
-      starColor: FACTION_HEX.Red,
-      description: 'A bristling Crimson Vanguard forward staging system facing the central trade belt.',
-      connections: ['meridian', 'umbra', 'crimson', 'valkyr'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Anvil Rock',
-          img: 'img/planets/Pepper.png',
-          description: 'Anvil Rock is an ore-heavy fortress world whose surface foundries forge Vanguard armor plating.',
-          settled: true,
-          fuelPrice: 62,
-          marketKey: 'industrial',
-          priceDelta: -6,
-        }),
-      ],
-    },
-    {
-      id: 'crimson',
-      name: 'Crimson Spire',
-      faction: 'Red',
-      x: 170,
-      y: -50,
-      starColor: FACTION_HEX.Red,
-      description: 'The twin-world martial capital of the Crimson Vanguard, dominated by heavy drydocks and slag refineries.',
-      connections: ['ironhold', 'umbra', 'valkyr', 'solstice', 'kronos'],
-      planets: [
-        makeOffsetPlanet({
-          name: 'Spire Prime',
-          img: 'img/planets/Pepper2.png',
-          description: 'Spire Prime rises with towering basalt citadels where Vanguard commanders orchestrate frontier campaigns.',
-          dx: -900,
-          dy: -600,
-          settled: true,
-          fuelPrice: 64,
-          marketKey: 'industrial',
-        }),
-        makeOffsetPlanet({
-          name: 'Slag',
-          img: 'img/planets/Pepper.png',
-          description: 'Slag is a scarred strip-mined world feeding nonstop ore barges into Spire Prime.',
-          dx: 1050,
-          dy: 700,
-          settled: false,
-          fuelPrice: null,
-          marketKey: 'unsettled_volcanic',
-        }),
-      ],
-    },
-    {
-      id: 'valkyr',
-      name: 'Valkyr',
-      faction: 'Red',
-      x: 115,
-      y: 20,
-      starColor: FACTION_HEX.Red,
-      description: 'A contested southern Vanguard patrol hub guarding the approach from Corsair Raider badlands.',
-      connections: ['aurum', 'ironhold', 'crimson', 'cinder'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Redoubt',
-          img: 'img/planets/Pepper.png',
-          description: 'Redoubt is an austere military fuel depot frequented by Vanguard strike wings.',
-          settled: true,
-          fuelPrice: 66,
-          marketKey: 'mining',
-          priceDelta: 4,
-        }),
-      ],
-    },
-
-    // ==================== NOVA COLLECTIVE (Pink — Far-East Frontier) ====================
-    {
-      id: 'solstice',
-      name: 'Solstice',
-      faction: 'Pink',
-      x: 280,
-      y: -90,
-      starColor: FACTION_HEX.Pink,
-      description: 'A luminous northeastern collective colony celebrated for experimental optics and diplomatic salons.',
-      connections: ['nyx', 'crimson', 'kronos'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Lumen',
-          img: 'img/planets/Sugar.png',
-          description: 'Lumen sparkles beneath rings of reflective dust, home to Nova Collective synth-crystal artisans.',
-          settled: true,
-          fuelPrice: 72,
-          marketKey: 'hightech',
-          priceDelta: 6,
-        }),
-      ],
-    },
-    {
-      id: 'kronos',
-      name: 'Kronos Gate',
-      faction: 'Pink',
-      x: 285,
-      y: 5,
-      starColor: FACTION_HEX.Pink,
-      description: 'A remote eastern deep-space terminus administered by the Nova Collective at the edge of charted space.',
-      connections: ['solstice', 'crimson', 'prism'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Driftwood',
-          img: 'img/planets/Sugar.png',
-          description: 'Driftwood is a solitary ice-sheathed world whose quiet refueling station anchors the far eastern rim.',
-          settled: true,
-          fuelPrice: 78,
-          marketKey: 'ice',
-          priceDelta: 6,
-        }),
-      ],
-    },
-    {
-      id: 'prism',
-      name: 'Prism',
-      faction: 'Pink',
-      x: 265,
-      y: 95,
-      starColor: FACTION_HEX.Pink,
-      description: 'A southeastern Collective frontier outpost watching the raider-infested approaches of Scorch and Cinder.',
-      connections: ['kronos', 'cinder', 'scorch'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Refract',
-          img: 'img/planets/Pepper.png',
-          description: 'Refract is a crystalline canyon world whose shielded starport trades high-tech gear for frontier minerals.',
-          settled: true,
-          fuelPrice: 76,
-          marketKey: 'frontier',
-          priceDelta: -5,
-        }),
-      ],
-    },
-
-    // ==================== CORSAIR RAIDERS (Orange — Southeast Badlands) ====================
-    {
-      id: 'cinder',
-      name: 'Cinder Forge',
-      faction: 'Orange',
-      x: 105,
-      y: 105,
-      starColor: FACTION_HEX.Orange,
-      description: 'A scorched industrial system seized by Corsair Raiders, prized for volcanic heavy alloys and black-market salvage.',
-      connections: ['aurum', 'valkyr', 'prism', 'ember', 'scorch'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Basalt',
-          img: 'img/planets/Pepper2.png',
-          description: 'Basalt is a dark volcanic forge world where raider shipwrights temper heavy hull plating and strip captured hulls.',
-          settled: true,
-          fuelPrice: 82,
-          marketKey: 'mining',
-          priceDelta: -6,
-        }),
-      ],
-    },
-    {
-      id: 'ember',
-      name: 'Ember Rift',
-      faction: 'Orange',
-      x: 20,
-      y: 155,
-      starColor: FACTION_HEX.Orange,
-      description: 'A hazardous southern rift frequented by smugglers and Corsair ambush squadrons.',
-      connections: ['helios', 'canopy', 'cinder', 'scorch'],
-      planets: [
-        makeCenterPlanet({
-          name: 'Ashfall',
-          img: 'img/planets/Pepper2.png',
-          description: 'Ashfall smolders beneath ash-choked skies; independent captains dock quickly for cheap ore and rare crystals.',
-          settled: true,
-          fuelPrice: 88,
-          marketKey: 'frontier',
-        }),
-      ],
-    },
-    {
-      id: 'scorch',
-      name: 'Scorch',
-      faction: 'Orange',
-      x: 185,
-      y: 145,
-      starColor: FACTION_HEX.Orange,
-      description: 'The notorious twin-world stronghold of the Corsair Raiders, hidden deep in the southeastern badlands.',
-      connections: ['cinder', 'ember', 'prism'],
-      planets: [
-        makeOffsetPlanet({
-          name: 'Obsidian Outpost',
-          img: 'img/planets/Pepper2.png',
-          description: 'Obsidian Outpost clings to a fractured volcanic rock where bold captains trade contraband and exotic crystals.',
-          dx: 700,
-          dy: 500,
-          settled: true,
-          fuelPrice: 95,
-          marketKey: 'frontier',
-          priceDelta: 8,
-        }),
-        makeOffsetPlanet({
-          name: 'Caldera',
-          img: 'img/planets/Pepper2.png',
-          description: 'Caldera glows with rivers of molten rock; only desperate wildcatters skim crystals from its crust.',
-          dx: -950,
-          dy: -650,
-          settled: false,
-          fuelPrice: null,
-          marketKey: 'unsettled_volcanic',
-        }),
-      ],
-    },
-  ];
-
-  function getSystemById(id) {
-    return SYSTEMS_DATA.find((s) => s.id === id) || null;
-  }
-
   // Deterministic hash in [-1, 1] from a string seed
   function hashToSignedUnit(seed) {
     let h = 2166136261;
@@ -759,6 +142,473 @@
     }
     const norm = ((h >>> 0) % 10000) / 10000; // [0, 1)
     return norm * 2 - 1; // [-1, 1)
+  }
+
+  function makeMarket(templateKey, seed) {
+    const base = MARKET_TEMPLATES[templateKey] || MARKET_TEMPLATES.industrial;
+    return base.map((item) => {
+      const pctJitter = hashToSignedUnit(`${seed}:${item.goodId}`) * 0.1;
+      const adjustedPrice = Math.max(10, Math.round(item.price * (1 + pctJitter)));
+      return {
+        goodId: item.goodId,
+        price: adjustedPrice,
+        quantity: item.quantity,
+      };
+    });
+  }
+
+  function makeCenterPlanet({ name, img, description, settled = true, fuelPrice = 60, marketKey = 'industrial', seed = name }) {
+    return {
+      name,
+      img,
+      description,
+      x: gw / 2,
+      y: gh / 2,
+      radius: 100,
+      settled,
+      fuelPrice: settled ? fuelPrice : null,
+      market: makeMarket(marketKey, seed),
+    };
+  }
+
+  function makeOffsetPlanet({ name, img, description, dx, dy, settled = true, fuelPrice = 60, marketKey = 'industrial', seed = name }) {
+    return {
+      name,
+      img,
+      description,
+      x: gw / 2 + dx,
+      y: gh / 2 + dy,
+      radius: 100,
+      settled,
+      fuelPrice: settled ? fuelPrice : null,
+      market: makeMarket(marketKey, seed),
+    };
+  }
+
+  const DEFAULT_SYSTEM_ID = 'spice';
+
+  // 75-system staggered hex constellation (rows: 10, 11, 11, 11, 11, 11, 10 = 75):
+  // - Cyan   (Outer Colonies)    : 9 systems  (Northwest Rim)
+  // - Purple (Nebula Fleet)      : 9 systems  (North Rim)
+  // - Blue   (Cobalt Federation) : 10 systems (West-Center)
+  // - Gold   (Solaris Guild)     : 10 systems (Central Trade Belt, incl. Spice)
+  // - Red    (Crimson Vanguard)  : 10 systems (East-Center)
+  // - Pink   (Nova Collective)   : 9 systems  (Far-East Frontier)
+  // - Green  (Emerald Syndicate) : 9 systems  (Southwest)
+  // - Orange (Corsair Raiders)   : 9 systems  (Southeast Badlands)
+  //
+  // Multi-planet systems are rare (8 of 75 = 10.7%, one capital per faction);
+  // 67 of 75 (89.3%) have a single planet directly centered at (gw / 2, gh / 2).
+  //
+  // Each row entry: [id, name, faction, planetName, imgKey, marketKey, fuelPrice]
+  // imgKey: 'S' = Sugar.png, 'P' = Pepper.png, 'V' = Pepper2.png
+  const IMG_BY_KEY = {
+    S: 'img/planets/Sugar.png',
+    P: 'img/planets/Pepper.png',
+    V: 'img/planets/Pepper2.png',
+  };
+
+  const SYSTEM_ROWS = [
+    // Row 0 (10 systems — North Rim: 3 Cyan, 5 Purple, 2 Pink)
+    [
+      ['veridian', 'Veridian', 'Cyan', 'Cairn', 'S', 'ice', 52],
+      ['borealis', 'Borealis', 'Cyan', 'Tundra', 'P', 'mining', 56],
+      ['glacier', 'Glacier', 'Cyan', 'Flint Ice', 'S', 'ice', 54],
+      ['aether', 'Aether', 'Purple', 'Aether Prime', 'S', 'hightech', 68],
+      ['umbra', 'Umbra', 'Purple', 'Vesper', 'P', 'hightech', 66],
+      ['nyx', 'Nyx', 'Purple', 'Nocturne', 'S', 'ice', 70],
+      ['vespera', 'Vespera', 'Purple', 'Dusk', 'P', 'hightech', 68],
+      ['eclipse', 'Eclipse', 'Purple', 'Penumbra', 'V', 'frontier', 72],
+      ['solstice', 'Solstice', 'Pink', 'Lumen', 'S', 'hightech', 72],
+      ['aurora', 'Aurora', 'Pink', 'Gleam', 'S', 'hightech', 74],
+    ],
+    // Row 1 (11 systems — Upper: 3 Cyan, 1 Blue, 4 Purple, 1 Red, 2 Pink)
+    [
+      ['frostgate', 'Frostgate', 'Cyan', 'Rime', 'S', 'ice', 55],
+      ['polar', 'Polaris', 'Cyan', 'Whitecap', 'S', 'ice', 53],
+      ['kestrel', 'Kestrel', 'Cyan', 'Perch', 'P', 'mining', 58],
+      ['cobalt', 'Cobalt', 'Blue', 'Sentinel', 'P', 'industrial', 62],
+      ['nebula', 'Nebula', 'Purple', 'Wisp', 'S', 'hightech', 67],
+      ['shroud', 'Shroud', 'Purple', 'Mistral', 'P', 'hightech', 69],
+      ['mirage', 'Mirage', 'Purple', 'Phantasm', 'S', 'frontier', 71],
+      ['void', 'Voidwatch', 'Purple', 'Nullpost', 'V', 'mining', 73],
+      ['ironhold', 'Ironhold', 'Red', 'Anvil Rock', 'P', 'industrial', 62],
+      ['zenith', 'Zenith', 'Pink', 'Crest', 'S', 'hightech', 70],
+      ['corona', 'Corona', 'Pink', 'Halo', 'P', 'industrial', 74],
+    ],
+    // Row 2 (11 systems — Mid-Upper: 3 Cyan, 3 Blue, 3 Red, 2 Pink)
+    [
+      ['drift', 'Drift', 'Cyan', 'Sleet', 'S', 'ice', 56],
+      ['tundra', 'Tundria', 'Cyan', 'Permafrost', 'P', 'mining', 59],
+      ['cryos', 'Cryos', 'Cyan', 'Shard', 'S', 'ice', 55],
+      ['aegis', 'Aegis', 'Blue', 'Aegis I', 'S', 'hightech', 55],
+      ['vanguard_w', 'Ward', 'Blue', 'Watchtower', 'P', 'industrial', 60],
+      ['trident', 'Trident', 'Blue', 'Tine', 'P', 'industrial', 61],
+      ['anvil_s', 'Forgegate', 'Red', 'Temper', 'P', 'industrial', 63],
+      ['crimson', 'Crimson', 'Red', 'Spire Prime', 'V', 'industrial', 64],
+      ['rampart', 'Rampart', 'Red', 'Parapet', 'P', 'mining', 65],
+      ['kronos', 'Kronos', 'Pink', 'Driftwood', 'S', 'ice', 76],
+      ['luster', 'Luster', 'Pink', 'Sheen', 'S', 'hightech', 74],
+    ],
+    // Row 3 (11 systems — Center: 3 Blue, 3 Gold, 3 Red, 2 Pink)
+    [
+      ['harbor', 'Harbor', 'Blue', 'Anchorage', 'S', 'agri', 54],
+      ['bastion', 'Bastion', 'Blue', 'Bulwark', 'P', 'mining', 58],
+      ['citadel', 'Citadel', 'Blue', 'Keep', 'P', 'industrial', 60],
+      ['spice', 'Spice', 'Gold', 'Sugar', 'S', 'hightech', 50],
+      ['meridian', 'Meridian', 'Gold', 'Exchange', 'S', 'hightech', 64],
+      ['aurum', 'Aurum', 'Gold', 'Gilded', 'P', 'hightech', 68],
+      ['valkyr', 'Valkyr', 'Red', 'Redoubt', 'P', 'mining', 66],
+      ['halberd', 'Halberd', 'Red', 'Pike', 'V', 'mining', 67],
+      ['saber', 'Saber', 'Red', 'Edge', 'P', 'industrial', 64],
+      ['prism', 'Prism', 'Pink', 'Refract', 'P', 'frontier', 76],
+      ['opal', 'Opaline', 'Pink', 'Iridesce', 'S', 'hightech', 75],
+    ],
+    // Row 4 (11 systems — Mid-Lower: 3 Blue, 4 Gold, 3 Red, 1 Pink)
+    [
+      ['mariner', 'Mariner', 'Blue', 'Beacon', 'S', 'agri', 56],
+      ['shield', 'Shieldwall', 'Blue', 'Garrison', 'P', 'industrial', 59],
+      ['corsica', 'Corsica', 'Blue', 'Portage', 'S', 'agri', 57],
+      ['helios', 'Helios', 'Gold', 'Solaria', 'S', 'agri', 54],
+      ['bullion', 'Bullion', 'Gold', 'Ingot', 'P', 'mining', 62],
+      ['sovereign', 'Sovereign', 'Gold', 'Mint', 'S', 'hightech', 66],
+      ['treasury', 'Treasury', 'Gold', 'Vault', 'P', 'industrial', 65],
+      ['talon', 'Talon', 'Red', 'Claw', 'V', 'mining', 68],
+      ['bastille', 'Bastille', 'Red', 'Barricade', 'P', 'industrial', 66],
+      ['pyre', 'Pyre', 'Red', 'Emberstone', 'V', 'mining', 69],
+      ['radiant', 'Radiant', 'Pink', 'Beacon IX', 'S', 'frontier', 78],
+    ],
+    // Row 5 (11 systems — Lower: 4 Green, 3 Gold, 4 Orange)
+    [
+      ['verdant', 'Verdant', 'Green', 'Bramble', 'S', 'agri', 48],
+      ['jade', 'Jade', 'Green', 'Jade Prime', 'S', 'agri', 50],
+      ['canopy', 'Canopy', 'Green', 'Arbor', 'P', 'agri', 54],
+      ['briar', 'Briar', 'Green', 'Thorn', 'P', 'mining', 56],
+      ['caravan', 'Caravan', 'Gold', 'Waystation', 'S', 'agri', 58],
+      ['bazaar', 'Bazaar', 'Gold', 'Souk', 'P', 'hightech', 60],
+      ['crossroad', 'Crossroad', 'Gold', 'Junction', 'P', 'industrial', 62],
+      ['cinder', 'Cinder', 'Orange', 'Basalt', 'V', 'mining', 82],
+      ['scorch', 'Scorch', 'Orange', 'Obsidian Outpost', 'V', 'frontier', 92],
+      ['furnace', 'Furnace', 'Orange', 'Crucible', 'V', 'mining', 86],
+      ['slag_rim', 'Slagrim', 'Orange', 'Clinker', 'V', 'frontier', 90],
+    ],
+    // Row 6 (10 systems — South Rim: 5 Green, 5 Orange)
+    [
+      ['clover', 'Clover', 'Green', 'Meadow', 'S', 'agri', 49],
+      ['fern', 'Fernwood', 'Green', 'Frond', 'S', 'agri', 51],
+      ['willow', 'Willow', 'Green', 'Grove', 'P', 'agri', 52],
+      ['moss_s', 'Mossvale', 'Green', 'Lichen', 'S', 'agri', 53],
+      ['thicket', 'Thicket', 'Green', 'Bough', 'P', 'mining', 55],
+      ['ember', 'Ember', 'Orange', 'Ashfall', 'V', 'frontier', 88],
+      ['ash', 'Ashen', 'Orange', 'Soot', 'V', 'mining', 85],
+      ['magma', 'Magma', 'Orange', 'Caldera II', 'V', 'frontier', 91],
+      ['brimstone', 'Brimstone', 'Orange', 'Sulfur', 'V', 'mining', 89],
+      ['abyss', 'Abyssal', 'Orange', 'Riftrock', 'V', 'frontier', 95],
+    ],
+  ];
+
+  // Rare multi-planet capital systems (8 of 75 = 10.7%; the other 67 have 1 centered planet)
+  const MULTI_PLANET_OVERRIDES = {
+    spice: basePlanets,
+    veridian: [
+      makeOffsetPlanet({
+        name: 'Cairn',
+        img: IMG_BY_KEY.S,
+        description: 'Cairn is a windswept glacial capital whose deep canyons shelter Outer Colonies shipyards and fuel depots.',
+        dx: -750,
+        dy: -500,
+        settled: true,
+        fuelPrice: 52,
+        marketKey: 'ice',
+        seed: 'veridian:cairn',
+      }),
+      makeOffsetPlanet({
+        name: 'Hoarfrost',
+        img: IMG_BY_KEY.S,
+        description: 'Hoarfrost is an unsettled outer glacier moon rich in pure water ice.',
+        dx: 950,
+        dy: 620,
+        settled: false,
+        fuelPrice: null,
+        marketKey: 'unsettled_ice',
+        seed: 'veridian:hoarfrost',
+      }),
+    ],
+    aegis: [
+      makeOffsetPlanet({
+        name: 'Aegis I',
+        img: IMG_BY_KEY.S,
+        description: 'Aegis I is the polished administrative capital of the Cobalt Federation, ringed by orbital defense docks.',
+        dx: -750,
+        dy: -550,
+        settled: true,
+        fuelPrice: 55,
+        marketKey: 'hightech',
+        seed: 'aegis:aegis1',
+      }),
+      makeOffsetPlanet({
+        name: 'Foundry',
+        img: IMG_BY_KEY.P,
+        description: 'Foundry supplies refined alloys and precision drive assemblies to the Federation navy.',
+        dx: 950,
+        dy: 650,
+        settled: true,
+        fuelPrice: 60,
+        marketKey: 'industrial',
+        seed: 'aegis:foundry',
+      }),
+    ],
+    jade: [
+      makeOffsetPlanet({
+        name: 'Jade Prime',
+        img: IMG_BY_KEY.S,
+        description: 'Jade Prime houses the Emerald Syndicate council chambers amid terraced agro-towers.',
+        dx: -850,
+        dy: 550,
+        settled: true,
+        fuelPrice: 50,
+        marketKey: 'agri',
+        seed: 'jade:prime',
+      }),
+      makeOffsetPlanet({
+        name: 'Moss',
+        img: IMG_BY_KEY.P,
+        description: 'Moss is a humid mineral moon supplying trace elements to Syndicate bio-refineries.',
+        dx: 1000,
+        dy: -600,
+        settled: true,
+        fuelPrice: 58,
+        marketKey: 'mining',
+        seed: 'jade:moss',
+      }),
+    ],
+    aether: [
+      makeOffsetPlanet({
+        name: 'Aether Prime',
+        img: IMG_BY_KEY.S,
+        description: 'Aether Prime orbits beneath pale auroras, home to Nebula Fleet astrogation academies.',
+        dx: -700,
+        dy: -580,
+        settled: true,
+        fuelPrice: 68,
+        marketKey: 'hightech',
+        seed: 'aether:prime',
+      }),
+      makeOffsetPlanet({
+        name: 'Observatory IV',
+        img: IMG_BY_KEY.P,
+        description: 'Observatory IV is a dense mineral moon dotted with deep-space telemetry arrays.',
+        dx: 900,
+        dy: 540,
+        settled: true,
+        fuelPrice: 64,
+        marketKey: 'mining',
+        seed: 'aether:obs4',
+      }),
+    ],
+    crimson: [
+      makeOffsetPlanet({
+        name: 'Spire Prime',
+        img: IMG_BY_KEY.V,
+        description: 'Spire Prime rises with basalt citadels where Crimson Vanguard commanders orchestrate frontier campaigns.',
+        dx: -900,
+        dy: -600,
+        settled: true,
+        fuelPrice: 64,
+        marketKey: 'industrial',
+        seed: 'crimson:spire',
+      }),
+      makeOffsetPlanet({
+        name: 'Slag',
+        img: IMG_BY_KEY.P,
+        description: 'Slag is a scarred strip-mined world feeding nonstop ore barges into Spire Prime.',
+        dx: 1050,
+        dy: 700,
+        settled: false,
+        fuelPrice: null,
+        marketKey: 'unsettled_volcanic',
+        seed: 'crimson:slag',
+      }),
+    ],
+    solstice: [
+      makeOffsetPlanet({
+        name: 'Lumen',
+        img: IMG_BY_KEY.S,
+        description: 'Lumen sparkles beneath reflective dust rings, serving as the diplomatic capital of the Nova Collective.',
+        dx: -780,
+        dy: -480,
+        settled: true,
+        fuelPrice: 72,
+        marketKey: 'hightech',
+        seed: 'solstice:lumen',
+      }),
+      makeOffsetPlanet({
+        name: 'Chroma',
+        img: IMG_BY_KEY.P,
+        description: 'Chroma supplies rare prism silicates and industrial optics to Collective starports.',
+        dx: 880,
+        dy: 610,
+        settled: true,
+        fuelPrice: 74,
+        marketKey: 'industrial',
+        seed: 'solstice:chroma',
+      }),
+    ],
+    scorch: [
+      makeOffsetPlanet({
+        name: 'Obsidian Outpost',
+        img: IMG_BY_KEY.V,
+        description: 'Obsidian Outpost clings to a fractured volcanic rock where bold captains trade contraband and exotic crystals.',
+        dx: 700,
+        dy: 500,
+        settled: true,
+        fuelPrice: 95,
+        marketKey: 'frontier',
+        seed: 'scorch:obsidian',
+      }),
+      makeOffsetPlanet({
+        name: 'Caldera',
+        img: IMG_BY_KEY.V,
+        description: 'Caldera glows with rivers of molten rock; only desperate wildcatters skim crystals from its crust.',
+        dx: -950,
+        dy: -650,
+        settled: false,
+        fuelPrice: null,
+        marketKey: 'unsettled_volcanic',
+        seed: 'scorch:caldera',
+      }),
+    ],
+  };
+
+  // Build 75 systems with clean hex-staggered positions + gentle deterministic organic jitter
+  const COL_SPACING = 94;
+  const ROW_SPACING = 82;
+  const gridLookup = []; // gridLookup[r][c] = system object
+  const SYSTEMS_DATA = [];
+
+  for (let r = 0; r < SYSTEM_ROWS.length; r++) {
+    const row = SYSTEM_ROWS[r];
+    gridLookup[r] = [];
+    const rowCenterOffset = (row.length - 1) / 2;
+    const staggerX = (r % 2 === 1) ? 0 : 0; // 10-11-11-11-11-11-10 already shifts row 0 & 6 by half-col; add subtle alternating wave
+    const waveX = (r % 2 === 1) ? 14 : -14;
+
+    for (let c = 0; c < row.length; c++) {
+      const [id, name, faction, planetName, imgKey, marketKey, fuelPrice] = row[c];
+      const baseX = (c - rowCenterOffset) * COL_SPACING + staggerX + waveX;
+      const baseY = (r - 3) * ROW_SPACING;
+      const jitterX = Math.round(hashToSignedUnit(`${id}:jx`) * 12);
+      const jitterY = Math.round(hashToSignedUnit(`${id}:jy`) * 9);
+
+      const factionFlavor = FACTION_DESC_FLAVOR[faction] || 'a charted star system';
+      const multiPlanets = MULTI_PLANET_OVERRIDES[id];
+      const planets = multiPlanets
+        ? multiPlanets
+        : [
+            makeCenterPlanet({
+              name: planetName,
+              img: IMG_BY_KEY[imgKey] || IMG_BY_KEY.P,
+              description: `${planetName} anchors the ${name} system, ${factionFlavor}.`,
+              settled: true,
+              fuelPrice,
+              marketKey,
+              seed: `${id}:${planetName}`,
+            }),
+          ];
+
+      const sysObj = {
+        id,
+        name,
+        faction,
+        x: Math.round(baseX + jitterX),
+        y: Math.round(baseY + jitterY),
+        starColor: FACTION_HEX[faction] || '#fbbf24',
+        description: id === 'spice'
+          ? 'A bustling Solaris Guild trade hub anchored by the frozen port of Sugar and the rich mining worlds of Pepper.'
+          : `${name} is ${factionFlavor}, linked to neighboring systems by charted wormhole corridors.`,
+        connections: [],
+        planets,
+      };
+
+      gridLookup[r][c] = sysObj;
+      SYSTEMS_DATA.push(sysObj);
+    }
+  }
+
+  // Connect planar hyperlanes on the 7-row lattice:
+  // - Guarantees zero crossing edges, full 75-system connectivity, and contiguous faction territories.
+  function linkSystems(a, b) {
+    if (!a || !b || a === b) return;
+    if (!a.connections.includes(b.id)) a.connections.push(b.id);
+    if (!b.connections.includes(a.id)) b.connections.push(a.id);
+  }
+
+  for (let r = 0; r < gridLookup.length; r++) {
+    const row = gridLookup[r];
+    for (let c = 0; c < row.length; c++) {
+      const cur = row[c];
+      // Horizontal connection to right neighbor (keep most intra-faction links and select border links)
+      if (c + 1 < row.length) {
+        const right = row[c + 1];
+        const sameFaction = cur.faction === right.faction;
+        const hashVal = hashToSignedUnit(`h:${cur.id}:${right.id}`);
+        if (sameFaction || hashVal > -0.35) {
+          linkSystems(cur, right);
+        }
+      }
+
+      // Vertical / staggered connection to row below (planar triangulation subset without X-crossings)
+      if (r + 1 < gridLookup.length) {
+        const nextRow = gridLookup[r + 1];
+        if (row.length === nextRow.length) {
+          // Direct vertical link (always planar)
+          const down = nextRow[c];
+          const sameFaction = cur.faction === down.faction;
+          const hashVal = hashToSignedUnit(`v:${cur.id}:${down.id}`);
+          if (sameFaction || hashVal > -0.25) {
+            linkSystems(cur, down);
+          }
+          // One-sided diagonal on alternating cells (strictly planar: never crosses another diagonal!)
+          if ((r + c) % 2 === 0 && c + 1 < nextRow.length) {
+            const diagR = nextRow[c + 1];
+            if (cur.faction === diagR.faction && hashToSignedUnit(`dr:${cur.id}:${diagR.id}`) > 0.1) {
+              linkSystems(cur, diagR);
+            }
+          }
+        } else if (row.length < nextRow.length) {
+          // 10 -> 11 (row 0 -> row 1): cur[c] sits cleanly between nextRow[c] and nextRow[c+1]
+          const downL = nextRow[c];
+          const downR = nextRow[c + 1];
+          if (cur.faction === downL.faction || hashToSignedUnit(`dl:${cur.id}:${downL.id}`) > -0.2) {
+            linkSystems(cur, downL);
+          }
+          if (cur.faction === downR.faction || hashToSignedUnit(`dr:${cur.id}:${downR.id}`) > 0.15) {
+            linkSystems(cur, downR);
+          }
+        } else {
+          // 11 -> 10 (row 5 -> row 6): nextRow[c] sits between cur[c] and cur[c+1]
+          if (c < nextRow.length) {
+            const downR = nextRow[c];
+            if (cur.faction === downR.faction || hashToSignedUnit(`dr:${cur.id}:${downR.id}`) > -0.2) {
+              linkSystems(cur, downR);
+            }
+          }
+          if (c - 1 >= 0) {
+            const downL = nextRow[c - 1];
+            if (cur.faction === downL.faction && hashToSignedUnit(`dl:${cur.id}:${downL.id}`) > -0.1) {
+              linkSystems(cur, downL);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Ensure Blue's western corridor (aegis [2,3] <-> citadel [3,2]) connects cleanly without crossings
+  linkSystems(gridLookup[2][3], gridLookup[3][2]);
+
+  function getSystemById(id) {
+    return SYSTEMS_DATA.find((s) => s.id === id) || null;
   }
 
   /**
