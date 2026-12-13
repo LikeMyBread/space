@@ -11,6 +11,8 @@ const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
 assert(html.includes('id="pause-tab-diplomacy"'), 'index.html must include #pause-tab-diplomacy tab button');
 assert(html.includes('id="pause-panel-diplomacy"'), 'index.html must include #pause-panel-diplomacy panel');
 assert(html.includes('id="diplomacy-table"'), 'index.html must include #diplomacy-table');
+assert(!html.includes('diplomacy-header-row'), 'index.html must not include diplomacy-header-row');
+assert(!html.includes('pause-modal-subtitle'), 'index.html must not include pause-modal-subtitle');
 assert(html.includes('./data/diplomacy.js'), 'index.html must load ./data/diplomacy.js');
 console.log('✓ index.html contains Diplomacy tab button, panel, table, and script tag');
 

@@ -1049,13 +1049,6 @@
       display: none;
     }
 
-    .pause-modal-subtitle {
-      font-size: 12px;
-      color: #94a3b8;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-    }
-
     .pause-bindings-list {
       display: flex;
       flex-direction: column;
@@ -1161,50 +1154,6 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 11px;
       color: #38bdf8;
-    }
-
-    .diplomacy-header-row {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .diplomacy-legend {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-
-    .diplomacy-legend-pill {
-      padding: 2px 7px;
-      border-radius: 4px;
-      border: 1px solid transparent;
-      font-weight: 700;
-    }
-
-    .diplomacy-legend-pill.status-war {
-      color: #fca5a5;
-      background: rgba(153, 27, 27, 0.35);
-      border-color: rgba(248, 113, 113, 0.45);
-    }
-
-    .diplomacy-legend-pill.status-peace {
-      color: #cbd5e1;
-      background: rgba(51, 65, 85, 0.35);
-      border-color: rgba(148, 163, 184, 0.35);
-    }
-
-    .diplomacy-legend-pill.status-allies {
-      color: #86efac;
-      background: rgba(20, 83, 45, 0.35);
-      border-color: rgba(74, 222, 128, 0.45);
     }
 
     .diplomacy-table-wrap {
@@ -1638,7 +1587,6 @@
             <button id="pause-tab-diplomacy" class="pause-tab-btn" type="button" role="tab" data-tab="diplomacy">Diplomacy</button>
           </div>
           <div id="pause-panel-controls" class="pause-tab-panel" role="tabpanel">
-            <div class="pause-modal-subtitle">Flight & Tactical Controls</div>
             <div class="pause-bindings-list">
               <div class="binding-row">
                 <span class="binding-action">Thrust Forward</span>
@@ -1710,14 +1658,6 @@
             </div>
           </div>
           <div id="pause-panel-diplomacy" class="pause-tab-panel hidden" role="tabpanel">
-            <div class="diplomacy-header-row">
-              <div class="pause-modal-subtitle">Galactic Faction Relations (-100 to +100)</div>
-              <div class="diplomacy-legend">
-                <span class="diplomacy-legend-pill status-war">War</span>
-                <span class="diplomacy-legend-pill status-peace">Peace</span>
-                <span class="diplomacy-legend-pill status-allies">Allies</span>
-              </div>
-            </div>
             <div class="diplomacy-table-wrap">
               <table id="diplomacy-table" class="diplomacy-table" aria-label="Faction Diplomacy Matrix"></table>
             </div>
