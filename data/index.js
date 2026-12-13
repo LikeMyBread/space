@@ -55,8 +55,11 @@
     SYSTEMS_DATA: (typeof globalThis !== 'undefined' && globalThis.SYSTEMS_DATA) || [],
     DEFAULT_SYSTEM_ID: (typeof globalThis !== 'undefined' && globalThis.DEFAULT_SYSTEM_ID) || 'spice',
     FACTION_PAINTS: (typeof globalThis !== 'undefined' && globalThis.FACTION_PAINTS) || [],
+    PLAYER_DIPLOMACY_ID: (typeof globalThis !== 'undefined' && globalThis.PLAYER_DIPLOMACY_ID) || 'Player',
     DIPLOMACY_STATUS: (typeof globalThis !== 'undefined' && globalThis.DIPLOMACY_STATUS) || {},
+    PLAYER_STANDING: (typeof globalThis !== 'undefined' && globalThis.PLAYER_STANDING) || {},
     INITIAL_DIPLOMACY_PAIRS: (typeof globalThis !== 'undefined' && globalThis.INITIAL_DIPLOMACY_PAIRS) || [],
+    INITIAL_PLAYER_RELATIONS: (typeof globalThis !== 'undefined' && globalThis.INITIAL_PLAYER_RELATIONS) || [],
     ASSET_PATHS: (typeof globalThis !== 'undefined' && globalThis.ASSET_PATHS) || [],
   };
 });

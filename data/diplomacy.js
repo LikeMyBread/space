@@ -1,8 +1,10 @@
 'use strict';
 
 /**
- * Faction diplomacy definitions: initial bilateral relations (-100 to 100)
- * and diplomatic statuses (war, peace, allies), plus symmetric state helpers.
+ * Faction & Player diplomacy definitions:
+ * - Faction-vs-faction bilateral relations (-100 to 100) with statuses: war, peace, allies.
+ * - Player-vs-faction bilateral relations (-100 to 100) with standings:
+ *   Hero / Member (mutually exclusive) -> Respected -> Unknown -> Distrusted -> Wanted -> Hunted.
  */
 (function (root, factory) {
   const exported = factory();
@@ -19,10 +21,28 @@
   const DIPLOMACY_MIN_SCORE = -100;
   const DIPLOMACY_MAX_SCORE = 100;
 
+  const PLAYER_DIPLOMACY_ID = 'Player';
+  const PLAYER_DIPLOMACY_ENTITY = {
+    name: PLAYER_DIPLOMACY_ID,
+    label: 'Player',
+    hex: '#38bdf8',
+    isPlayer: true,
+  };
+
   const DIPLOMACY_STATUS = {
     WAR: 'war',
     PEACE: 'peace',
     ALLIES: 'allies',
+  };
+
+  const PLAYER_STANDING = {
+    HERO: 'hero',
+    MEMBER: 'member',
+    RESPECTED: 'respected',
+    UNKNOWN: 'unknown',
+    DISTRUSTED: 'distrusted',
+    WANTED: 'wanted',
+    HUNTED: 'hunted',
   };
 
   const VALID_DIPLOMACY_STATUSES = new Set([
@@ -31,10 +51,24 @@
     DIPLOMACY_STATUS.ALLIES,
   ]);
 
+  const VALID_PLAYER_STANDINGS = new Set([
+    PLAYER_STANDING.HERO,
+    PLAYER_STANDING.MEMBER,
+    PLAYER_STANDING.RESPECTED,
+    PLAYER_STANDING.UNKNOWN,
+    PLAYER_STANDING.DISTRUSTED,
+    PLAYER_STANDING.WANTED,
+    PLAYER_STANDING.HUNTED,
+  ]);
+
   function clampDiplomacyScore(score) {
     const num = Number(score);
     if (!Number.isFinite(num)) return 0;
     return Math.max(DIPLOMACY_MIN_SCORE, Math.min(DIPLOMACY_MAX_SCORE, Math.round(num)));
+  }
+
+  function isPlayerPair(nameA, nameB) {
+    return nameA === PLAYER_DIPLOMACY_ID || nameB === PLAYER_DIPLOMACY_ID;
   }
 
   function getDefaultStatusForScore(score) {
@@ -44,11 +78,34 @@
     return DIPLOMACY_STATUS.PEACE;
   }
 
+  /**
+   * Maps a player-faction relationship score (-100..100) to standing text.
+   * 'hero' and 'member' are mutually exclusive top standings.
+   */
+  function getPlayerStandingForScore(score, isMember = false) {
+    const s = clampDiplomacyScore(score);
+    if (s <= -75) return PLAYER_STANDING.HUNTED;
+    if (s <= -40) return PLAYER_STANDING.WANTED;
+    if (s <= -15) return PLAYER_STANDING.DISTRUSTED;
+    if (s < 20) return PLAYER_STANDING.UNKNOWN;
+    if (s < 75) return PLAYER_STANDING.RESPECTED;
+    return isMember ? PLAYER_STANDING.MEMBER : PLAYER_STANDING.HERO;
+  }
+
   function formatDiplomacyStatusLabel(status) {
-    if (status === DIPLOMACY_STATUS.WAR) return 'War';
-    if (status === DIPLOMACY_STATUS.ALLIES) return 'Allies';
-    if (status === DIPLOMACY_STATUS.PEACE) return 'Peace';
-    return 'Peace';
+    switch (status) {
+      case DIPLOMACY_STATUS.WAR: return 'War';
+      case DIPLOMACY_STATUS.ALLIES: return 'Allies';
+      case DIPLOMACY_STATUS.PEACE: return 'Peace';
+      case PLAYER_STANDING.HERO: return 'Hero';
+      case PLAYER_STANDING.MEMBER: return 'Member';
+      case PLAYER_STANDING.RESPECTED: return 'Respected';
+      case PLAYER_STANDING.UNKNOWN: return 'Unknown';
+      case PLAYER_STANDING.DISTRUSTED: return 'Distrusted';
+      case PLAYER_STANDING.WANTED: return 'Wanted';
+      case PLAYER_STANDING.HUNTED: return 'Hunted';
+      default: return 'Peace';
+    }
   }
 
   // Initial pairwise faction relationships (symmetric: key order does not matter).
@@ -97,21 +154,40 @@
     ['Orange', 'Pink', -60, DIPLOMACY_STATUS.WAR],
   ];
 
-  function createInitialDiplomacyState(factions) {
+  // Initial Player-vs-Faction standings (symmetric on Player row & Player column).
+  const INITIAL_PLAYER_RELATIONS = [
+    ['Red', -25, PLAYER_STANDING.DISTRUSTED],
+    ['Blue', 0, PLAYER_STANDING.UNKNOWN],
+    ['Green', 10, PLAYER_STANDING.UNKNOWN],
+    ['Gold', 0, PLAYER_STANDING.UNKNOWN],
+    ['Purple', 0, PLAYER_STANDING.UNKNOWN],
+    ['Cyan', 30, PLAYER_STANDING.RESPECTED],
+    ['Orange', -50, PLAYER_STANDING.WANTED],
+    ['Pink', 0, PLAYER_STANDING.UNKNOWN],
+  ];
+
+  function getDiplomacyEntities(factions) {
     const list = Array.isArray(factions)
       ? factions
       : (typeof globalThis !== 'undefined' && Array.isArray(globalThis.FACTION_PAINTS) ? globalThis.FACTION_PAINTS : []);
+    return [PLAYER_DIPLOMACY_ENTITY, ...list];
+  }
+
+  function createInitialDiplomacyState(factions) {
+    const entities = getDiplomacyEntities(factions);
     const state = {};
 
-    for (let i = 0; i < list.length; i++) {
-      const nameA = typeof list[i] === 'string' ? list[i] : list[i].name;
+    for (let i = 0; i < entities.length; i++) {
+      const nameA = typeof entities[i] === 'string' ? entities[i] : entities[i].name;
       if (!nameA) continue;
       state[nameA] = {};
-      for (let j = 0; j < list.length; j++) {
-        const nameB = typeof list[j] === 'string' ? list[j] : list[j].name;
+      for (let j = 0; j < entities.length; j++) {
+        const nameB = typeof entities[j] === 'string' ? entities[j] : entities[j].name;
         if (!nameB) continue;
         if (nameA === nameB) {
           state[nameA][nameB] = { score: 100, status: 'self' };
+        } else if (isPlayerPair(nameA, nameB)) {
+          state[nameA][nameB] = { score: 0, status: PLAYER_STANDING.UNKNOWN, isMember: false };
         } else {
           state[nameA][nameB] = { score: 0, status: DIPLOMACY_STATUS.PEACE };
         }
@@ -128,6 +204,19 @@
       }
     }
 
+    for (let k = 0; k < INITIAL_PLAYER_RELATIONS.length; k++) {
+      const [factionName, score, standing] = INITIAL_PLAYER_RELATIONS[k];
+      if (state[PLAYER_DIPLOMACY_ID] && state[factionName]) {
+        const clampedScore = clampDiplomacyScore(score);
+        const resolvedStanding = VALID_PLAYER_STANDINGS.has(standing)
+          ? standing
+          : getPlayerStandingForScore(clampedScore, false);
+        const isMember = resolvedStanding === PLAYER_STANDING.MEMBER;
+        state[PLAYER_DIPLOMACY_ID][factionName] = { score: clampedScore, status: resolvedStanding, isMember };
+        state[factionName][PLAYER_DIPLOMACY_ID] = { score: clampedScore, status: resolvedStanding, isMember };
+      }
+    }
+
     return state;
   }
 
@@ -137,7 +226,14 @@
     if (!nameA || !nameB) return { score: 0, status: DIPLOMACY_STATUS.PEACE };
     if (nameA === nameB) return { score: 100, status: 'self' };
     if (state && state[nameA] && state[nameA][nameB]) {
-      return { score: state[nameA][nameB].score, status: state[nameA][nameB].status };
+      const entry = state[nameA][nameB];
+      if (isPlayerPair(nameA, nameB)) {
+        return { score: entry.score, status: entry.status, isMember: !!entry.isMember };
+      }
+      return { score: entry.score, status: entry.status };
+    }
+    if (isPlayerPair(nameA, nameB)) {
+      return { score: 0, status: PLAYER_STANDING.UNKNOWN, isMember: false };
     }
     return { score: 0, status: DIPLOMACY_STATUS.PEACE };
   }
@@ -149,12 +245,32 @@
     if (!nameA || !nameB || nameA === nameB) return null;
 
     const clampedScore = clampDiplomacyScore(score);
+
+    if (!state[nameA]) state[nameA] = {};
+    if (!state[nameB]) state[nameB] = {};
+
+    if (isPlayerPair(nameA, nameB)) {
+      const prev = state[nameA][nameB] || {};
+      let resolvedStatus;
+      let isMember;
+      if (VALID_PLAYER_STANDINGS.has(status)) {
+        resolvedStatus = status;
+        // 'hero' and 'member' are strictly mutually exclusive
+        isMember = status === PLAYER_STANDING.MEMBER;
+      } else {
+        const keepMember = !!prev.isMember && clampedScore >= 0;
+        resolvedStatus = getPlayerStandingForScore(clampedScore, keepMember);
+        isMember = resolvedStatus === PLAYER_STANDING.MEMBER;
+      }
+      state[nameA][nameB] = { score: clampedScore, status: resolvedStatus, isMember };
+      state[nameB][nameA] = { score: clampedScore, status: resolvedStatus, isMember };
+      return { score: clampedScore, status: resolvedStatus, isMember };
+    }
+
     const resolvedStatus = VALID_DIPLOMACY_STATUSES.has(status)
       ? status
       : getDefaultStatusForScore(clampedScore);
 
-    if (!state[nameA]) state[nameA] = {};
-    if (!state[nameB]) state[nameB] = {};
     state[nameA][nameB] = { score: clampedScore, status: resolvedStatus };
     state[nameB][nameA] = { score: clampedScore, status: resolvedStatus };
     return { score: clampedScore, status: resolvedStatus };
@@ -163,10 +279,16 @@
   return {
     DIPLOMACY_MIN_SCORE,
     DIPLOMACY_MAX_SCORE,
+    PLAYER_DIPLOMACY_ID,
+    PLAYER_DIPLOMACY_ENTITY,
     DIPLOMACY_STATUS,
+    PLAYER_STANDING,
     INITIAL_DIPLOMACY_PAIRS,
+    INITIAL_PLAYER_RELATIONS,
+    getDiplomacyEntities,
     clampDiplomacyScore,
     getDefaultStatusForScore,
+    getPlayerStandingForScore,
     formatDiplomacyStatusLabel,
     createInitialDiplomacyState,
     getFactionRelation,

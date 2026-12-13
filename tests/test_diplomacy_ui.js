@@ -39,26 +39,65 @@ Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, diplomacyMod);
 Object.assign(globalThis, assetsMod);
 
-// 3. Unit-test data/diplomacy.js symmetry, bounds, and statuses
+// 3. Unit-test data/diplomacy.js symmetry, bounds, statuses, and Player standings
+const entities = diplomacyMod.getDiplomacyEntities(paintsMod.FACTION_PAINTS);
+assert.strictEqual(entities[0].name, 'Player', 'First diplomacy entity must be Player');
+assert.strictEqual(entities.length, paintsMod.FACTION_PAINTS.length + 1, 'Entities must include Player + all factions');
+
+const validFactionStatuses = ['war', 'peace', 'allies'];
+const validPlayerStandings = ['hero', 'member', 'respected', 'unknown', 'distrusted', 'wanted', 'hunted'];
 const initState = diplomacyMod.createInitialDiplomacyState(paintsMod.FACTION_PAINTS);
-const seenStatuses = new Set();
-for (const a of paintsMod.FACTION_PAINTS) {
-  for (const b of paintsMod.FACTION_PAINTS) {
+const seenFactionStatuses = new Set();
+
+for (const a of entities) {
+  for (const b of entities) {
     const relAB = diplomacyMod.getFactionRelation(initState, a.name, b.name);
     const relBA = diplomacyMod.getFactionRelation(initState, b.name, a.name);
     if (a.name === b.name) {
       assert.strictEqual(relAB.status, 'self', `Self relation for ${a.name} must have status 'self'`);
+    } else if (a.name === 'Player' || b.name === 'Player') {
+      assert(relAB.score >= -100 && relAB.score <= 100, `Player score with ${a.name}/${b.name} must be in [-100, 100]`);
+      assert(validPlayerStandings.includes(relAB.status), `Invalid player standing: ${relAB.status}`);
+      assert.strictEqual(relAB.score, relBA.score, 'Player relation score must be symmetric');
+      assert.strictEqual(relAB.status, relBA.status, 'Player relation standing must be symmetric');
     } else {
       assert(relAB.score >= -100 && relAB.score <= 100, `Score for ${a.name}-${b.name} must be in [-100, 100], got ${relAB.score}`);
-      assert(['war', 'peace', 'allies'].includes(relAB.status), `Invalid status for ${a.name}-${b.name}: ${relAB.status}`);
+      assert(validFactionStatuses.includes(relAB.status), `Invalid status for ${a.name}-${b.name}: ${relAB.status}`);
       assert.strictEqual(relAB.score, relBA.score, `Relation score between ${a.name} and ${b.name} must be symmetric`);
       assert.strictEqual(relAB.status, relBA.status, `Relation status between ${a.name} and ${b.name} must be symmetric`);
-      seenStatuses.add(relAB.status);
+      seenFactionStatuses.add(relAB.status);
     }
   }
 }
-assert(seenStatuses.has('war') && seenStatuses.has('peace') && seenStatuses.has('allies'),
+assert(seenFactionStatuses.has('war') && seenFactionStatuses.has('peace') && seenFactionStatuses.has('allies'),
   'Initial diplomacy matrix must include war, peace, and allies relationships');
+
+// Verify all 7 player standing labels and score mapping + Hero/Member mutual exclusivity
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('hero'), 'Hero');
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('member'), 'Member');
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('respected'), 'Respected');
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('unknown'), 'Unknown');
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('distrusted'), 'Distrusted');
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('wanted'), 'Wanted');
+assert.strictEqual(diplomacyMod.formatDiplomacyStatusLabel('hunted'), 'Hunted');
+
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(90, false), 'hero');
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(90, true), 'member');
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(45, false), 'respected');
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(0, false), 'unknown');
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(-25, false), 'distrusted');
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(-55, false), 'wanted');
+assert.strictEqual(diplomacyMod.getPlayerStandingForScore(-90, false), 'hunted');
+
+// Hero and Member mutual exclusivity on state mutation
+const asMember = diplomacyMod.setFactionRelation(initState, 'Player', 'Blue', 85, 'member');
+assert.strictEqual(asMember.status, 'member');
+assert.strictEqual(asMember.isMember, true);
+const stillMember = diplomacyMod.setFactionRelation(initState, 'Player', 'Blue', 95);
+assert.strictEqual(stillMember.status, 'member', 'Existing Member at high score stays Member rather than becoming Hero');
+const asHero = diplomacyMod.setFactionRelation(initState, 'Player', 'Blue', 95, 'hero');
+assert.strictEqual(asHero.status, 'hero');
+assert.strictEqual(asHero.isMember, false, 'Setting Hero clears Member (mutually exclusive)');
 
 // Test clamping and symmetric mutation
 const clampedLow = diplomacyMod.setFactionRelation(initState, 'Red', 'Green', -150);
@@ -70,7 +109,7 @@ const clampedHigh = diplomacyMod.setFactionRelation(initState, 'Red', 'Green', 2
 assert.strictEqual(clampedHigh.score, 100, 'Score above 100 must clamp to 100');
 assert.strictEqual(clampedHigh.status, 'allies', 'Score 100 must default to allies status');
 assert.strictEqual(diplomacyMod.getFactionRelation(initState, 'Green', 'Red').status, 'allies', 'High clamped status must be symmetric');
-console.log('✓ data/diplomacy.js symmetric relations, [-100, 100] clamping, and war/peace/allies statuses verified');
+console.log('✓ data/diplomacy.js symmetric faction & player relations, [-100, 100] clamping, and Hero/Member exclusivity verified');
 
 // 4. Setup headless mock DOM with full tree tracking so we can inspect rendered #diplomacy-table
 function createMockEl(tag, id = '') {
@@ -257,8 +296,8 @@ assert(mapPanel.classList.contains('hidden'), 'Map panel must be hidden');
 assert(pauseModalContentEl.classList.contains('pause-diplomacy-active'), 'Pause modal content must widen for diplomacy matrix');
 console.log('✓ Clicking Diplomacy tab activates Diplomacy panel and hides Controls/Map panels');
 
-// 6. Inspect rendered #diplomacy-table axes and intersections
-const factionCount = paintsMod.FACTION_PAINTS.length;
+// 6. Inspect rendered #diplomacy-table axes (Player + all factions) and intersections
+const entityCount = entities.length; // Player + 8 factions = 9
 assert.strictEqual(diplomacyTable.children.length, 2, 'Diplomacy table must render <thead> and <tbody>');
 const thead = diplomacyTable.children[0];
 const tbody = diplomacyTable.children[1];
@@ -266,51 +305,81 @@ assert.strictEqual(thead.tagName, 'THEAD');
 assert.strictEqual(tbody.tagName, 'TBODY');
 
 const headerCells = thead.children[0].children;
-assert.strictEqual(headerCells.length, factionCount + 1, `Header row must have corner cell + ${factionCount} faction columns`);
-for (let j = 0; j < factionCount; j++) {
-  assert.strictEqual(headerCells[j + 1].getAttribute('data-faction'), paintsMod.FACTION_PAINTS[j].name,
-    `Horizontal axis column ${j} must match faction ${paintsMod.FACTION_PAINTS[j].name}`);
+assert.strictEqual(headerCells.length, entityCount + 1, `Header row must have corner cell + ${entityCount} columns (Player + factions)`);
+assert.strictEqual(headerCells[1].getAttribute('data-faction'), 'Player', 'First column must be Player');
+for (let j = 0; j < entityCount; j++) {
+  assert.strictEqual(headerCells[j + 1].getAttribute('data-faction'), entities[j].name,
+    `Horizontal axis column ${j} must match entity ${entities[j].name}`);
 }
 
-assert.strictEqual(tbody.children.length, factionCount, `Table body must have ${factionCount} faction rows`);
-for (let i = 0; i < factionCount; i++) {
-  const rowFaction = paintsMod.FACTION_PAINTS[i];
+assert.strictEqual(tbody.children.length, entityCount, `Table body must have ${entityCount} rows (Player + factions)`);
+assert.strictEqual(tbody.children[0].children[0].getAttribute('data-faction'), 'Player', 'First row must be Player');
+for (let i = 0; i < entityCount; i++) {
+  const rowEntity = entities[i];
   const tr = tbody.children[i];
-  assert.strictEqual(tr.children.length, factionCount + 1, `Row ${rowFaction.name} must have row header + ${factionCount} cells`);
-  assert.strictEqual(tr.children[0].getAttribute('data-faction'), rowFaction.name,
-    `Vertical axis row ${i} must match faction ${rowFaction.name}`);
+  assert.strictEqual(tr.children.length, entityCount + 1, `Row ${rowEntity.name} must have row header + ${entityCount} cells`);
+  assert.strictEqual(tr.children[0].getAttribute('data-faction'), rowEntity.name,
+    `Vertical axis row ${i} must match entity ${rowEntity.name}`);
 
-  for (let j = 0; j < factionCount; j++) {
-    const colFaction = paintsMod.FACTION_PAINTS[j];
+  for (let j = 0; j < entityCount; j++) {
+    const colEntity = entities[j];
     const td = tr.children[j + 1];
     if (i === j) {
       assert.strictEqual(td.getAttribute('data-status'), 'self', 'Diagonal intersection must be self');
       assert.strictEqual(td.textContent, '—', 'Diagonal intersection must display dash');
     } else {
-      const rel = global.window.getFactionRelation(rowFaction.name, colFaction.name);
+      const rel = global.window.getFactionRelation(rowEntity.name, colEntity.name);
       const expectedScoreText = rel.score > 0 ? `+${rel.score}` : `${rel.score}`;
       const expectedStatusLabel = diplomacyMod.formatDiplomacyStatusLabel(rel.status);
       assert.strictEqual(Number(td.getAttribute('data-score')), rel.score, 'Cell data-score must match relation score');
       assert.strictEqual(td.getAttribute('data-status'), rel.status, 'Cell data-status must match relation status');
       assert.strictEqual(td.children[0].textContent, expectedScoreText, 'Cell must render numeric score (-100 to +100)');
-      assert.strictEqual(td.children[1].textContent, expectedStatusLabel, 'Cell must render War / Peace / Allies status');
+      assert.strictEqual(td.children[1].textContent, expectedStatusLabel, 'Cell must render exact standing/status label');
     }
   }
 }
-console.log(`✓ Diplomacy table renders all ${factionCount}×${factionCount} faction intersections with scores (-100..100) and War/Peace/Allies statuses`);
+console.log(`✓ Diplomacy table renders all ${entityCount}×${entityCount} (Player + factions) intersections with scores and standings/statuses`);
 
-// 7. Dynamic update while Diplomacy tab is open re-renders symmetric cells
+// 7. Dynamic updates for both faction-vs-faction and Player-vs-faction (all 7 player standings)
 global.window.setFactionRelation('Red', 'Green', 85, 'allies');
+global.window.setFactionRelation('Player', 'Blue', 95, 'hero');
+global.window.setFactionRelation('Player', 'Gold', 80, 'member');
+global.window.setFactionRelation('Player', 'Cyan', 40, 'respected');
+global.window.setFactionRelation('Player', 'Purple', 0, 'unknown');
+global.window.setFactionRelation('Player', 'Red', -25, 'distrusted');
+global.window.setFactionRelation('Player', 'Pink', -55, 'wanted');
+global.window.setFactionRelation('Player', 'Orange', -95, 'hunted');
+
 const updatedBody = diplomacyTable.children[1];
-const redRowIdx = paintsMod.FACTION_PAINTS.findIndex((f) => f.name === 'Red');
-const greenRowIdx = paintsMod.FACTION_PAINTS.findIndex((f) => f.name === 'Green');
-const cellRG = updatedBody.children[redRowIdx].children[greenRowIdx + 1];
-const cellGR = updatedBody.children[greenRowIdx].children[redRowIdx + 1];
-assert.strictEqual(cellRG.children[0].textContent, '+85', 'Red-Green cell score must update to +85');
-assert.strictEqual(cellRG.children[1].textContent, 'Allies', 'Red-Green cell status must update to Allies');
-assert.strictEqual(cellGR.children[0].textContent, '+85', 'Green-Red symmetric cell score must update to +85');
-assert.strictEqual(cellGR.children[1].textContent, 'Allies', 'Green-Red symmetric cell status must update to Allies');
-console.log('✓ Live setFactionRelation symmetrically updates rendered Diplomacy matrix');
+const idxOf = (name) => entities.findIndex((e) => e.name === name);
+
+// Faction-vs-faction symmetric update
+const cellRG = updatedBody.children[idxOf('Red')].children[idxOf('Green') + 1];
+const cellGR = updatedBody.children[idxOf('Green')].children[idxOf('Red') + 1];
+assert.strictEqual(cellRG.children[0].textContent, '+85');
+assert.strictEqual(cellRG.children[1].textContent, 'Allies');
+assert.strictEqual(cellGR.children[0].textContent, '+85');
+assert.strictEqual(cellGR.children[1].textContent, 'Allies');
+
+// Player-vs-faction symmetric updates across all 7 standings
+const expectedPlayerChecks = [
+  ['Blue', '+95', 'Hero'],
+  ['Gold', '+80', 'Member'],
+  ['Cyan', '+40', 'Respected'],
+  ['Purple', '0', 'Unknown'],
+  ['Red', '-25', 'Distrusted'],
+  ['Pink', '-55', 'Wanted'],
+  ['Orange', '-95', 'Hunted'],
+];
+for (const [factionName, scoreStr, standingLabel] of expectedPlayerChecks) {
+  const rowCell = updatedBody.children[idxOf('Player')].children[idxOf(factionName) + 1];
+  const colCell = updatedBody.children[idxOf(factionName)].children[idxOf('Player') + 1];
+  assert.strictEqual(rowCell.children[0].textContent, scoreStr, `Player row cell for ${factionName} score`);
+  assert.strictEqual(rowCell.children[1].textContent, standingLabel, `Player row cell for ${factionName} standing`);
+  assert.strictEqual(colCell.children[0].textContent, scoreStr, `Player col cell for ${factionName} score`);
+  assert.strictEqual(colCell.children[1].textContent, standingLabel, `Player col cell for ${factionName} standing`);
+}
+console.log('✓ Live setFactionRelation symmetrically renders all 7 Player standings (Hero/Member/Respected/Unknown/Distrusted/Wanted/Hunted)');
 
 // 8. Switching back to Controls removes diplomacy width class & hides Diplomacy panel
 setPauseTab('controls');

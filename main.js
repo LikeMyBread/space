@@ -4991,17 +4991,25 @@ function setup() {
     drawGalaxyMap();
   };
 
-  // === FACTION DIPLOMACY MATRIX ===
+  // === FACTION & PLAYER DIPLOMACY MATRIX ===
+  const getDiplomacyEntitiesFn = typeof globalThis.getDiplomacyEntities === 'function'
+    ? globalThis.getDiplomacyEntities
+    : (factionsList) => [{ name: 'Player', label: 'Player', hex: '#38bdf8', isPlayer: true }, ...(factionsList || [])];
   const createDiplomacyFn = typeof globalThis.createInitialDiplomacyState === 'function'
     ? globalThis.createInitialDiplomacyState
     : (factionsList) => {
+        const entities = getDiplomacyEntitiesFn(factionsList);
         const fallback = {};
-        for (const a of (factionsList || [])) {
+        for (const a of entities) {
           fallback[a.name] = {};
-          for (const b of (factionsList || [])) {
-            fallback[a.name][b.name] = a.name === b.name
-              ? { score: 100, status: 'self' }
-              : { score: 0, status: 'peace' };
+          for (const b of entities) {
+            if (a.name === b.name) {
+              fallback[a.name][b.name] = { score: 100, status: 'self' };
+            } else if (a.name === 'Player' || b.name === 'Player') {
+              fallback[a.name][b.name] = { score: 0, status: 'unknown', isMember: false };
+            } else {
+              fallback[a.name][b.name] = { score: 0, status: 'peace' };
+            }
           }
         }
         return fallback;
@@ -5013,8 +5021,11 @@ function setup() {
         const nb = typeof b === 'string' ? b : (b && b.name);
         if (!na || !nb) return { score: 0, status: 'peace' };
         if (na === nb) return { score: 100, status: 'self' };
-        return (state && state[na] && state[na][nb])
-          ? { score: state[na][nb].score, status: state[na][nb].status }
+        if (state && state[na] && state[na][nb]) {
+          return { score: state[na][nb].score, status: state[na][nb].status };
+        }
+        return (na === 'Player' || nb === 'Player')
+          ? { score: 0, status: 'unknown', isMember: false }
           : { score: 0, status: 'peace' };
       };
   const setRelationFn = typeof globalThis.setFactionRelation === 'function'
@@ -5024,18 +5035,35 @@ function setup() {
         const nb = typeof b === 'string' ? b : (b && b.name);
         if (!state || !na || !nb || na === nb) return null;
         const clamped = Math.max(-100, Math.min(100, Math.round(Number(score) || 0)));
+        if (!state[na]) state[na] = {};
+        if (!state[nb]) state[nb] = {};
+        if (na === 'Player' || nb === 'Player') {
+          const validPlayer = ['hero', 'member', 'respected', 'unknown', 'distrusted', 'wanted', 'hunted'];
+          const resolved = validPlayer.includes(status)
+            ? status
+            : (clamped <= -75 ? 'hunted' : clamped <= -40 ? 'wanted' : clamped <= -15 ? 'distrusted' : clamped < 20 ? 'unknown' : clamped < 75 ? 'respected' : 'hero');
+          const isMember = resolved === 'member';
+          state[na][nb] = { score: clamped, status: resolved, isMember };
+          state[nb][na] = { score: clamped, status: resolved, isMember };
+          return { score: clamped, status: resolved, isMember };
+        }
         const resolved = (status === 'war' || status === 'peace' || status === 'allies')
           ? status
           : (clamped <= -40 ? 'war' : (clamped >= 50 ? 'allies' : 'peace'));
-        if (!state[na]) state[na] = {};
-        if (!state[nb]) state[nb] = {};
         state[na][nb] = { score: clamped, status: resolved };
         state[nb][na] = { score: clamped, status: resolved };
         return { score: clamped, status: resolved };
       };
   const formatStatusLabelFn = typeof globalThis.formatDiplomacyStatusLabel === 'function'
     ? globalThis.formatDiplomacyStatusLabel
-    : (status) => (status === 'war' ? 'War' : (status === 'allies' ? 'Allies' : 'Peace'));
+    : (status) => {
+        const map = {
+          war: 'War', peace: 'Peace', allies: 'Allies',
+          hero: 'Hero', member: 'Member', respected: 'Respected',
+          unknown: 'Unknown', distrusted: 'Distrusted', wanted: 'Wanted', hunted: 'Hunted',
+        };
+        return map[status] || 'Peace';
+      };
 
   const diplomacyState = createDiplomacyFn(FACTION_PAINTS);
 
@@ -5055,6 +5083,7 @@ function setup() {
     const tableEl = document.getElementById('diplomacy-table');
     if (!tableEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
 
+    const entities = getDiplomacyEntitiesFn(FACTION_PAINTS);
     tableEl.innerHTML = '';
 
     const thead = document.createElement('thead');
@@ -5064,20 +5093,23 @@ function setup() {
     cornerTh.textContent = 'Faction';
     headerRow.appendChild(cornerTh);
 
-    for (let j = 0; j < FACTION_PAINTS.length; j++) {
-      const colFaction = FACTION_PAINTS[j];
+    for (let j = 0; j < entities.length; j++) {
+      const colEntity = entities[j];
       const th = document.createElement('th');
-      th.title = colFaction.label || colFaction.name;
+      th.title = colEntity.label || colEntity.name;
+      if (colEntity.isPlayer) {
+        th.className = 'diplomacy-player-header';
+      }
       if (typeof th.setAttribute === 'function') {
-        th.setAttribute('data-faction', colFaction.name);
+        th.setAttribute('data-faction', colEntity.name);
       }
       const inner = document.createElement('div');
       inner.className = 'diplomacy-col-header-inner';
       const swatch = document.createElement('span');
       swatch.className = 'diplomacy-swatch';
-      if (swatch.style) swatch.style.backgroundColor = colFaction.hex;
+      if (swatch.style) swatch.style.backgroundColor = colEntity.hex;
       const nameSpan = document.createElement('span');
-      nameSpan.textContent = colFaction.label || colFaction.name;
+      nameSpan.textContent = colEntity.label || colEntity.name;
       inner.appendChild(swatch);
       inner.appendChild(nameSpan);
       th.appendChild(inner);
@@ -5087,54 +5119,57 @@ function setup() {
     tableEl.appendChild(thead);
 
     const tbody = document.createElement('tbody');
-    for (let i = 0; i < FACTION_PAINTS.length; i++) {
-      const rowFaction = FACTION_PAINTS[i];
+    for (let i = 0; i < entities.length; i++) {
+      const rowEntity = entities[i];
       const tr = document.createElement('tr');
       if (typeof tr.setAttribute === 'function') {
-        tr.setAttribute('data-row-faction', rowFaction.name);
+        tr.setAttribute('data-row-faction', rowEntity.name);
       }
 
       const rowTh = document.createElement('th');
-      rowTh.className = 'diplomacy-row-header';
+      rowTh.className = rowEntity.isPlayer
+        ? 'diplomacy-row-header diplomacy-player-header'
+        : 'diplomacy-row-header';
       if (typeof rowTh.setAttribute === 'function') {
         rowTh.setAttribute('scope', 'row');
-        rowTh.setAttribute('data-faction', rowFaction.name);
+        rowTh.setAttribute('data-faction', rowEntity.name);
       }
       const tag = document.createElement('span');
       tag.className = 'diplomacy-faction-tag';
       const swatch = document.createElement('span');
       swatch.className = 'diplomacy-swatch';
-      if (swatch.style) swatch.style.backgroundColor = rowFaction.hex;
+      if (swatch.style) swatch.style.backgroundColor = rowEntity.hex;
       const labelSpan = document.createElement('span');
-      labelSpan.textContent = rowFaction.label || rowFaction.name;
+      labelSpan.textContent = rowEntity.label || rowEntity.name;
       tag.appendChild(swatch);
       tag.appendChild(labelSpan);
       rowTh.appendChild(tag);
       tr.appendChild(rowTh);
 
-      for (let j = 0; j < FACTION_PAINTS.length; j++) {
-        const colFaction = FACTION_PAINTS[j];
+      for (let j = 0; j < entities.length; j++) {
+        const colEntity = entities[j];
         const td = document.createElement('td');
         if (typeof td.setAttribute === 'function') {
-          td.setAttribute('data-row-faction', rowFaction.name);
-          td.setAttribute('data-col-faction', colFaction.name);
+          td.setAttribute('data-row-faction', rowEntity.name);
+          td.setAttribute('data-col-faction', colEntity.name);
         }
 
-        if (rowFaction.name === colFaction.name) {
+        if (rowEntity.name === colEntity.name) {
           td.className = 'diplomacy-cell-self';
           td.textContent = '—';
           if (typeof td.setAttribute === 'function') {
             td.setAttribute('data-status', 'self');
           }
         } else {
-          const rel = getLiveFactionRelation(rowFaction.name, colFaction.name);
-          const status = rel.status || 'peace';
+          const rel = getLiveFactionRelation(rowEntity.name, colEntity.name);
+          const isPlayerCell = !!(rowEntity.isPlayer || colEntity.isPlayer);
+          const status = rel.status || (isPlayerCell ? 'unknown' : 'peace');
           const score = rel.score;
           const scoreText = score > 0 ? `+${score}` : `${score}`;
           const statusLabel = formatStatusLabelFn(status);
 
           td.className = `diplomacy-cell diplomacy-status-${status}`;
-          td.title = `${rowFaction.label || rowFaction.name} ↔ ${colFaction.label || colFaction.name}: ${scoreText} (${statusLabel})`;
+          td.title = `${rowEntity.label || rowEntity.name} ↔ ${colEntity.label || colEntity.name}: ${scoreText} (${statusLabel})`;
           if (typeof td.setAttribute === 'function') {
             td.setAttribute('data-score', String(score));
             td.setAttribute('data-status', status);
