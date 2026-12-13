@@ -568,7 +568,7 @@
       starColor: FACTION_HEX[faction] || '#fbbf24',
       description: id === 'spice'
         ? 'A bustling Solaris Guild trade hub anchored by the frozen port of Sugar and the rich mining worlds of Pepper.'
-        : `${name} is ${factionFlavor}, linked to neighboring systems by charted wormhole corridors.`,
+        : `${name} is ${factionFlavor}.`,
       connections: [],
       planets,
     };
