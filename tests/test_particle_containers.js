@@ -356,4 +356,66 @@ gameLoop(1);
 assert.strictEqual(testPlanet.container.visible, false, 'Planet far outside viewport must have container.visible = false');
 console.log('✓ Planets successfully rendered via ParticleContainers with hardware-level viewport culling');
 
+console.log('9. Testing starfield parallax-correlated brightness variation...');
+assert.strictEqual(starContainer._dynamicProperties ? starContainer._dynamicProperties.color : true, true, 'starContainer must support per-star color/alpha');
+const computeStarBrightness = sandbox.window.computeStarBrightness;
+assert.strictEqual(typeof computeStarBrightness, 'function', 'window.computeStarBrightness must be defined');
+
+// Check every spawned star particle has valid distanceMod and alpha matching brightness
+const distinctAlphas = new Set();
+for (const s of exp.stars) {
+  assert(s.distanceMod >= 0.75 && s.distanceMod <= 0.95, `Star distanceMod must be in [0.75, 0.95], got ${s.distanceMod}`);
+  assert(s.alpha >= 0.2 && s.alpha <= 1.0, `Star alpha must be in [0.2, 1.0], got ${s.alpha}`);
+  assert(Math.abs(s.alpha - s.brightness) < 1e-6, `Star particle alpha (${s.alpha}) must match brightness (${s.brightness})`);
+  distinctAlphas.add(Math.round(s.alpha * 1000));
+}
+assert(distinctAlphas.size > 1, 'Stars must have varied brightness values');
+
+// Statistical verification: nearer (faster parallax) stars are brighter on average than further stars
+const SAMPLES = 1000;
+let farSum = 0;
+let nearSum = 0;
+const farVals = [];
+const nearVals = [];
+for (let i = 0; i < SAMPLES; i++) {
+  const farB = computeStarBrightness(0.75);
+  const nearB = computeStarBrightness(0.95);
+  assert(farB >= 0.2 && farB <= 1.0, `Far star brightness out of [0.2, 1.0]: ${farB}`);
+  assert(nearB >= 0.2 && nearB <= 1.0, `Near star brightness out of [0.2, 1.0]: ${nearB}`);
+  farSum += farB;
+  nearSum += nearB;
+  farVals.push(farB);
+  nearVals.push(nearB);
+}
+const farAvg = farSum / SAMPLES;
+const nearAvg = nearSum / SAMPLES;
+assert(nearAvg > farAvg + 0.4, `Nearer stars must be brighter on average than further stars (nearAvg=${nearAvg.toFixed(3)}, farAvg=${farAvg.toFixed(3)})`);
+
+// Verify natural random variation at a fixed depth
+const farVar = farVals.reduce((acc, v) => acc + Math.pow(v - farAvg, 2), 0) / SAMPLES;
+assert(Math.sqrt(farVar) > 0.04, `Stars at same depth should vary naturally in brightness (stdDev=${Math.sqrt(farVar).toFixed(4)})`);
+
+// Verify strong positive correlation across random depths in [0.75, 0.95)
+let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+for (let i = 0; i < SAMPLES; i++) {
+  const d = 0.75 + Math.random() * 0.2;
+  const b = computeStarBrightness(d);
+  sumX += d;
+  sumY += b;
+  sumXY += d * b;
+  sumX2 += d * d;
+  sumY2 += b * b;
+}
+const corr = (SAMPLES * sumXY - sumX * sumY) / Math.sqrt((SAMPLES * sumX2 - sumX * sumX) * (SAMPLES * sumY2 - sumY * sumY));
+assert(corr > 0.7, `Star brightness must correlate positively with parallax distanceMod (r=${corr.toFixed(3)})`);
+
+// Verify wrapping a star offscreen assigns valid depth & brightness
+const wrapStar = exp.stars[0];
+wrapStar.x = -5000;
+gameLoop(1);
+assert(wrapStar.distanceMod >= 0.75 && wrapStar.distanceMod <= 0.95, 'Wrapped star must have valid distanceMod');
+assert(wrapStar.alpha >= 0.2 && wrapStar.alpha <= 1.0, 'Wrapped star must have valid alpha');
+assert(Math.abs(wrapStar.alpha - wrapStar.brightness) < 1e-6, 'Wrapped star alpha must stay synced with brightness');
+console.log(`✓ Starfield brightness varies with parallax depth (farAvg=${farAvg.toFixed(2)}, nearAvg=${nearAvg.toFixed(2)}, r=${corr.toFixed(2)})`);
+
 console.log('\nALL PIXIJS V8 PARTICLECONTAINER & CULLING TESTS PASSED! 🌟🔫');

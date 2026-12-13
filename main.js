@@ -2000,6 +2000,29 @@ function setup() {
   const hasParticleSupport = typeof PIXI !== 'undefined' && typeof PIXI.ParticleContainer === 'function' && typeof PIXI.Particle === 'function';
   const starTexture = (typeof PIXI !== 'undefined' && PIXI.Assets && typeof PIXI.Assets.get === 'function') ? PIXI.Assets.get("img/stars/Star.png") : null;
 
+  const STAR_DISTANCE_MOD_MIN = 0.75;
+  const STAR_DISTANCE_MOD_RANGE = 0.2; // distanceMod spans [0.75, 0.95)
+  const STAR_BRIGHTNESS_FAR_AVG = 0.35;
+  const STAR_BRIGHTNESS_NEAR_AVG = 0.9;
+  const STAR_BRIGHTNESS_JITTER = 0.15;
+  const STAR_BRIGHTNESS_MIN = 0.2;
+  const STAR_BRIGHTNESS_MAX = 1.0;
+
+  function computeStarBrightness(distanceMod) {
+    const depthNorm = Math.max(0, Math.min(1, (distanceMod - STAR_DISTANCE_MOD_MIN) / STAR_DISTANCE_MOD_RANGE));
+    const avgBrightness = STAR_BRIGHTNESS_FAR_AVG + depthNorm * (STAR_BRIGHTNESS_NEAR_AVG - STAR_BRIGHTNESS_FAR_AVG);
+    const jitter = (Math.random() * 2 - 1) * STAR_BRIGHTNESS_JITTER;
+    return Math.max(STAR_BRIGHTNESS_MIN, Math.min(STAR_BRIGHTNESS_MAX, avgBrightness + jitter));
+  }
+
+  function assignStarDepthAndBrightness(star) {
+    const distanceMod = Math.random() * STAR_DISTANCE_MOD_RANGE + STAR_DISTANCE_MOD_MIN;
+    const brightness = computeStarBrightness(distanceMod);
+    star.distanceMod = distanceMod;
+    star.brightness = brightness;
+    star.alpha = brightness;
+  }
+
   if (hasParticleSupport) {
     starContainer = new PIXI.ParticleContainer({
       texture: starTexture,
@@ -2008,7 +2031,7 @@ function setup() {
         rotation: false,
         vertex: false,
         uvs: false,
-        color: false,
+        color: true,
       }
     });
     app.stage.addChild(starContainer);
@@ -2017,14 +2040,18 @@ function setup() {
       let x = randomInt(Math.floor(initBounds.minX - OFFSCREEN), Math.ceil(initBounds.maxX + OFFSCREEN));
       let y = randomInt(Math.floor(initBounds.minY - OFFSCREEN), Math.ceil(initBounds.maxY + OFFSCREEN));
 
+      const distanceMod = Math.random() * STAR_DISTANCE_MOD_RANGE + STAR_DISTANCE_MOD_MIN;
+      const brightness = computeStarBrightness(distanceMod);
       const star = new PIXI.Particle({
         texture: starTexture,
         x: x,
         y: y,
         anchorX: 0.5,
         anchorY: 0.5,
+        alpha: brightness,
       });
-      star.distanceMod = Math.random() / 5 + 0.75;
+      star.distanceMod = distanceMod;
+      star.brightness = brightness;
 
       stars.push(star);
       starContainer.addParticle(star);
@@ -2037,7 +2064,7 @@ function setup() {
 
       star.x = x;
       star.y = y;
-      star.distanceMod = Math.random() / 5 + 0.75;
+      assignStarDepthAndBrightness(star);
 
       stars.push(star);
       if (app && app.stage && typeof app.stage.addChild === 'function') {
@@ -5182,6 +5209,7 @@ function setup() {
     window.DEFAULT_SHIELD_REGEN_RATE = DEFAULT_SHIELD_REGEN_RATE;
     window.COMBAT_RETARGET_AVG_INTERVAL_SEC = COMBAT_RETARGET_AVG_INTERVAL_SEC;
     window.getCombatRetargetProbability = getCombatRetargetProbability;
+    window.computeStarBrightness = computeStarBrightness;
     window.regenerateShields = regenerateShields;
     window.attemptLanding = attemptLanding;
     window.landOnPlanet = landOnPlanet;
@@ -6713,17 +6741,25 @@ function setup() {
       star.x -= playerShip.data.vx * delta * (60 / 1000) * star.distanceMod || 0;
       star.y -= playerShip.data.vy * delta * (60 / 1000) * star.distanceMod || 0;
 
+      let wrapped = false;
       if (star.x + OFFSCREEN < viewBounds.minX) {
         star.x += viewBounds.width + randomInt(OFFSCREEN, 2 * OFFSCREEN);
+        wrapped = true;
       }
       if (star.x - OFFSCREEN > viewBounds.maxX) {
         star.x -= viewBounds.width + randomInt(OFFSCREEN, 2 * OFFSCREEN);
+        wrapped = true;
       }
       if (star.y + OFFSCREEN < viewBounds.minY) {
         star.y += viewBounds.height + randomInt(OFFSCREEN, 2 * OFFSCREEN);
+        wrapped = true;
       }
       if (star.y - OFFSCREEN > viewBounds.maxY) {
         star.y -= viewBounds.height + randomInt(OFFSCREEN, 2 * OFFSCREEN);
+        wrapped = true;
+      }
+      if (wrapped) {
+        assignStarDepthAndBrightness(star);
       }
     }
 
