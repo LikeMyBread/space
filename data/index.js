@@ -25,6 +25,7 @@
     const planets = require('./planets.js');
     const systems = require('./systems.js');
     const paints = require('./paints.js');
+    const diplomacy = require('./diplomacy.js');
     const assets = require('./assets.js');
 
     return {
@@ -37,6 +38,7 @@
       ...planets,
       ...systems,
       ...paints,
+      ...diplomacy,
       ...assets,
     };
   }
@@ -53,6 +55,8 @@
     SYSTEMS_DATA: (typeof globalThis !== 'undefined' && globalThis.SYSTEMS_DATA) || [],
     DEFAULT_SYSTEM_ID: (typeof globalThis !== 'undefined' && globalThis.DEFAULT_SYSTEM_ID) || 'spice',
     FACTION_PAINTS: (typeof globalThis !== 'undefined' && globalThis.FACTION_PAINTS) || [],
+    DIPLOMACY_STATUS: (typeof globalThis !== 'undefined' && globalThis.DIPLOMACY_STATUS) || {},
+    INITIAL_DIPLOMACY_PAIRS: (typeof globalThis !== 'undefined' && globalThis.INITIAL_DIPLOMACY_PAIRS) || [],
     ASSET_PATHS: (typeof globalThis !== 'undefined' && globalThis.ASSET_PATHS) || [],
   };
 });

@@ -100,6 +100,7 @@ let onLaunchPressed = null;
 let onPlanetTabRequested = null;
 let onRefuelPressed = null;
 let onPauseMapOpened = null;
+let onPauseDiplomacyOpened = null;
 let isLanded = false;
 let isGamePaused = false;
 let activePauseTab = 'controls';
@@ -138,13 +139,21 @@ function showGameNotification(message) {
 }
 
 function setPauseTab(tabName) {
-  const normalized = tabName === 'map' ? 'map' : 'controls';
+  const normalized = tabName === 'map'
+    ? 'map'
+    : (tabName === 'diplomacy' ? 'diplomacy' : 'controls');
   activePauseTab = normalized;
 
   const controlsTabBtn = document.getElementById('pause-tab-controls');
   const mapTabBtn = document.getElementById('pause-tab-map');
+  const diplomacyTabBtn = document.getElementById('pause-tab-diplomacy');
   const controlsPanel = document.getElementById('pause-panel-controls');
   const mapPanel = document.getElementById('pause-panel-map');
+  const diplomacyPanel = document.getElementById('pause-panel-diplomacy');
+  const pauseModalEl = document.getElementById('pause-modal');
+  const pauseContentEl = pauseModalEl && typeof pauseModalEl.querySelector === 'function'
+    ? pauseModalEl.querySelector('.pause-modal-content')
+    : null;
 
   if (controlsTabBtn) {
     if (normalized === 'controls') controlsTabBtn.classList.add('active');
@@ -154,6 +163,10 @@ function setPauseTab(tabName) {
     if (normalized === 'map') mapTabBtn.classList.add('active');
     else mapTabBtn.classList.remove('active');
   }
+  if (diplomacyTabBtn) {
+    if (normalized === 'diplomacy') diplomacyTabBtn.classList.add('active');
+    else diplomacyTabBtn.classList.remove('active');
+  }
   if (controlsPanel) {
     if (normalized === 'controls') controlsPanel.classList.remove('hidden');
     else controlsPanel.classList.add('hidden');
@@ -162,9 +175,20 @@ function setPauseTab(tabName) {
     if (normalized === 'map') mapPanel.classList.remove('hidden');
     else mapPanel.classList.add('hidden');
   }
+  if (diplomacyPanel) {
+    if (normalized === 'diplomacy') diplomacyPanel.classList.remove('hidden');
+    else diplomacyPanel.classList.add('hidden');
+  }
+  if (pauseContentEl && pauseContentEl.classList) {
+    if (normalized === 'diplomacy') pauseContentEl.classList.add('pause-diplomacy-active');
+    else pauseContentEl.classList.remove('pause-diplomacy-active');
+  }
 
   if (normalized === 'map' && typeof onPauseMapOpened === 'function') {
     onPauseMapOpened();
+  }
+  if (normalized === 'diplomacy' && typeof onPauseDiplomacyOpened === 'function') {
+    onPauseDiplomacyOpened();
   }
 }
 
@@ -4967,6 +4991,178 @@ function setup() {
     drawGalaxyMap();
   };
 
+  // === FACTION DIPLOMACY MATRIX ===
+  const createDiplomacyFn = typeof globalThis.createInitialDiplomacyState === 'function'
+    ? globalThis.createInitialDiplomacyState
+    : (factionsList) => {
+        const fallback = {};
+        for (const a of (factionsList || [])) {
+          fallback[a.name] = {};
+          for (const b of (factionsList || [])) {
+            fallback[a.name][b.name] = a.name === b.name
+              ? { score: 100, status: 'self' }
+              : { score: 0, status: 'peace' };
+          }
+        }
+        return fallback;
+      };
+  const getRelationFn = typeof globalThis.getFactionRelation === 'function'
+    ? globalThis.getFactionRelation
+    : (state, a, b) => {
+        const na = typeof a === 'string' ? a : (a && a.name);
+        const nb = typeof b === 'string' ? b : (b && b.name);
+        if (!na || !nb) return { score: 0, status: 'peace' };
+        if (na === nb) return { score: 100, status: 'self' };
+        return (state && state[na] && state[na][nb])
+          ? { score: state[na][nb].score, status: state[na][nb].status }
+          : { score: 0, status: 'peace' };
+      };
+  const setRelationFn = typeof globalThis.setFactionRelation === 'function'
+    ? globalThis.setFactionRelation
+    : (state, a, b, score, status) => {
+        const na = typeof a === 'string' ? a : (a && a.name);
+        const nb = typeof b === 'string' ? b : (b && b.name);
+        if (!state || !na || !nb || na === nb) return null;
+        const clamped = Math.max(-100, Math.min(100, Math.round(Number(score) || 0)));
+        const resolved = (status === 'war' || status === 'peace' || status === 'allies')
+          ? status
+          : (clamped <= -40 ? 'war' : (clamped >= 50 ? 'allies' : 'peace'));
+        if (!state[na]) state[na] = {};
+        if (!state[nb]) state[nb] = {};
+        state[na][nb] = { score: clamped, status: resolved };
+        state[nb][na] = { score: clamped, status: resolved };
+        return { score: clamped, status: resolved };
+      };
+  const formatStatusLabelFn = typeof globalThis.formatDiplomacyStatusLabel === 'function'
+    ? globalThis.formatDiplomacyStatusLabel
+    : (status) => (status === 'war' ? 'War' : (status === 'allies' ? 'Allies' : 'Peace'));
+
+  const diplomacyState = createDiplomacyFn(FACTION_PAINTS);
+
+  function getLiveFactionRelation(factionA, factionB) {
+    return getRelationFn(diplomacyState, factionA, factionB);
+  }
+
+  function setLiveFactionRelation(factionA, factionB, score, status) {
+    const updated = setRelationFn(diplomacyState, factionA, factionB, score, status);
+    if (updated && activePauseTab === 'diplomacy') {
+      renderDiplomacyTable();
+    }
+    return updated;
+  }
+
+  function renderDiplomacyTable() {
+    const tableEl = document.getElementById('diplomacy-table');
+    if (!tableEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+
+    tableEl.innerHTML = '';
+
+    const thead = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    const cornerTh = document.createElement('th');
+    cornerTh.className = 'diplomacy-corner';
+    cornerTh.textContent = 'Faction';
+    headerRow.appendChild(cornerTh);
+
+    for (let j = 0; j < FACTION_PAINTS.length; j++) {
+      const colFaction = FACTION_PAINTS[j];
+      const th = document.createElement('th');
+      th.title = colFaction.label || colFaction.name;
+      if (typeof th.setAttribute === 'function') {
+        th.setAttribute('data-faction', colFaction.name);
+      }
+      const inner = document.createElement('div');
+      inner.className = 'diplomacy-col-header-inner';
+      const swatch = document.createElement('span');
+      swatch.className = 'diplomacy-swatch';
+      if (swatch.style) swatch.style.backgroundColor = colFaction.hex;
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = colFaction.label || colFaction.name;
+      inner.appendChild(swatch);
+      inner.appendChild(nameSpan);
+      th.appendChild(inner);
+      headerRow.appendChild(th);
+    }
+    thead.appendChild(headerRow);
+    tableEl.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    for (let i = 0; i < FACTION_PAINTS.length; i++) {
+      const rowFaction = FACTION_PAINTS[i];
+      const tr = document.createElement('tr');
+      if (typeof tr.setAttribute === 'function') {
+        tr.setAttribute('data-row-faction', rowFaction.name);
+      }
+
+      const rowTh = document.createElement('th');
+      rowTh.className = 'diplomacy-row-header';
+      if (typeof rowTh.setAttribute === 'function') {
+        rowTh.setAttribute('scope', 'row');
+        rowTh.setAttribute('data-faction', rowFaction.name);
+      }
+      const tag = document.createElement('span');
+      tag.className = 'diplomacy-faction-tag';
+      const swatch = document.createElement('span');
+      swatch.className = 'diplomacy-swatch';
+      if (swatch.style) swatch.style.backgroundColor = rowFaction.hex;
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = rowFaction.label || rowFaction.name;
+      tag.appendChild(swatch);
+      tag.appendChild(labelSpan);
+      rowTh.appendChild(tag);
+      tr.appendChild(rowTh);
+
+      for (let j = 0; j < FACTION_PAINTS.length; j++) {
+        const colFaction = FACTION_PAINTS[j];
+        const td = document.createElement('td');
+        if (typeof td.setAttribute === 'function') {
+          td.setAttribute('data-row-faction', rowFaction.name);
+          td.setAttribute('data-col-faction', colFaction.name);
+        }
+
+        if (rowFaction.name === colFaction.name) {
+          td.className = 'diplomacy-cell-self';
+          td.textContent = '—';
+          if (typeof td.setAttribute === 'function') {
+            td.setAttribute('data-status', 'self');
+          }
+        } else {
+          const rel = getLiveFactionRelation(rowFaction.name, colFaction.name);
+          const status = rel.status || 'peace';
+          const score = rel.score;
+          const scoreText = score > 0 ? `+${score}` : `${score}`;
+          const statusLabel = formatStatusLabelFn(status);
+
+          td.className = `diplomacy-cell diplomacy-status-${status}`;
+          td.title = `${rowFaction.label || rowFaction.name} ↔ ${colFaction.label || colFaction.name}: ${scoreText} (${statusLabel})`;
+          if (typeof td.setAttribute === 'function') {
+            td.setAttribute('data-score', String(score));
+            td.setAttribute('data-status', status);
+          }
+
+          const scoreEl = document.createElement('span');
+          scoreEl.className = 'diplomacy-score';
+          scoreEl.textContent = scoreText;
+
+          const statusEl = document.createElement('span');
+          statusEl.className = 'diplomacy-status';
+          statusEl.textContent = statusLabel;
+
+          td.appendChild(scoreEl);
+          td.appendChild(statusEl);
+        }
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    tableEl.appendChild(tbody);
+  }
+
+  onPauseDiplomacyOpened = () => {
+    renderDiplomacyTable();
+  };
+  renderDiplomacyTable();
+
   const galaxyMapCanvas = document.getElementById('galaxy-map-canvas');
   if (galaxyMapCanvas) {
     galaxyMapCanvas.addEventListener('click', (event) => {
@@ -5016,6 +5212,14 @@ function setup() {
     pauseTabMapBtn.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
       setPauseTab('map');
+    });
+  }
+
+  const pauseTabDiplomacyBtn = document.getElementById('pause-tab-diplomacy');
+  if (pauseTabDiplomacyBtn) {
+    pauseTabDiplomacyBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPauseTab('diplomacy');
     });
   }
 
@@ -5210,6 +5414,10 @@ function setup() {
     window.COMBAT_RETARGET_AVG_INTERVAL_SEC = COMBAT_RETARGET_AVG_INTERVAL_SEC;
     window.getCombatRetargetProbability = getCombatRetargetProbability;
     window.computeStarBrightness = computeStarBrightness;
+    window.diplomacyState = diplomacyState;
+    window.getFactionRelation = getLiveFactionRelation;
+    window.setFactionRelation = setLiveFactionRelation;
+    window.renderDiplomacyTable = renderDiplomacyTable;
     window.regenerateShields = regenerateShields;
     window.attemptLanding = attemptLanding;
     window.landOnPlanet = landOnPlanet;

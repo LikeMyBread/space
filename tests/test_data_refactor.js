@@ -20,6 +20,7 @@ const expectedFiles = [
   'planets.js',
   'systems.js',
   'paints.js',
+  'diplomacy.js',
   'assets.js',
   'index.js',
 ];

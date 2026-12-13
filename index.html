@@ -566,6 +566,13 @@
       padding: 16px 24px 18px;
       box-sizing: border-box;
       gap: 10px;
+      transition: width 0.15s ease;
+    }
+
+    .pause-modal-content.pause-diplomacy-active {
+      width: 840px;
+      max-width: 96%;
+      max-height: 580px;
     }
 
     .planet-modal-title {
@@ -958,6 +965,13 @@
       padding: 16px 24px 18px;
       box-sizing: border-box;
       gap: 10px;
+      transition: width 0.15s ease;
+    }
+
+    .pause-modal-content.pause-diplomacy-active {
+      width: 840px;
+      max-width: 96%;
+      max-height: 580px;
     }
 
     .pause-modal-header {
@@ -1149,6 +1163,199 @@
       color: #38bdf8;
     }
 
+    .diplomacy-header-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .diplomacy-legend {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .diplomacy-legend-pill {
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      font-weight: 700;
+    }
+
+    .diplomacy-legend-pill.status-war {
+      color: #fca5a5;
+      background: rgba(153, 27, 27, 0.35);
+      border-color: rgba(248, 113, 113, 0.45);
+    }
+
+    .diplomacy-legend-pill.status-peace {
+      color: #cbd5e1;
+      background: rgba(51, 65, 85, 0.35);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .diplomacy-legend-pill.status-allies {
+      color: #86efac;
+      background: rgba(20, 83, 45, 0.35);
+      border-color: rgba(74, 222, 128, 0.45);
+    }
+
+    .diplomacy-table-wrap {
+      width: 100%;
+      max-height: 365px;
+      overflow: auto;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      box-sizing: border-box;
+    }
+
+    .diplomacy-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+    }
+
+    .diplomacy-table th,
+    .diplomacy-table td {
+      border: 1px solid #132238;
+      padding: 5px 4px;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .diplomacy-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #0a1628;
+      color: #e2e8f0;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.25;
+      padding: 6px 4px;
+    }
+
+    .diplomacy-table th.diplomacy-corner {
+      width: 138px;
+      text-align: left;
+      padding-left: 10px;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      z-index: 3;
+      left: 0;
+    }
+
+    .diplomacy-table tbody th.diplomacy-row-header {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: #0a1628;
+      color: #e2e8f0;
+      text-align: left;
+      padding: 6px 8px 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .diplomacy-faction-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .diplomacy-col-header-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .diplomacy-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 0 6px rgba(255, 255, 255, 0.2);
+    }
+
+    .diplomacy-cell-self {
+      background: #070f1c;
+      color: #334155;
+      font-weight: 600;
+    }
+
+    .diplomacy-cell {
+      line-height: 1.2;
+      transition: filter 0.12s ease;
+    }
+
+    .diplomacy-cell:hover {
+      filter: brightness(1.2);
+    }
+
+    .diplomacy-cell.diplomacy-status-war {
+      background: rgba(127, 29, 29, 0.34);
+    }
+
+    .diplomacy-cell.diplomacy-status-peace {
+      background: rgba(30, 41, 59, 0.32);
+    }
+
+    .diplomacy-cell.diplomacy-status-allies {
+      background: rgba(20, 83, 45, 0.34);
+    }
+
+    .diplomacy-score {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .diplomacy-status-war .diplomacy-score {
+      color: #f87171;
+    }
+
+    .diplomacy-status-peace .diplomacy-score {
+      color: #e2e8f0;
+    }
+
+    .diplomacy-status-allies .diplomacy-score {
+      color: #4ade80;
+    }
+
+    .diplomacy-status {
+      display: block;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-top: 1px;
+    }
+
+    .diplomacy-status-war .diplomacy-status {
+      color: #fca5a5;
+    }
+
+    .diplomacy-status-peace .diplomacy-status {
+      color: #94a3b8;
+    }
+
+    .diplomacy-status-allies .diplomacy-status {
+      color: #86efac;
+    }
+
     .pause-modal-footer {
       width: 100%;
       display: flex;
@@ -1338,6 +1545,7 @@
           <div class="pause-tabs" role="tablist">
             <button id="pause-tab-controls" class="pause-tab-btn active" type="button" role="tab" data-tab="controls">Controls</button>
             <button id="pause-tab-map" class="pause-tab-btn" type="button" role="tab" data-tab="map">Galaxy Map</button>
+            <button id="pause-tab-diplomacy" class="pause-tab-btn" type="button" role="tab" data-tab="diplomacy">Diplomacy</button>
           </div>
           <div id="pause-panel-controls" class="pause-tab-panel" role="tabpanel">
             <div class="pause-modal-subtitle">Flight & Tactical Controls</div>
@@ -1409,6 +1617,19 @@
               </div>
               <p id="map-info-desc" class="map-info-desc"></p>
               <div id="map-info-routes" class="map-info-routes"></div>
+            </div>
+          </div>
+          <div id="pause-panel-diplomacy" class="pause-tab-panel hidden" role="tabpanel">
+            <div class="diplomacy-header-row">
+              <div class="pause-modal-subtitle">Galactic Faction Relations (-100 to +100)</div>
+              <div class="diplomacy-legend">
+                <span class="diplomacy-legend-pill status-war">War</span>
+                <span class="diplomacy-legend-pill status-peace">Peace</span>
+                <span class="diplomacy-legend-pill status-allies">Allies</span>
+              </div>
+            </div>
+            <div class="diplomacy-table-wrap">
+              <table id="diplomacy-table" class="diplomacy-table" aria-label="Faction Diplomacy Matrix"></table>
             </div>
           </div>
           <div class="pause-modal-footer">
@@ -1513,6 +1734,7 @@
   <script src="./data/planets.js"></script>
   <script src="./data/systems.js"></script>
   <script src="./data/paints.js"></script>
+  <script src="./data/diplomacy.js"></script>
   <script src="./data/assets.js"></script>
   <script src="main.js"></script>
 </body>
