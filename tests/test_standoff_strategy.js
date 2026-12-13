@@ -563,7 +563,7 @@ assert.strictEqual(lonelyAttacker.data.strategySubState, 'FLEEING', 'Retreating 
 // F. Jousting sub-states: ATTACK RUN when approaching, EXTENDING when separating
 const testJouster = buildShip();
 testJouster.data.combatStrategy = 'joust';
-testJouster.data.paint = { name: 'gold', hex: '#fbbf24' };
+testJouster.data.paint = { name: 'blue', hex: '#3b82f6' };
 testJouster.sprite.position.set(500, 500);
 testJouster.sprite.rotation = 0; // facing north
 testJouster.data.vx = 0;
@@ -656,7 +656,6 @@ monitoredShip.data.aiState = 'COMBAT';
 monitoredShip.data.combatStrategy = 'standoff';
 monitoredShip.data.strategySubState = 'CLOSING';
 
-global.window.isFighting = true;
 global.window.drawTargetView();
 assert.strictEqual(targetStateEl.textContent, 'STANDOFF: CLOSING', 'Target monitor must show STANDOFF: CLOSING');
 

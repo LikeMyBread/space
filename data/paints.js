@@ -15,6 +15,16 @@
     module.exports = exported;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
+  const NEUTRAL_PAINT = {
+    name: 'Neutral',
+    hex: '#e8e4dc',
+    r: 232,
+    g: 228,
+    b: 220,
+    label: 'Neutral',
+    isNeutral: true,
+  };
+
   const FACTION_PAINTS = [
     { name: 'Red', hex: '#d42121', r: 212, g: 33, b: 33, label: 'Crimson Vanguard' },
     { name: 'Blue', hex: '#216cd4', r: 33, g: 108, b: 212, label: 'Cobalt Federation' },
@@ -27,6 +37,7 @@
   ];
 
   return {
+    NEUTRAL_PAINT,
     FACTION_PAINTS,
   };
 });

@@ -385,9 +385,9 @@ console.log('✓ Shortest wrapped distance & steering vectors accurate in 1D and
 // 6. Test NPC AI uses wraparound for targeting, lead solving, combat pursuit, and fleet formation
 console.log('Testing NPC AI wraparound targeting, lead solving, pursuit, and fleet formation...');
 
-const chaser = buildShip(null, null, paintsMod.FACTION_PAINTS[1]); // Blue
-const enemyAcrossEdge = buildShip(null, null, paintsMod.FACTION_PAINTS[2]); // Green (near West edge)
-const enemyFarDirect = buildShip(null, null, paintsMod.FACTION_PAINTS[2]); // Green (5,000m away direct)
+const chaser = buildShip(null, null, paintsMod.FACTION_PAINTS[0]); // Red
+const enemyAcrossEdge = buildShip(null, null, paintsMod.FACTION_PAINTS[1]); // Blue (at war with Red, near West edge)
+const enemyFarDirect = buildShip(null, null, paintsMod.FACTION_PAINTS[1]); // Blue (5,000m away direct)
 
 chaser.sprite.x = px + R - 30; // 30m inside East edge
 chaser.sprite.y = py;
@@ -461,7 +461,7 @@ follower.data.formationLeader = leader;
 follower.data.formationOffset = { x: 0, y: 100 };
 follower.data.aiState = 'APPROACH';
 
-global.window.isFighting = false;
+global.window.ships.length = 0;
 global.window.ships.push(leader, follower);
 
 let followerWrapped = false;

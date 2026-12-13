@@ -248,8 +248,6 @@ const engineSelect = domMap.get('engine-select');
 const paintSelect = domMap.get('paint-select');
 const strategySelect = domMap.get('strategy-select');
 const cloneBtn = domMap.get('clone-btn');
-const fightBtn = domMap.get('fight-btn');
-const reformBtn = domMap.get('reform-btn');
 const shipCountEl = domMap.get('ship-count');
 
 assert.strictEqual(strategySelect.value, 'random', 'Strategy selector should default to random');
@@ -313,26 +311,37 @@ assert(global.app.stage.children.includes(clone.sprite), 'Clone sprite must be a
 assert.strictEqual(shipCountEl.textContent, ships.length.toLocaleString(), 'Ship count UI must update');
 console.log('✓ Clone spawns NPC with identical hull, engine, paint, weapons, strategy, and physics specs');
 
-console.log('--- 3. Testing Fleet Integration, Fight/Re-form Persistence & Mid-Combat Cloning ---');
-// Not fighting: clone joins same-color fleet around player (since player ID is 1, lowest Blue ID)
+console.log('--- 3. Testing Fleet Integration, Strategy Persistence & Active-Combat Cloning ---');
+// Clear any randomly-spawned warring ships so clone joins peaceful fleet around player
+for (let i = ships.length - 1; i >= 0; i--) {
+  if (ships[i] !== clone) ships.splice(i, 1);
+}
+global.window.organizeFleets([playerShip, ...ships]);
 assert.strictEqual(clone.data.formationLeader, playerShip, 'Out of combat, clone of player color should join fleet under player leader');
 
-// Verify Fight! and Re-form Fleet preserve customized strategy
-fightBtn.click();
-assert.strictEqual(clone.data.combatStrategy, 'standoff', 'Fight! must preserve cloned standoff strategy');
-reformBtn.click();
-assert.strictEqual(clone.data.combatStrategy, 'standoff', 'Re-form Fleet must preserve cloned fixed strategy');
+// Spawn a Red ship (at war with Blue) -> Blue clone enters combat and preserves its fixed standoff strategy
+const redPaint = FACTION_PAINTS.find(p => p.name === 'Red');
+const redEnemy = global.window.buildShip(null, null, redPaint);
+redEnemy.sprite.position.set(600, 300);
+ships.push(redEnemy);
+const gameLoopFn = registeredTickerFn;
+gameLoopFn(1);
+assert.strictEqual(clone.data.aiState, 'COMBAT', 'Clone must automatically enter COMBAT when a warring faction ship is present');
+assert.strictEqual(clone.data.combatStrategy, 'standoff', 'Auto-combat must preserve cloned fixed standoff strategy');
 
-// During combat (isFighting = true): clone spawns with explicit Joust strategy
+// Mid-combat cloning with explicit Joust strategy (Orange is at war with Green)
+const orangePaint = FACTION_PAINTS.find(p => p.name === 'Orange');
+const orangeEnemy = global.window.buildShip(null, null, orangePaint);
+orangeEnemy.sprite.position.set(650, 300);
+ships.push(orangeEnemy);
 paintSelect.value = 'Green';
 paintSelect.dispatch('change');
 strategySelect.value = 'joust';
 strategySelect.dispatch('change');
-fightBtn.click();
 const joustClone = global.window.clonePlayerShip();
 assert(joustClone, 'clonePlayerShip() must return the cloned ship');
 assert.strictEqual(joustClone.data.paint.name, 'Green', 'Mid-combat clone must copy updated player paint');
-assert.strictEqual(joustClone.data.aiState, 'COMBAT', 'Mid-combat clone must enter COMBAT state immediately');
+assert.strictEqual(joustClone.data.aiState, 'COMBAT', 'Mid-combat clone must enter COMBAT state immediately when warring hostiles exist');
 assert.strictEqual(joustClone.data.combatStrategy, 'joust', 'Mid-combat clone must keep explicit joust strategy');
 
 // Switch back to Random strategy and clone mid-combat -> assigns random strategy
@@ -342,6 +351,6 @@ assert.strictEqual(playerShip.data.combatStrategy, null, 'Random selection sets 
 const randomClone = global.window.clonePlayerShip();
 assert(!randomClone.data.hasFixedStrategy, 'Random clone must not have fixed strategy flag');
 assert(['turn_fight', 'joust', 'standoff'].includes(randomClone.data.combatStrategy), 'Random mid-combat clone must be assigned a random combat strategy');
-console.log('✓ Strategy menu accurately customizes clones across idle, fleet re-form, and mid-combat spawns');
+console.log('✓ Strategy menu accurately customizes clones across peaceful fleet and diplomacy-driven combat spawns');
 
 console.log('\nALL CLONE PLAYER SHIP TESTS PASSED SUCCESSFULLY! 🚀♊');

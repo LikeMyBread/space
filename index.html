@@ -397,22 +397,6 @@
       transform: scale(0.98);
     }
 
-    .btn-fight {
-      background: #7f1d1d;
-      border-color: #ef4444;
-    }
-
-    .btn-fight:hover {
-      background: #991b1b;
-      box-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
-    }
-
-    .btn-fight.active {
-      background: #dc2626;
-      border-color: #f87171;
-      box-shadow: 0 0 16px rgba(248, 113, 113, 0.6);
-    }
-
     .btn-god {
       background: #78350f;
       border-color: #f59e0b;
@@ -1702,6 +1686,7 @@
         <div class="control-badge">
           <label for="paint-select" class="control-label">Paint:</label>
           <select id="paint-select" class="control-dropdown">
+            <option value="Neutral">Neutral (Off-White)</option>
             <option value="Red">Crimson Vanguard (Red)</option>
             <option value="Blue">Cobalt Federation (Blue)</option>
             <option value="Green">Emerald Syndicate (Green)</option>
@@ -1732,8 +1717,6 @@
         <button id="spawn-ten-btn" class="btn" type="button">Spawn 10 Ships</button>
         <button id="spawn-btn" class="btn" type="button">Spawn 1,000 Ships</button>
         <button id="clone-btn" class="btn" type="button">Clone</button>
-        <button id="reform-btn" class="btn" type="button">Re-form Fleet</button>
-        <button id="fight-btn" class="btn btn-fight" type="button">Fight!</button>
         <button id="god-mode-btn" class="btn btn-god" type="button">God Mode: OFF</button>
         <button id="hitbox-btn" class="btn btn-hitbox" type="button">Hitboxes: OFF</button>
         <button id="pivot-btn" class="btn btn-pivot" type="button">Pivots: OFF</button>

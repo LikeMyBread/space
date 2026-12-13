@@ -182,11 +182,11 @@ const updateNpcCombat = global.window.updateNpcCombat;
 const handleShipHit = global.window.handleShipHit;
 const godModeBtn = elements['god-mode-btn'];
 
-const redPaint = FACTION_PAINTS.find((p) => p.name.includes('Vanguard')) || FACTION_PAINTS[0];
-const bluePaint = FACTION_PAINTS.find((p) => p.name.includes('Aegis')) || FACTION_PAINTS[1];
-const goldPaint = FACTION_PAINTS.find((p) => p.name.includes('Solar')) || FACTION_PAINTS[2];
+const redPaint = FACTION_PAINTS.find((p) => p.name === 'Red') || FACTION_PAINTS[0];
+const bluePaint = FACTION_PAINTS.find((p) => p.name === 'Blue') || FACTION_PAINTS[1];
+const orangePaint = FACTION_PAINTS.find((p) => p.name === 'Orange') || FACTION_PAINTS[6];
 
-// Ensure player is blue paint
+// Join player to Blue faction (at war with Red)
 playerShip.data.paint = bluePaint;
 playerShip.sprite.position.set(500, 500);
 
@@ -197,7 +197,7 @@ const redNpc = buildShip(null, null, redPaint);
 redNpc.sprite.position.set(500, 600); // 100px away from playerShip
 redNpc.data.combatStrategy = 'standoff';
 
-const goldNpc = buildShip(null, null, goldPaint);
+const goldNpc = buildShip(null, null, orangePaint); // Orange is at war with Red
 goldNpc.sprite.position.set(500, 800); // 300px away from playerShip, 200px away from redNpc
 
 const combatPool = [playerShip, redNpc, goldNpc];

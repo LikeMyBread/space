@@ -162,7 +162,7 @@
     ['Gold', 0, PLAYER_STANDING.UNKNOWN],
     ['Purple', 0, PLAYER_STANDING.UNKNOWN],
     ['Cyan', 30, PLAYER_STANDING.RESPECTED],
-    ['Orange', -50, PLAYER_STANDING.WANTED],
+    ['Orange', -30, PLAYER_STANDING.DISTRUSTED],
     ['Pink', 0, PLAYER_STANDING.UNKNOWN],
   ];
 
@@ -220,9 +220,24 @@
     return state;
   }
 
+  function resolveEntityKey(state, factionOrName) {
+    const raw = typeof factionOrName === 'string' ? factionOrName : (factionOrName && factionOrName.name);
+    if (!raw) return null;
+    if (state && state[raw]) return raw;
+    const lower = raw.toLowerCase();
+    if (lower === PLAYER_DIPLOMACY_ID.toLowerCase()) return PLAYER_DIPLOMACY_ID;
+    if (state) {
+      const keys = Object.keys(state);
+      for (let i = 0; i < keys.length; i++) {
+        if (keys[i].toLowerCase() === lower) return keys[i];
+      }
+    }
+    return raw;
+  }
+
   function getFactionRelation(state, factionA, factionB) {
-    const nameA = typeof factionA === 'string' ? factionA : (factionA && factionA.name);
-    const nameB = typeof factionB === 'string' ? factionB : (factionB && factionB.name);
+    const nameA = resolveEntityKey(state, factionA);
+    const nameB = resolveEntityKey(state, factionB);
     if (!nameA || !nameB) return { score: 0, status: DIPLOMACY_STATUS.PEACE };
     if (nameA === nameB) return { score: 100, status: 'self' };
     if (state && state[nameA] && state[nameA][nameB]) {
@@ -238,10 +253,25 @@
     return { score: 0, status: DIPLOMACY_STATUS.PEACE };
   }
 
+  function getAlliedFactions(state, faction) {
+    const name = resolveEntityKey(state, faction);
+    if (!state || !name || !state[name] || name === PLAYER_DIPLOMACY_ID) return [];
+    const allies = [];
+    const others = Object.keys(state[name]);
+    for (let i = 0; i < others.length; i++) {
+      const other = others[i];
+      if (other === name || other === PLAYER_DIPLOMACY_ID) continue;
+      if (state[name][other] && state[name][other].status === DIPLOMACY_STATUS.ALLIES) {
+        allies.push(other);
+      }
+    }
+    return allies;
+  }
+
   function setFactionRelation(state, factionA, factionB, score, status) {
     if (!state) return null;
-    const nameA = typeof factionA === 'string' ? factionA : (factionA && factionA.name);
-    const nameB = typeof factionB === 'string' ? factionB : (factionB && factionB.name);
+    const nameA = resolveEntityKey(state, factionA);
+    const nameB = resolveEntityKey(state, factionB);
     if (!nameA || !nameB || nameA === nameB) return null;
 
     const clampedScore = clampDiplomacyScore(score);
@@ -292,6 +322,7 @@
     formatDiplomacyStatusLabel,
     createInitialDiplomacyState,
     getFactionRelation,
+    getAlliedFactions,
     setFactionRelation,
   };
 });

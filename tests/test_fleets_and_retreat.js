@@ -346,10 +346,11 @@ function runTests() {
 
   // --- Part 4: Retreat toward Lead Ship ---
   console.log("\n--- 4. Testing Retreat Direction toward Lead Ship ---");
-  // Setup green leader and follower
+  // Setup green leader and follower vs Orange enemy (at war with Green)
+  const orangePaint = FACTION_PAINTS.find(p => p.name === 'Orange') || FACTION_PAINTS[6];
   const greenLeader = buildShip(null, null, greenPaint);
   const greenFollower = buildShip(null, null, greenPaint);
-  const enemyShip = buildShip(null, null, redPaint);
+  const enemyShip = buildShip(null, null, orangePaint);
 
   greenLeader.sprite.position.set(200, 200);
   greenLeader.data.vx = 0;

@@ -203,15 +203,15 @@ const runCode = new Function(`
 const exported = runCode();
 const { setup, HULLS_DATA, ENGINES_DATA, FACTION_PAINTS, WEAPONS_DATA, buildShip, checkSpeed, projectiles, fireShipWeapons } = exported;
 
-console.log('1. Testing DOM and UI setup for Fight and God Mode buttons...');
+console.log('1. Testing DOM and UI setup for God Mode button (Fight / Re-form Fleet removed)...');
 setup();
 const gameLoopFn = registeredTickerFn;
 
-const fightBtnEl = domMap.get('fight-btn');
 const godModeBtnEl = domMap.get('god-mode-btn');
-assert(fightBtnEl, 'fight-btn element must exist');
 assert(godModeBtnEl, 'god-mode-btn element must exist');
-console.log('✓ Fight and God Mode buttons registered in DOM');
+assert(!domMap.get('fight-btn'), 'fight-btn must not be registered');
+assert(!domMap.get('reform-btn'), 'reform-btn must not be registered');
+console.log('✓ God Mode button registered; Fight and Re-form Fleet buttons removed');
 
 console.log('2. Testing God Mode functionality...');
 const playerShip = global.window.playerShip;
@@ -283,7 +283,7 @@ assert(typeof findNearestHostile === 'function', 'findNearestHostile must be a f
 
 const redPaint = FACTION_PAINTS.find(p => p.name === 'Red');
 const bluePaint = FACTION_PAINTS.find(p => p.name === 'Blue');
-const goldPaint = FACTION_PAINTS.find(p => p.name === 'Gold');
+const orangePaint = FACTION_PAINTS.find(p => p.name === 'Orange');
 
 const shipA = buildShip(null, null, redPaint);
 shipA.sprite.position.set(100, 100);
@@ -292,28 +292,28 @@ const allyRed = buildShip(null, null, redPaint);
 allyRed.sprite.position.set(110, 100); // 10px away
 
 const enemyBlue = buildShip(null, null, bluePaint);
-enemyBlue.sprite.position.set(150, 100); // 50px away
+enemyBlue.sprite.position.set(150, 100); // 50px away (at war with Red)
 
-const enemyGold = buildShip(null, null, goldPaint);
-enemyGold.sprite.position.set(300, 100); // 200px away
+const enemyOrange = buildShip(null, null, orangePaint);
+enemyOrange.sprite.position.set(300, 100); // 200px away (at war with Red)
 
-const combatPool = [shipA, allyRed, enemyBlue, enemyGold];
+const combatPool = [shipA, allyRed, enemyBlue, enemyOrange];
 
 // shipA (Red) should target enemyBlue (Blue, 50px) and NOT allyRed (Red, 10px)
 const targetForA = findNearestHostile(shipA, combatPool);
 assert(targetForA, 'Should find a target');
-assert.strictEqual(targetForA, enemyBlue, 'Red ship must seek nearest enemy not of its color (Blue), ignoring Red ally');
+assert.strictEqual(targetForA, enemyBlue, 'Red ship must seek nearest warring enemy (Blue), ignoring Red ally');
 
-// If enemyBlue is destroyed, shipA should pick enemyGold
+// If enemyBlue is destroyed, shipA should pick enemyOrange
 enemyBlue.data.isDestroyed = true;
 const nextTargetForA = findNearestHostile(shipA, combatPool);
-assert.strictEqual(nextTargetForA, enemyGold, 'When nearest enemy destroyed, must switch to next nearest (Gold)');
+assert.strictEqual(nextTargetForA, enemyOrange, 'When nearest enemy destroyed, must switch to next nearest warring enemy (Orange)');
 
-// If enemyGold is also destroyed, shipA has no enemies of other colors
-enemyGold.data.isDestroyed = true;
+// If enemyOrange is also destroyed, shipA has no hostile enemies
+enemyOrange.data.isDestroyed = true;
 const noTarget = findNearestHostile(shipA, combatPool);
-assert.strictEqual(noTarget, null, 'When no hostiles of other colors remain, returns null');
-console.log('✓ Hostile target selection respects faction paint colors and ignores allies/destroyed ships');
+assert.strictEqual(noTarget, null, 'When no warring hostiles remain, returns null');
+console.log('✓ Hostile target selection respects faction diplomacy and ignores allies/destroyed ships');
 
 console.log('4. Testing shot leading and ballistic interception calculation...');
 const getLeadSolution = global.window.getLeadSolution;
@@ -415,7 +415,7 @@ assert(turnFighter.data.engineLitSprite.visible === true || turnFighter.data.vy 
 console.log('✓ Turn fighter outside rear cone maneuvers to put itself on course for rear cone');
 
 console.log('6. Testing Jousting strategy: high speed pass and reset...');
-const jouster = buildShip(null, null, goldPaint);
+const jouster = buildShip(null, null, bluePaint);
 jouster.data.combatStrategy = 'joust';
 jouster.sprite.position.set(500, 600); // 100px away from victim at (500, 500)
 jouster.data.vx = 0;
@@ -458,35 +458,26 @@ global.window.updateNpcCombat(turnFighter, 1, 1/60, [turnFighter, victim]);
 assert.strictEqual(turnFighter.data.isRetreating, false, 'Ship must end retreat and re-engage once shields fully recover');
 console.log('✓ Retreat condition triggers below 25% shields, flees hostiles, and re-engages upon 100% recharge');
 
-console.log('8. Testing "Fight!" and "Re-form Fleet" button actions...');
-assert.strictEqual(global.window.isFighting, false, 'isFighting should be false initially');
+console.log('8. Testing automatic combat for factions at war...');
+const activeShips = global.window.ships;
+activeShips.length = 0;
+const warRed = buildShip(null, null, redPaint);
+warRed.sprite.position.set(400, 300);
+const warBlue = buildShip(null, null, bluePaint);
+warBlue.sprite.position.set(600, 300);
+activeShips.push(warRed, warBlue);
 
-// Click "Fight!" button
-fightBtnEl.click();
-assert.strictEqual(global.window.isFighting, true, 'isFighting should be true after clicking Fight!');
-assert(fightBtnEl.classList.contains('active'), 'Fight button should have active class');
-
-const fleetNpcs = global.window.getTargetableShips();
-assert(fleetNpcs.length > 0, 'Fleet NPC ships must exist');
-for (const npc of fleetNpcs) {
-  assert(npc.data.combatStrategy === 'turn_fight' || npc.data.combatStrategy === 'joust' || npc.data.combatStrategy === 'standoff',
-    'Fleet NPC ships must be assigned turn_fight, joust, or standoff strategy');
-  assert.strictEqual(npc.data.aiState, 'COMBAT', 'Fleet NPC aiState must be set to COMBAT');
-}
-console.log('✓ All fleet NPC ships enter combat when Fight! is clicked');
-
-// Click "Re-form Fleet" button
-const reformBtnEl = domMap.get('reform-btn');
-reformBtnEl.click();
-assert.strictEqual(global.window.isFighting, false, 'isFighting should be false after clicking Re-form Fleet');
-assert(!fightBtnEl.classList.contains('active'), 'Fight button should remove active class after Re-form Fleet');
-console.log('✓ "Re-form Fleet" exits combat mode and returns fleet to formation');
+gameLoopFn(1);
+assert.strictEqual(warRed.data.aiState, 'COMBAT', 'Warring Red ship must automatically enter COMBAT');
+assert.strictEqual(warBlue.data.aiState, 'COMBAT', 'Warring Blue ship must automatically enter COMBAT');
+assert(['turn_fight', 'joust', 'standoff'].includes(warRed.data.combatStrategy), 'Warring ship must be assigned a combat strategy');
+console.log('✓ Ships from warring factions engage automatically without a Fight button');
 
 console.log('9. Testing target tracker State display for combat strategies...');
 const targetStateEl = domMap.get('target-state-val');
 assert(targetStateEl, 'target-state-val element must exist');
 
-const testTarget = fleetNpcs[0];
+const testTarget = warRed;
 assert(testTarget, 'Test target must exist');
 
 // Target testTarget
@@ -495,9 +486,9 @@ while (global.window.getCurrentTarget() !== testTarget) {
 }
 
 // When in combat with turn_fight:
-global.window.isFighting = true;
 testTarget.data.combatStrategy = 'turn_fight';
 testTarget.data.aiState = 'COMBAT';
+testTarget.data.strategySubState = null;
 testTarget.data.isDisabled = false;
 testTarget.data.isDestroyed = false;
 global.window.drawTargetView();

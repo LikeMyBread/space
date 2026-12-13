@@ -257,8 +257,8 @@ const hostile1 = buildShip(null, null, FACTION_PAINTS[1]);
 hostile1.sprite.position.set(500, 450);
 ships.push(hostile1);
 
-// Hostile ship 2 (Green) at distance 300px
-const hostile2 = buildShip(null, null, FACTION_PAINTS[2]);
+// Hostile ship 2 (Orange, at war with Red) at distance 300px
+const hostile2 = buildShip(null, null, FACTION_PAINTS.find(p => p.name === 'Orange') || FACTION_PAINTS[6]);
 hostile2.sprite.position.set(500, 600);
 ships.push(hostile2);
 

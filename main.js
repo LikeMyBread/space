@@ -51,7 +51,6 @@ const shipCountDisplay = document.getElementById("ship-count");
 const spawnBtn = document.getElementById("spawn-btn");
 const spawnTenBtn = document.getElementById("spawn-ten-btn");
 const cloneBtn = document.getElementById("clone-btn");
-const fightBtn = document.getElementById("fight-btn");
 const godModeBtn = document.getElementById("god-mode-btn");
 const hitboxBtn = document.getElementById("hitbox-btn");
 const pivotBtn = document.getElementById("pivot-btn");
@@ -363,6 +362,7 @@ const SIM_TIME_PER_REAL_SEC = typeof globalThis.SIM_TIME_PER_REAL_SEC !== 'undef
 const STANDOFF_RANGE_MULT = typeof globalThis.STANDOFF_RANGE_MULT !== 'undefined' ? globalThis.STANDOFF_RANGE_MULT : 1.05;
 const JOUST_ATTACK_RANGE_MULT = typeof globalThis.JOUST_ATTACK_RANGE_MULT !== 'undefined' ? globalThis.JOUST_ATTACK_RANGE_MULT : 1.05;
 const COMBAT_RETARGET_AVG_INTERVAL_SEC = typeof globalThis.COMBAT_RETARGET_AVG_INTERVAL_SEC !== 'undefined' ? globalThis.COMBAT_RETARGET_AVG_INTERVAL_SEC : 60;
+const PLAYER_PROVOCATION_SHIELD_FRACTION = typeof globalThis.PLAYER_PROVOCATION_SHIELD_FRACTION !== 'undefined' ? globalThis.PLAYER_PROVOCATION_SHIELD_FRACTION : 0.1;
 const TURN_RATE = typeof globalThis.TURN_RATE !== 'undefined' ? globalThis.TURN_RATE : 0.04; // rad/frame
 const ACCEL_LIMIT = typeof globalThis.ACCEL_LIMIT !== 'undefined' ? globalThis.ACCEL_LIMIT : 5; // seconds
 const FORMATION_DISTANCE = typeof globalThis.FORMATION_DISTANCE !== 'undefined' ? globalThis.FORMATION_DISTANCE : 100; // px
@@ -845,6 +845,9 @@ function isFiring() {
 let app;
 
 // Game data definitions imported from data/
+const NEUTRAL_PAINT = (typeof globalThis.NEUTRAL_PAINT !== 'undefined' && globalThis.NEUTRAL_PAINT)
+  ? globalThis.NEUTRAL_PAINT
+  : { name: 'Neutral', hex: '#e8e4dc', r: 232, g: 228, b: 220, label: 'Neutral', isNeutral: true };
 const FACTION_PAINTS = (typeof globalThis.FACTION_PAINTS !== 'undefined') ? globalThis.FACTION_PAINTS : [];
 const WEAPONS_DATA = (typeof globalThis.WEAPONS_DATA !== 'undefined') ? globalThis.WEAPONS_DATA : {};
 const HULLS_DATA = (typeof globalThis.HULLS_DATA !== 'undefined') ? globalThis.HULLS_DATA : [];
@@ -1529,6 +1532,8 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
     combatStrategy: null,
     combatTarget: null,
     isRetreating: false,
+    playerDamageDealt: 0,
+    hostileToPlayer: false,
     formationLeader: null,
     formationSlot: null,
     formationOffset: { x: 0, y: FORMATION_DISTANCE },
@@ -2465,12 +2470,177 @@ function setup() {
     app.stage.addChild(projectileContainerUnder);
   }
 
-  // Player ship starts with the default Crimson Vanguard paint and default blaster
-  const playerShip = buildShip(null, null, FACTION_PAINTS[0]);
+  // === FACTION & PLAYER DIPLOMACY STATE ===
+  const getDiplomacyEntitiesFn = typeof globalThis.getDiplomacyEntities === 'function'
+    ? globalThis.getDiplomacyEntities
+    : (factionsList) => [{ name: 'Player', label: 'Player', hex: '#38bdf8', isPlayer: true }, ...(factionsList || [])];
+  const createDiplomacyFn = typeof globalThis.createInitialDiplomacyState === 'function'
+    ? globalThis.createInitialDiplomacyState
+    : (factionsList) => {
+        const entities = getDiplomacyEntitiesFn(factionsList);
+        const fallback = {};
+        for (const a of entities) {
+          fallback[a.name] = {};
+          for (const b of entities) {
+            if (a.name === b.name) {
+              fallback[a.name][b.name] = { score: 100, status: 'self' };
+            } else if (a.name === 'Player' || b.name === 'Player') {
+              fallback[a.name][b.name] = { score: 0, status: 'unknown', isMember: false };
+            } else {
+              fallback[a.name][b.name] = { score: 0, status: 'peace' };
+            }
+          }
+        }
+        const defaultPairs = [
+          ['Red', 'Blue', -75, 'war'], ['Red', 'Purple', 65, 'allies'], ['Red', 'Orange', -45, 'war'],
+          ['Blue', 'Gold', 55, 'allies'], ['Blue', 'Cyan', 80, 'allies'], ['Blue', 'Orange', -85, 'war'],
+          ['Green', 'Gold', 60, 'allies'], ['Green', 'Orange', -50, 'war'],
+          ['Gold', 'Orange', -70, 'war'],
+          ['Purple', 'Cyan', -55, 'war'], ['Purple', 'Pink', 70, 'allies'],
+          ['Cyan', 'Orange', -90, 'war'], ['Orange', 'Pink', -60, 'war'],
+        ];
+        for (const [a, b, s, st] of defaultPairs) {
+          if (fallback[a] && fallback[b]) {
+            fallback[a][b] = { score: s, status: st };
+            fallback[b][a] = { score: s, status: st };
+          }
+        }
+        return fallback;
+      };
+  const getRelationFn = typeof globalThis.getFactionRelation === 'function'
+    ? globalThis.getFactionRelation
+    : (state, a, b) => {
+        const resolveKey = (raw) => {
+          const name = typeof raw === 'string' ? raw : (raw && raw.name);
+          if (!name) return null;
+          if (state && state[name]) return name;
+          const lower = name.toLowerCase();
+          if (state) {
+            for (const k of Object.keys(state)) {
+              if (k.toLowerCase() === lower) return k;
+            }
+          }
+          return name;
+        };
+        const na = resolveKey(a);
+        const nb = resolveKey(b);
+        if (!na || !nb) return { score: 0, status: 'peace' };
+        if (na === nb) return { score: 100, status: 'self' };
+        if (state && state[na] && state[na][nb]) {
+          return { score: state[na][nb].score, status: state[na][nb].status, isMember: !!state[na][nb].isMember };
+        }
+        return (na === 'Player' || nb === 'Player')
+          ? { score: 0, status: 'unknown', isMember: false }
+          : { score: 0, status: 'peace' };
+      };
+  const getAlliedFactionsFn = typeof globalThis.getAlliedFactions === 'function'
+    ? globalThis.getAlliedFactions
+    : (state, faction) => {
+        const name = typeof faction === 'string' ? faction : (faction && faction.name);
+        if (!state || !name || name === 'Player') return [];
+        const key = state[name] ? name : Object.keys(state).find((k) => k.toLowerCase() === name.toLowerCase());
+        if (!key || !state[key]) return [];
+        return Object.keys(state[key]).filter((k) => k !== key && k !== 'Player' && state[key][k] && state[key][k].status === 'allies');
+      };
+  const getPlayerStandingForScoreFn = typeof globalThis.getPlayerStandingForScore === 'function'
+    ? globalThis.getPlayerStandingForScore
+    : (score, isMember = false) => {
+        const clamped = Math.max(-100, Math.min(100, Math.round(Number(score) || 0)));
+        if (clamped <= -75) return 'hunted';
+        if (clamped <= -40) return 'wanted';
+        if (clamped <= -15) return 'distrusted';
+        if (clamped < 20) return 'unknown';
+        if (clamped < 75) return 'respected';
+        return isMember ? 'member' : 'hero';
+      };
+  const setRelationFn = typeof globalThis.setFactionRelation === 'function'
+    ? globalThis.setFactionRelation
+    : (state, a, b, score, status) => {
+        const resolveKey = (raw) => {
+          const name = typeof raw === 'string' ? raw : (raw && raw.name);
+          if (!name) return null;
+          if (state && state[name]) return name;
+          const lower = name.toLowerCase();
+          if (state) {
+            for (const k of Object.keys(state)) {
+              if (k.toLowerCase() === lower) return k;
+            }
+          }
+          return name;
+        };
+        const na = resolveKey(a);
+        const nb = resolveKey(b);
+        if (!state || !na || !nb || na === nb) return null;
+        const clamped = Math.max(-100, Math.min(100, Math.round(Number(score) || 0)));
+        if (!state[na]) state[na] = {};
+        if (!state[nb]) state[nb] = {};
+        if (na === 'Player' || nb === 'Player') {
+          const validPlayer = ['hero', 'member', 'respected', 'unknown', 'distrusted', 'wanted', 'hunted'];
+          const prev = state[na][nb] || {};
+          const resolved = validPlayer.includes(status)
+            ? status
+            : getPlayerStandingForScoreFn(clamped, !!prev.isMember && clamped >= 0);
+          const isMember = resolved === 'member';
+          state[na][nb] = { score: clamped, status: resolved, isMember };
+          state[nb][na] = { score: clamped, status: resolved, isMember };
+          return { score: clamped, status: resolved, isMember };
+        }
+        const resolved = (status === 'war' || status === 'peace' || status === 'allies')
+          ? status
+          : (clamped <= -40 ? 'war' : (clamped >= 50 ? 'allies' : 'peace'));
+        state[na][nb] = { score: clamped, status: resolved };
+        state[nb][na] = { score: clamped, status: resolved };
+        return { score: clamped, status: resolved };
+      };
+  const formatStatusLabelFn = typeof globalThis.formatDiplomacyStatusLabel === 'function'
+    ? globalThis.formatDiplomacyStatusLabel
+    : (status) => {
+        const map = {
+          war: 'War', peace: 'Peace', allies: 'Allies',
+          hero: 'Hero', member: 'Member', respected: 'Respected',
+          unknown: 'Unknown', distrusted: 'Distrusted', wanted: 'Wanted', hunted: 'Hunted',
+        };
+        return map[status] || 'Peace';
+      };
+
+  const diplomacyState = createDiplomacyFn(FACTION_PAINTS);
+  const systemHostileFactions = new Set();
+
+  function getLiveFactionRelation(factionA, factionB) {
+    return getRelationFn(diplomacyState, factionA, factionB);
+  }
+
+  function setLiveFactionRelation(factionA, factionB, score, status) {
+    const updated = setRelationFn(diplomacyState, factionA, factionB, score, status);
+    if (updated && activePauseTab === 'diplomacy' && typeof renderDiplomacyTable === 'function') {
+      renderDiplomacyTable();
+    }
+    return updated;
+  }
+
+  function getPaintByName(name) {
+    if (!name) return NEUTRAL_PAINT;
+    const lower = String(name).toLowerCase();
+    if (lower === 'neutral') return NEUTRAL_PAINT;
+    return FACTION_PAINTS.find((p) => p.name.toLowerCase() === lower) || null;
+  }
+
+  function getShipFactionName(ship) {
+    if (!ship || !ship.data) return null;
+    const paint = ship.data.paint;
+    if (paint) {
+      if (paint.isNeutral || String(paint.name).toLowerCase() === 'neutral') return null;
+      const canonical = FACTION_PAINTS.find((p) => p.name.toLowerCase() === String(paint.name).toLowerCase());
+      return canonical ? canonical.name : paint.name;
+    }
+    return ship.data.faction || null;
+  }
+
+  // Player ship starts with Neutral (off-white) paint and default blaster
+  const playerShip = buildShip(null, null, NEUTRAL_PAINT);
   playerShip.sprite.position.set(GAME_WIDTH / 2, GAME_HEIGHT / 2);
   app.stage.addChild(playerShip.sprite);
 
-  let isFighting = false;
   let isGodMode = false;
   let prevStatusKey = null;
 
@@ -2814,14 +2984,6 @@ function setup() {
         }
       }
       npc.sprite.position.set(GAME_WIDTH * Math.random(), GAME_HEIGHT * Math.random());
-      if (isFighting) {
-        if (!npc.data.combatStrategy) {
-          npc.data.combatStrategy = getRandomCombatStrategy();
-        }
-        npc.data.aiState = 'COMBAT';
-        const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
-        npc.data.combatTarget = findNearestHostile(npc, allCombatants);
-      }
       ships.push(npc);
       app.stage.addChild(npc.sprite);
     }
@@ -2837,9 +2999,20 @@ function setup() {
     if (pivotGraphics) {
       app.stage.addChild(pivotGraphics);
     }
-    // Form fleets if not in combat mode
-    if (!isFighting) {
-      organizeFleets([playerShip, ...ships]);
+    // Assign hex fleet formations for peaceful flight; hostile ships auto-engage in gameLoop
+    organizeFleets([playerShip, ...ships]);
+    const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
+    for (let i = Math.max(0, ships.length - count); i < ships.length; i++) {
+      const npc = ships[i];
+      if (!npc || !npc.data || npc.data.isDestroyed || npc.data.isDisabled) continue;
+      const hostile = findNearestHostile(npc, allCombatants);
+      if (hostile) {
+        if (!npc.data.combatStrategy) {
+          npc.data.combatStrategy = getRandomCombatStrategy();
+        }
+        npc.data.aiState = 'COMBAT';
+        npc.data.combatTarget = hostile;
+      }
     }
     updateShipCount();
   }
@@ -2883,49 +3056,6 @@ function setup() {
   if (cloneBtn) {
     cloneBtn.addEventListener('click', (event) => {
       clonePlayerShip();
-      event.target.blur();
-    });
-  }
-
-  const reformBtn = document.getElementById("reform-btn");
-  if (reformBtn) {
-    reformBtn.addEventListener('click', (event) => {
-      isFighting = false;
-      if (typeof window !== 'undefined') window.isFighting = isFighting;
-      if (fightBtn) fightBtn.classList.remove('active');
-      for (const ship of ships) {
-        if (ship && ship.data) {
-          if (!ship.data.hasFixedStrategy) {
-            ship.data.combatStrategy = null;
-          }
-          ship.data.combatTarget = null;
-          ship.data.isRetreating = false;
-          ship.data.aiState = 'APPROACH';
-        }
-      }
-      organizeFleets([playerShip, ...ships]);
-      event.target.blur();
-    });
-  }
-
-  if (fightBtn) {
-    fightBtn.addEventListener('click', (event) => {
-      isFighting = true;
-      if (typeof window !== 'undefined') window.isFighting = isFighting;
-      fightBtn.classList.add('active');
-
-      const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
-      const activeNpcs = ships.filter((s) => s && s.data && !s.data.isDestroyed && !s.data.isDisabled);
-
-      for (const npc of activeNpcs) {
-        if (!npc.data.combatStrategy) {
-          npc.data.combatStrategy = getRandomCombatStrategy();
-        }
-        npc.data.aiState = 'COMBAT';
-        npc.data.isRetreating = false;
-        npc.data.combatTarget = findNearestHostile(npc, allCombatants);
-      }
-
       event.target.blur();
     });
   }
@@ -3000,9 +3130,104 @@ function setup() {
     return 1 - Math.exp(-ratePerSec * dtSec);
   }
 
+  function areShipsHostile(shipA, shipB) {
+    if (!shipA || !shipB || shipA === shipB || !shipA.data || !shipB.data) return false;
+    if (shipA.data.isDestroyed || shipB.data.isDestroyed) return false;
+    if (shipB === playerShip && isGodMode) return false;
+
+    const isAPlayer = shipA === playerShip;
+    const isBPlayer = shipB === playerShip;
+    const factionA = getShipFactionName(shipA);
+    const factionB = getShipFactionName(shipB);
+
+    if (isAPlayer || isBPlayer) {
+      const npc = isAPlayer ? shipB : shipA;
+      const npcFaction = isAPlayer ? factionB : factionA;
+      const playerFaction = isAPlayer ? factionA : factionB;
+
+      // Direct provocation of this ship or its faction in the current system
+      if (npc.data.hostileToPlayer) return true;
+      if (npcFaction && systemHostileFactions.has(npcFaction)) return true;
+
+      // Hostile diplomacy standing with Player (Wanted or Hunted)
+      if (npcFaction) {
+        const playerRel = getLiveFactionRelation('Player', npcFaction);
+        if (playerRel && (playerRel.status === 'wanted' || playerRel.status === 'hunted')) {
+          return true;
+        }
+      }
+
+      // Player has joined a faction that is at war with this NPC's faction
+      if (playerFaction && npcFaction && playerFaction !== npcFaction) {
+        const warRel = getLiveFactionRelation(npcFaction, playerFaction);
+        if (warRel && warRel.status === 'war') {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // NPC vs NPC: factions at war attack each other by default; also retaliate against direct attackers
+    if (!factionA || !factionB || factionA === factionB) return false;
+    if (shipA.data.lastAttacker === shipB) return true;
+    const rel = getLiveFactionRelation(factionA, factionB);
+    return !!(rel && rel.status === 'war');
+  }
+
+  function provokeFactionAndAllies(targetShip, allShipsList) {
+    if (!targetShip || !targetShip.data) return;
+    targetShip.data.hostileToPlayer = true;
+
+    const targetFaction = getShipFactionName(targetShip);
+    const hostileFactions = new Set();
+    let newlyProvoked = false;
+
+    if (targetFaction) {
+      hostileFactions.add(targetFaction);
+      const allies = getAlliedFactionsFn(diplomacyState, targetFaction);
+      for (let i = 0; i < allies.length; i++) {
+        hostileFactions.add(allies[i]);
+      }
+      for (const fname of hostileFactions) {
+        if (!systemHostileFactions.has(fname)) {
+          newlyProvoked = true;
+        }
+        systemHostileFactions.add(fname);
+      }
+    }
+
+    const pool = new Set();
+    if (Array.isArray(allShipsList)) {
+      for (let i = 0; i < allShipsList.length; i++) pool.add(allShipsList[i]);
+    }
+    for (let i = 0; i < ships.length; i++) pool.add(ships[i]);
+
+    for (const s of pool) {
+      if (!s || s === playerShip || !s.data || s.data.isDestroyed) continue;
+      const sf = getShipFactionName(s);
+      if (s === targetShip || (sf && hostileFactions.has(sf))) {
+        s.data.hostileToPlayer = true;
+        if (!s.data.isDisabled && !s.data.isRetreating && !s.data.combatTarget && !isGodMode) {
+          s.data.combatTarget = playerShip;
+          s.data.aiState = 'COMBAT';
+          if (!s.data.combatStrategy) {
+            s.data.combatStrategy = getRandomCombatStrategy();
+          }
+        }
+      }
+    }
+
+    if (newlyProvoked && targetFaction) {
+      const paintObj = FACTION_PAINTS.find((p) => p.name === targetFaction);
+      const label = paintObj ? paintObj.label : targetFaction;
+      const allies = getAlliedFactionsFn(diplomacyState, targetFaction);
+      const suffix = allies.length > 0 ? ' and allies are' : ' is';
+      showGameNotification(`${label}${suffix} now hostile!`);
+    }
+  }
+
   function findNearestHostile(ship, allCombatants, includeDisabled = true) {
-    if (!ship || !ship.data || !ship.data.paint) return null;
-    const myColor = ship.data.paint.name;
+    if (!ship || !ship.data) return null;
     const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
     let nearestTarget = null;
@@ -3012,8 +3237,7 @@ function setup() {
     for (let i = 0; i < allCombatants.length; i++) {
       const cand = allCombatants[i];
       if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed || cand.data.isDisabled) continue;
-      if (!cand.data.paint || cand.data.paint.name === myColor) continue;
-      if (cand === playerShip && isGodMode) continue;
+      if (!areShipsHostile(ship, cand)) continue;
 
       const distSq = getShortestWrappedDistSq(ship.sprite.x, ship.sprite.y, cand.sprite.x, cand.sprite.y, originX, originY);
       if (distSq < nearestDistSq) {
@@ -3027,8 +3251,7 @@ function setup() {
       for (let i = 0; i < allCombatants.length; i++) {
         const cand = allCombatants[i];
         if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed) continue;
-        if (!cand.data.paint || cand.data.paint.name === myColor) continue;
-        if (cand === playerShip && isGodMode) continue;
+        if (!areShipsHostile(ship, cand)) continue;
 
         const distSq = getShortestWrappedDistSq(ship.sprite.x, ship.sprite.y, cand.sprite.x, cand.sprite.y, originX, originY);
         if (distSq < nearestDistSq) {
@@ -3283,7 +3506,7 @@ function setup() {
           for (let j = 0; j < allCombatants.length; j++) {
             const other = allCombatants[j];
             if (!other || other === ship || !other.data || !other.sprite || other.data.isDestroyed) continue;
-            if (!other.data.paint || other.data.paint.name === myColor) continue;
+            if (!areShipsHostile(ship, other)) continue;
 
             const toThreat = getShortestWrappedVector(shipSprite.x, shipSprite.y, other.sprite.x, other.sprite.y, originX, originY);
             const distSq = toThreat.distSq;
@@ -3327,7 +3550,7 @@ function setup() {
 
     // Acquire or re-validate hostile target
     let target = shipData.combatTarget;
-    if (!target || !target.sprite || !target.data || target.data.isDestroyed || (target === playerShip && isGodMode) || (target.data.paint && shipData.paint && target.data.paint.name === shipData.paint.name)) {
+    if (!target || !target.sprite || !target.data || target.data.isDestroyed || !areShipsHostile(ship, target)) {
       target = findNearestHostile(ship, allCombatants);
       shipData.combatTarget = target;
     } else {
@@ -3839,16 +4062,55 @@ function setup() {
     });
   }
 
+  function setPlayerFactionByPaint(newPaint) {
+    if (!newPaint) return;
+    const prevFaction = getShipFactionName(playerShip);
+    updatePlayerShipConfig({ paint: newPaint });
+    const nextFaction = getShipFactionName(playerShip);
+
+    // Leaving previous faction clears Member standing back to score-derived standing
+    if (prevFaction && prevFaction !== nextFaction) {
+      const prevRel = getLiveFactionRelation('Player', prevFaction);
+      if (prevRel && (prevRel.isMember || prevRel.status === 'member')) {
+        setLiveFactionRelation('Player', prevFaction, prevRel.score, getPlayerStandingForScoreFn(prevRel.score, false));
+      }
+    }
+
+    // Selecting a faction color joins that faction (Member standing)
+    if (nextFaction) {
+      systemHostileFactions.delete(nextFaction);
+      const curRel = getLiveFactionRelation('Player', nextFaction);
+      const nextScore = Math.max(curRel ? curRel.score : 0, 75);
+      setLiveFactionRelation('Player', nextFaction, nextScore, 'member');
+      for (let i = 0; i < ships.length; i++) {
+        const s = ships[i];
+        if (s && s.data && getShipFactionName(s) === nextFaction) {
+          s.data.hostileToPlayer = false;
+          s.data.playerDamageDealt = 0;
+          if (s.data.combatTarget === playerShip) {
+            s.data.combatTarget = null;
+          }
+        }
+      }
+    }
+
+    if (paintSelect) {
+      paintSelect.value = newPaint.name;
+    }
+
+    organizeFleets([playerShip, ...ships]);
+    if (typeof renderDiplomacyTable === 'function') {
+      renderDiplomacyTable();
+    }
+  }
+
   if (paintSelect) {
     paintSelect.value = playerShip.data.paint.name;
     paintSelect.addEventListener('change', (event) => {
       const selectedName = event.target.value;
-      const newPaint = FACTION_PAINTS.find((p) => p.name === selectedName);
+      const newPaint = getPaintByName(selectedName);
       if (newPaint) {
-        updatePlayerShipConfig({ paint: newPaint });
-        if (!isFighting) {
-          organizeFleets([playerShip, ...ships]);
-        }
+        setPlayerFactionByPaint(newPaint);
       }
       event.target.blur();
     });
@@ -3957,8 +4219,9 @@ function setup() {
   onSelectNearestHostile = selectNearestHostile;
 
   // When a ship is hit by a projectile, switch its target to the projectile's parent as the most immediate threat
-  // (does not apply to player targeting, and only applies to ships from different factions)
-  function handleShipHit(targetShip, proj, allShips) {
+  // (does not apply to player targeting; player attacks ignore accidental fire below 10% max shield damage,
+  // and at >= 10% turn the target ship, its faction, and allied factions in the system hostile).
+  function handleShipHit(targetShip, proj, allShips, damageApplied) {
     if (!targetShip || !targetShip.data || targetShip.data.isDestroyed) return;
     // Retaliatory targeting does not apply to the player
     if (targetShip === playerShip) return;
@@ -3966,16 +4229,33 @@ function setup() {
     const parentShip = proj.parentShip || proj.ship || proj.parent || (allShips && allShips.find((s) => s && s.data && s.data.id === proj.shipId));
     if (!parentShip || parentShip === targetShip || !parentShip.data || parentShip.data.isDestroyed) return;
 
-    // Friendly fire check: retaliatory targeting only applies to ships from different factions
-    const targetFaction = targetShip.data.paint ? targetShip.data.paint.name : (targetShip.data.faction || null);
-    const parentFaction = parentShip.data.paint ? parentShip.data.paint.name : (parentShip.data.faction || null);
-    if (targetFaction && parentFaction && targetFaction === parentFaction) {
-      return;
-    }
-
     // NPC ships ignore the player ship for targeting if it has god mode on
     if (parentShip === playerShip && isGodMode) {
       return;
+    }
+
+    if (parentShip === playerShip) {
+      const hitDamage = damageApplied != null
+        ? Math.max(0, Number(damageApplied) || 0)
+        : Math.max(0, Number(proj.damage) || 0);
+      const alreadyHostile = areShipsHostile(targetShip, playerShip);
+      if (!alreadyHostile) {
+        targetShip.data.playerDamageDealt = (targetShip.data.playerDamageDealt || 0) + hitDamage;
+        const maxShield = targetShip.data.maxShield || DEFAULT_MAX_SHIELD;
+        const provocationThreshold = maxShield * PLAYER_PROVOCATION_SHIELD_FRACTION;
+        if (targetShip.data.playerDamageDealt + 1e-9 < provocationThreshold) {
+          // Ignore minor accidental fire below 10% shield damage threshold
+          return;
+        }
+        provokeFactionAndAllies(targetShip, allShips);
+      }
+    } else {
+      // NPC-vs-NPC friendly fire check: ignore hits from same faction
+      const targetFaction = getShipFactionName(targetShip);
+      const parentFaction = getShipFactionName(parentShip);
+      if (targetFaction && parentFaction && targetFaction === parentFaction) {
+        return;
+      }
     }
 
     if (!targetShip.data.isDisabled) {
@@ -3992,7 +4272,7 @@ function setup() {
           targetShip.data.aiState = 'COMBAT';
           targetShip.data.combatTarget = parentShip;
           targetShip.data.lastAttacker = parentShip;
-          if (isFighting && !targetShip.data.combatStrategy) {
+          if (!targetShip.data.combatStrategy) {
             targetShip.data.combatStrategy = getRandomCombatStrategy();
           }
         } else {
@@ -4002,10 +4282,10 @@ function setup() {
       } else {
         targetShip.data.combatTarget = parentShip;
         targetShip.data.lastAttacker = parentShip;
-        if (isFighting && !targetShip.data.combatStrategy) {
+        if (!targetShip.data.combatStrategy) {
           targetShip.data.combatStrategy = getRandomCombatStrategy();
         }
-        if (isFighting && targetShip.data.aiState !== 'RETREAT') {
+        if (targetShip.data.aiState !== 'RETREAT') {
           targetShip.data.aiState = 'COMBAT';
         }
       }
@@ -4650,12 +4930,8 @@ function setup() {
     }
     ships.length = 0;
 
-    isFighting = false;
-    if (typeof window !== 'undefined') window.isFighting = false;
-    if (fightBtn) {
-      fightBtn.classList.remove('active');
-      fightBtn.textContent = 'Fight!';
-    }
+    // System-local provocation resets when transitioning to a new star system
+    systemHostileFactions.clear();
 
     currentSystem = nextSys;
     currentSystemId = nextSys.id;
@@ -4991,94 +5267,7 @@ function setup() {
     drawGalaxyMap();
   };
 
-  // === FACTION & PLAYER DIPLOMACY MATRIX ===
-  const getDiplomacyEntitiesFn = typeof globalThis.getDiplomacyEntities === 'function'
-    ? globalThis.getDiplomacyEntities
-    : (factionsList) => [{ name: 'Player', label: 'Player', hex: '#38bdf8', isPlayer: true }, ...(factionsList || [])];
-  const createDiplomacyFn = typeof globalThis.createInitialDiplomacyState === 'function'
-    ? globalThis.createInitialDiplomacyState
-    : (factionsList) => {
-        const entities = getDiplomacyEntitiesFn(factionsList);
-        const fallback = {};
-        for (const a of entities) {
-          fallback[a.name] = {};
-          for (const b of entities) {
-            if (a.name === b.name) {
-              fallback[a.name][b.name] = { score: 100, status: 'self' };
-            } else if (a.name === 'Player' || b.name === 'Player') {
-              fallback[a.name][b.name] = { score: 0, status: 'unknown', isMember: false };
-            } else {
-              fallback[a.name][b.name] = { score: 0, status: 'peace' };
-            }
-          }
-        }
-        return fallback;
-      };
-  const getRelationFn = typeof globalThis.getFactionRelation === 'function'
-    ? globalThis.getFactionRelation
-    : (state, a, b) => {
-        const na = typeof a === 'string' ? a : (a && a.name);
-        const nb = typeof b === 'string' ? b : (b && b.name);
-        if (!na || !nb) return { score: 0, status: 'peace' };
-        if (na === nb) return { score: 100, status: 'self' };
-        if (state && state[na] && state[na][nb]) {
-          return { score: state[na][nb].score, status: state[na][nb].status };
-        }
-        return (na === 'Player' || nb === 'Player')
-          ? { score: 0, status: 'unknown', isMember: false }
-          : { score: 0, status: 'peace' };
-      };
-  const setRelationFn = typeof globalThis.setFactionRelation === 'function'
-    ? globalThis.setFactionRelation
-    : (state, a, b, score, status) => {
-        const na = typeof a === 'string' ? a : (a && a.name);
-        const nb = typeof b === 'string' ? b : (b && b.name);
-        if (!state || !na || !nb || na === nb) return null;
-        const clamped = Math.max(-100, Math.min(100, Math.round(Number(score) || 0)));
-        if (!state[na]) state[na] = {};
-        if (!state[nb]) state[nb] = {};
-        if (na === 'Player' || nb === 'Player') {
-          const validPlayer = ['hero', 'member', 'respected', 'unknown', 'distrusted', 'wanted', 'hunted'];
-          const resolved = validPlayer.includes(status)
-            ? status
-            : (clamped <= -75 ? 'hunted' : clamped <= -40 ? 'wanted' : clamped <= -15 ? 'distrusted' : clamped < 20 ? 'unknown' : clamped < 75 ? 'respected' : 'hero');
-          const isMember = resolved === 'member';
-          state[na][nb] = { score: clamped, status: resolved, isMember };
-          state[nb][na] = { score: clamped, status: resolved, isMember };
-          return { score: clamped, status: resolved, isMember };
-        }
-        const resolved = (status === 'war' || status === 'peace' || status === 'allies')
-          ? status
-          : (clamped <= -40 ? 'war' : (clamped >= 50 ? 'allies' : 'peace'));
-        state[na][nb] = { score: clamped, status: resolved };
-        state[nb][na] = { score: clamped, status: resolved };
-        return { score: clamped, status: resolved };
-      };
-  const formatStatusLabelFn = typeof globalThis.formatDiplomacyStatusLabel === 'function'
-    ? globalThis.formatDiplomacyStatusLabel
-    : (status) => {
-        const map = {
-          war: 'War', peace: 'Peace', allies: 'Allies',
-          hero: 'Hero', member: 'Member', respected: 'Respected',
-          unknown: 'Unknown', distrusted: 'Distrusted', wanted: 'Wanted', hunted: 'Hunted',
-        };
-        return map[status] || 'Peace';
-      };
-
-  const diplomacyState = createDiplomacyFn(FACTION_PAINTS);
-
-  function getLiveFactionRelation(factionA, factionB) {
-    return getRelationFn(diplomacyState, factionA, factionB);
-  }
-
-  function setLiveFactionRelation(factionA, factionB, score, status) {
-    const updated = setRelationFn(diplomacyState, factionA, factionB, score, status);
-    if (updated && activePauseTab === 'diplomacy') {
-      renderDiplomacyTable();
-    }
-    return updated;
-  }
-
+  // === FACTION & PLAYER DIPLOMACY MATRIX UI ===
   function renderDiplomacyTable() {
     const tableEl = document.getElementById('diplomacy-table');
     if (!tableEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
@@ -5353,6 +5542,11 @@ function setup() {
     window.getLeadSolution = getLeadSolution;
     window.aimAndShoot = aimAndShoot;
     window.findNearestHostile = findNearestHostile;
+    window.areShipsHostile = areShipsHostile;
+    window.NEUTRAL_PAINT = NEUTRAL_PAINT;
+    window.PLAYER_PROVOCATION_SHIELD_FRACTION = PLAYER_PROVOCATION_SHIELD_FRACTION;
+    window.systemHostileFactions = systemHostileFactions;
+    window.setPlayerFactionByPaint = setPlayerFactionByPaint;
     window.updateNpcCombat = updateNpcCombat;
     window.getStrategyDisplayName = getStrategyDisplayName;
     window.getRandomCombatStrategy = getRandomCombatStrategy;
@@ -5360,11 +5554,6 @@ function setup() {
     Object.defineProperty(window, 'currentTargetId', {
       get: () => currentTargetId,
       set: (val) => { currentTargetId = val; },
-      configurable: true,
-    });
-    Object.defineProperty(window, 'isFighting', {
-      get: () => isFighting,
-      set: (val) => { isFighting = !!val; },
       configurable: true,
     });
     Object.defineProperty(window, 'isGodMode', {
@@ -6211,7 +6400,7 @@ function setup() {
     } else if (targetShip.data.isDisabled) {
       stateText = 'DISABLED';
       stateColor = '#f87171';
-    } else if (targetShip.data.combatStrategy && (isFighting || targetShip.data.aiState === 'COMBAT' || targetShip.data.aiState === 'RETREAT')) {
+    } else if (targetShip.data.combatStrategy && (targetShip.data.aiState === 'COMBAT' || targetShip.data.aiState === 'RETREAT')) {
       stateText = getStrategyDisplayName(targetShip.data.combatStrategy, targetShip.data.strategySubState);
       stateColor = targetShip.data.isRetreating ? '#fbbf24' : '#38bdf8';
     } else {
@@ -6507,15 +6696,16 @@ function setup() {
           if (distSq <= shieldRadius * shieldRadius) {
             // Collision with outer shield hitbox: trigger shield impact visual effect
             targetShip.data.shieldHitTimer = 0.25;
-            handleShipHit(targetShip, proj, allShips);
 
             if (proj.damage <= targetShip.data.shield) {
               // Shield fully absorbs the projectile damage
-              targetShip.data.shield -= proj.damage;
+              const appliedDmg = proj.damage;
+              targetShip.data.shield -= appliedDmg;
               if (targetShip.data.shield <= 0) {
                 targetShip.data.shield = 0;
                 targetShip.data.shieldDownDelay = 1.0;
               }
+              handleShipHit(targetShip, proj, allShips, appliedDmg);
               hit = true;
               break;
             } else {
@@ -6529,8 +6719,10 @@ function setup() {
 
               // If projectile has also reached inner hull hitbox in the same frame, impact armor
               if (distSq <= hullRadius * hullRadius) {
-                targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - proj.damage);
+                const hullDmg = proj.damage;
+                targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
                 targetShip.data.armor = targetShip.data.hullHealth;
+                handleShipHit(targetShip, proj, allShips, absorbed + hullDmg);
                 const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
                 if (targetShip.data.hullHealth <= 0) {
                   destroyShip(targetShip);
@@ -6542,6 +6734,7 @@ function setup() {
                 break;
               }
 
+              handleShipHit(targetShip, proj, allShips, absorbed);
               // Otherwise projectile continues flying with remaining damage to potentially impact armor
               break;
             }
@@ -6549,10 +6742,11 @@ function setup() {
         } else {
           if (distSq <= hullRadius * hullRadius) {
             // Collision with inner hull hitbox: shields are down, absorb damage into hull
-            handleShipHit(targetShip, proj, allShips);
-            targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - proj.damage);
+            const hullDmg = proj.damage;
+            targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
             targetShip.data.armor = targetShip.data.hullHealth;
             targetShip.data.shieldDownDelay = 1.0;
+            handleShipHit(targetShip, proj, allShips, hullDmg);
             const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
             if (targetShip.data.hullHealth <= 0) {
               destroyShip(targetShip);
@@ -6613,9 +6807,33 @@ function setup() {
         continue;
       }
 
-      if (isFighting) {
+      // Dynamic diplomacy-driven combat: ships engage automatically when hostile targets exist
+      // (factions at war, provoked ships/factions, or hostile player standing) or while retreating.
+      let activeTarget = shipData.combatTarget;
+      if (activeTarget && (!activeTarget.sprite || !activeTarget.data || activeTarget.data.isDestroyed || !areShipsHostile(ship, activeTarget))) {
+        activeTarget = null;
+        shipData.combatTarget = null;
+      }
+      if (!activeTarget && !shipData.isRetreating) {
+        activeTarget = findNearestHostile(ship, allShips);
+        if (activeTarget) {
+          shipData.combatTarget = activeTarget;
+        }
+      }
+
+      if (shipData.isRetreating || activeTarget) {
+        shipData.aiState = shipData.isRetreating ? 'RETREAT' : 'COMBAT';
+        if (!shipData.combatStrategy) {
+          shipData.combatStrategy = getRandomCombatStrategy();
+        }
         updateNpcCombat(ship, delta, delta * (60 / 1000), allShips);
         continue;
+      }
+
+      // No hostile targets present: return to peaceful fleet formation
+      if (shipData.aiState === 'COMBAT') {
+        shipData.aiState = 'APPROACH';
+        shipData.strategySubState = null;
       }
 
       // Fleet formation: find designated leader of this color (lowest ID)

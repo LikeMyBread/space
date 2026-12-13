@@ -74,6 +74,7 @@
   const JOUST_ATTACK_RANGE_MULT = 1.05;
   const STANDOFF_RANGE_MULT = 1.05;
   const COMBAT_RETARGET_AVG_INTERVAL_SEC = 60; // expected average interval (once per minute) for random nearest-hostile retarget check
+  const PLAYER_PROVOCATION_SHIELD_FRACTION = 0.1; // 10% max shield damage from player provokes ship, faction, and allies
 
   // Hexagonal Grid & Formation directions
   const HEX_DIRECTIONS = [
@@ -126,6 +127,7 @@
     JOUST_ATTACK_RANGE_MULT,
     STANDOFF_RANGE_MULT,
     COMBAT_RETARGET_AVG_INTERVAL_SEC,
+    PLAYER_PROVOCATION_SHIELD_FRACTION,
     HEX_DIRECTIONS,
   };
 

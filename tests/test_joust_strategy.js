@@ -232,7 +232,7 @@ console.log('--- 2. Testing Jousting Approaching Target -> ATTACK RUN ---');
 // Build jouster and opponent
 const jouster = buildShip();
 jouster.data.combatStrategy = 'joust';
-jouster.data.paint = { name: 'gold', hex: '#fbbf24' };
+jouster.data.paint = { name: 'blue', hex: '#3b82f6' };
 jouster.sprite.position.set(500, 500);
 jouster.sprite.rotation = 0; // facing north
 jouster.data.vx = 0;

@@ -54,6 +54,7 @@
     PLANETS_DATA: (typeof globalThis !== 'undefined' && globalThis.PLANETS_DATA) || [],
     SYSTEMS_DATA: (typeof globalThis !== 'undefined' && globalThis.SYSTEMS_DATA) || [],
     DEFAULT_SYSTEM_ID: (typeof globalThis !== 'undefined' && globalThis.DEFAULT_SYSTEM_ID) || 'spice',
+    NEUTRAL_PAINT: (typeof globalThis !== 'undefined' && globalThis.NEUTRAL_PAINT) || null,
     FACTION_PAINTS: (typeof globalThis !== 'undefined' && globalThis.FACTION_PAINTS) || [],
     PLAYER_DIPLOMACY_ID: (typeof globalThis !== 'undefined' && globalThis.PLAYER_DIPLOMACY_ID) || 'Player',
     DIPLOMACY_STATUS: (typeof globalThis !== 'undefined' && globalThis.DIPLOMACY_STATUS) || {},
