@@ -13,6 +13,8 @@ assert(html.includes('id="pause-tab-map"'), 'index.html must include #pause-tab-
 assert(html.includes('id="pause-panel-controls"'), 'index.html must include #pause-panel-controls panel');
 assert(html.includes('id="pause-panel-map"'), 'index.html must include #pause-panel-map panel');
 assert(html.includes('id="galaxy-map-canvas"'), 'index.html must include #galaxy-map-canvas');
+assert(html.includes('id="galaxy-map-legend"'), 'index.html must include #galaxy-map-legend key to the right of the map');
+assert(html.includes('class="map-main-row"'), 'index.html must lay out map canvas and faction key side by side');
 assert(html.includes('id="galaxy-map-info"'), 'index.html must include #galaxy-map-info');
 assert(html.includes('id="status-system-name"'), 'index.html must include #status-system-name');
 assert(html.includes('Galaxy Map'), 'Pause modal must include Galaxy Map tab label');
@@ -42,10 +44,71 @@ Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, assetsMod);
 
 const { SYSTEMS_DATA, DEFAULT_SYSTEM_ID, getSystemById, computeWormholePosition } = systemsMod;
-assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length >= 4, 'SYSTEMS_DATA must define multiple star systems');
+assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 25, `SYSTEMS_DATA must define exactly 25 star systems (got ${SYSTEMS_DATA.length})`);
 const startSys = getSystemById(DEFAULT_SYSTEM_ID);
 assert(startSys, 'Starting system must exist');
 assert(startSys.connections.length >= 2, 'Starting system must connect to at least 2 other systems');
+
+// Verify unique IDs, valid controlling factions, single-planet center majority, and global connectivity
+const validFactionNames = new Set(paintsMod.FACTION_PAINTS.map((p) => p.name));
+const systemsByFaction = new Map();
+let singleCenterPlanetCount = 0;
+let multiPlanetCount = 0;
+const seenIds = new Set();
+
+for (const sys of SYSTEMS_DATA) {
+  assert(!seenIds.has(sys.id), `Duplicate system id: ${sys.id}`);
+  seenIds.add(sys.id);
+  assert(validFactionNames.has(sys.faction), `System ${sys.id} must be controlled by a valid faction (got ${sys.faction})`);
+  if (!systemsByFaction.has(sys.faction)) systemsByFaction.set(sys.faction, []);
+  systemsByFaction.get(sys.faction).push(sys);
+
+  assert(Array.isArray(sys.planets) && sys.planets.length >= 1, `System ${sys.id} must have at least 1 planet`);
+  if (sys.planets.length === 1) {
+    assert.strictEqual(sys.planets[0].x, constantsMod.GAME_WIDTH / 2, `Single-planet system ${sys.id} planet must be centered horizontally`);
+    assert.strictEqual(sys.planets[0].y, constantsMod.GAME_HEIGHT / 2, `Single-planet system ${sys.id} planet must be centered vertically`);
+    singleCenterPlanetCount++;
+  } else {
+    multiPlanetCount++;
+  }
+}
+
+assert(singleCenterPlanetCount >= 18, `Most systems must have a single centered planet (got ${singleCenterPlanetCount}/25)`);
+assert(multiPlanetCount >= 2 && multiPlanetCount <= 7, `Multi-planet systems should be rare (got ${multiPlanetCount}/25)`);
+
+// Verify entire 25-system graph is connected from DEFAULT_SYSTEM_ID
+const globalVisited = new Set([DEFAULT_SYSTEM_ID]);
+const globalQueue = [DEFAULT_SYSTEM_ID];
+while (globalQueue.length > 0) {
+  const cur = getSystemById(globalQueue.shift());
+  for (const nxt of (cur.connections || [])) {
+    if (!globalVisited.has(nxt)) {
+      globalVisited.add(nxt);
+      globalQueue.push(nxt);
+    }
+  }
+}
+assert.strictEqual(globalVisited.size, 25, `All 25 systems must form one connected galaxy (reached ${globalVisited.size})`);
+
+// Verify every one of the 8 factions controls a contiguous connected territory
+for (const fp of paintsMod.FACTION_PAINTS) {
+  const owned = systemsByFaction.get(fp.name) || [];
+  assert(owned.length >= 3, `Faction ${fp.name} must control at least 3 systems (got ${owned.length})`);
+  const ownedIds = new Set(owned.map((s) => s.id));
+  const visited = new Set([owned[0].id]);
+  const q = [owned[0].id];
+  while (q.length > 0) {
+    const cur = getSystemById(q.shift());
+    for (const nxt of (cur.connections || [])) {
+      if (ownedIds.has(nxt) && !visited.has(nxt)) {
+        visited.add(nxt);
+        q.push(nxt);
+      }
+    }
+  }
+  assert.strictEqual(visited.size, owned.length, `Faction ${fp.name} territory must be contiguous (visited ${visited.size}/${owned.length})`);
+}
+console.log(`✓ 25 systems verified: all 8 factions control contiguous territories; ${singleCenterPlanetCount} single-center-planet and ${multiPlanetCount} multi-planet systems`);
 
 for (const sys of SYSTEMS_DATA) {
   assert(sys.id && sys.name && typeof sys.x === 'number' && typeof sys.y === 'number', `System ${sys.id} must have id, name, x, y`);
@@ -89,6 +152,10 @@ const mockElement = (id = '') => {
   const el = {
     id,
     style: {},
+    children: [],
+    _innerHTML: '',
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) { this._innerHTML = String(v); if (v === '') this.children = []; },
     classList: {
       _classes: new Set(initialClasses),
       add(c) { this._classes.add(c); },
@@ -120,7 +187,7 @@ const mockElement = (id = '') => {
       }
     },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: el.width, height: el.height }),
-    appendChild: () => {},
+    appendChild(child) { this.children.push(child); return child; },
     getContext: function () {
       if (this._ctx) return this._ctx;
       const ops = [];
@@ -514,4 +581,19 @@ assert.strictEqual(global.window.currentSystemId, DEFAULT_SYSTEM_ID, 'Player can
 assert.strictEqual(playerShip.data.jumpFuel, 0, 'Return jump consumes 1 unit of jump fuel');
 
 console.log('✓ Wormhole entry consumes 1 jump fuel, blocks at 0 fuel, and transitions smoothly between systems');
+
+// 8. Verify faction-colored map nodes and right-side Faction Key legend
+const legendEl = document.getElementById('galaxy-map-legend');
+assert(legendEl, '#galaxy-map-legend must exist');
+global.window.drawGalaxyMap();
+for (const sys of SYSTEMS_DATA) {
+  const fp = paintsMod.FACTION_PAINTS.find((p) => p.name === sys.faction);
+  assert.strictEqual(global.window.getSystemFactionColor(sys), fp.hex,
+    `System ${sys.id} must be colored with controlling faction ${sys.faction} hex (${fp.hex})`);
+}
+assert(legendEl.children.length >= 2, 'Faction key legend must render title and faction list');
+const legendList = legendEl.children[1];
+assert.strictEqual(legendList.children.length, paintsMod.FACTION_PAINTS.length,
+  `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions`);
+console.log('✓ Galaxy Map colors every system by controlling faction and renders Faction Key legend to the right');
 console.log('\n--- All Wormhole & Galaxy Map tests passed! ---');

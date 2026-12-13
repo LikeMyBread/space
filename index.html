@@ -553,6 +553,12 @@
       transition: width 0.15s ease;
     }
 
+    .pause-modal-content.pause-map-active {
+      width: 880px;
+      max-width: 96%;
+      max-height: 590px;
+    }
+
     .pause-modal-content.pause-diplomacy-active {
       width: 920px;
       max-width: 96%;
@@ -952,6 +958,12 @@
       transition: width 0.15s ease;
     }
 
+    .pause-modal-content.pause-map-active {
+      width: 880px;
+      max-width: 96%;
+      max-height: 590px;
+    }
+
     .pause-modal-content.pause-diplomacy-active {
       width: 920px;
       max-width: 96%;
@@ -1084,14 +1096,92 @@
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
     }
 
+    .map-main-row {
+      width: 100%;
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+    }
+
     #galaxy-map-canvas {
-      width: 632px;
-      height: 295px;
+      flex: 1 1 auto;
+      width: 640px;
+      height: 330px;
+      min-width: 0;
       background: #030814;
       border: 1px solid #1a2942;
       border-radius: 8px;
       cursor: pointer;
       box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.8);
+    }
+
+    .galaxy-map-legend {
+      width: 180px;
+      flex-shrink: 0;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      padding: 10px 11px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .galaxy-map-legend-title {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #64748b;
+      border-bottom: 1px solid #132238;
+      padding-bottom: 5px;
+    }
+
+    .galaxy-map-legend-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      justify-content: center;
+    }
+
+    .galaxy-map-legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10px;
+      color: #cbd5e1;
+      line-height: 1.25;
+    }
+
+    .galaxy-map-legend-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .galaxy-map-legend-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 0 6px rgba(255, 255, 255, 0.25);
+    }
+
+    .galaxy-map-legend-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .galaxy-map-legend-count {
+      font-size: 10px;
+      color: #64748b;
+      flex-shrink: 0;
     }
 
     #galaxy-map-info {
@@ -1631,7 +1721,10 @@
             </div>
           </div>
           <div id="pause-panel-map" class="pause-tab-panel hidden" role="tabpanel">
-            <canvas id="galaxy-map-canvas" width="632" height="295"></canvas>
+            <div class="map-main-row">
+              <canvas id="galaxy-map-canvas" width="640" height="330"></canvas>
+              <div id="galaxy-map-legend" class="galaxy-map-legend" aria-label="Faction Territory Key"></div>
+            </div>
             <div id="galaxy-map-info">
               <div class="map-info-header">
                 <span id="map-info-name" class="map-info-name">SPICE</span>

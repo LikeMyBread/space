@@ -179,6 +179,8 @@ function setPauseTab(tabName) {
     else diplomacyPanel.classList.add('hidden');
   }
   if (pauseContentEl && pauseContentEl.classList) {
+    if (normalized === 'map') pauseContentEl.classList.add('pause-map-active');
+    else pauseContentEl.classList.remove('pause-map-active');
     if (normalized === 'diplomacy') pauseContentEl.classList.add('pause-diplomacy-active');
     else pauseContentEl.classList.remove('pause-diplomacy-active');
   }
@@ -5078,6 +5080,83 @@ function setup() {
   };
 
   // Galaxy Map rendering & interaction inside the Pause Modal
+  function getSystemFactionPaint(sys) {
+    if (!sys || !sys.faction) return null;
+    const target = String(sys.faction).toLowerCase();
+    return FACTION_PAINTS.find((p) => p.name.toLowerCase() === target) || null;
+  }
+
+  function getSystemFactionColor(sys) {
+    const paint = getSystemFactionPaint(sys);
+    if (paint && paint.hex) return paint.hex;
+    return (sys && sys.starColor) ? sys.starColor : '#fbbf24';
+  }
+
+  function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== 'string') return `rgba(56, 189, 248, ${alpha})`;
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return `rgba(56, 189, 248, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return `rgba(56, 189, 248, ${alpha})`;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function renderGalaxyMapLegend() {
+    const legendEl = document.getElementById('galaxy-map-legend');
+    if (!legendEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+
+    const counts = {};
+    for (const s of SYSTEMS_DATA) {
+      if (s && s.faction) {
+        counts[s.faction] = (counts[s.faction] || 0) + 1;
+      }
+    }
+
+    legendEl.innerHTML = '';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'galaxy-map-legend-title';
+    titleEl.textContent = 'Faction Key';
+    legendEl.appendChild(titleEl);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'galaxy-map-legend-list';
+
+    for (let i = 0; i < FACTION_PAINTS.length; i++) {
+      const fp = FACTION_PAINTS[i];
+      const itemEl = document.createElement('div');
+      itemEl.className = 'galaxy-map-legend-item';
+      if (typeof itemEl.setAttribute === 'function') {
+        itemEl.setAttribute('data-faction', fp.name);
+      }
+
+      const leftEl = document.createElement('div');
+      leftEl.className = 'galaxy-map-legend-left';
+
+      const swatchEl = document.createElement('span');
+      swatchEl.className = 'galaxy-map-legend-swatch';
+      if (swatchEl.style) swatchEl.style.backgroundColor = fp.hex;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'galaxy-map-legend-name';
+      nameEl.textContent = fp.label || fp.name;
+
+      leftEl.appendChild(swatchEl);
+      leftEl.appendChild(nameEl);
+
+      const countEl = document.createElement('span');
+      countEl.className = 'galaxy-map-legend-count';
+      countEl.textContent = String(counts[fp.name] || 0);
+
+      itemEl.appendChild(leftEl);
+      itemEl.appendChild(countEl);
+      listEl.appendChild(itemEl);
+    }
+
+    legendEl.appendChild(listEl);
+  }
+
   function getGalaxyMapProjection(width, height) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const s of SYSTEMS_DATA) {
@@ -5086,8 +5165,8 @@ function setup() {
       if (s.y < minY) minY = s.y;
       if (s.y > maxY) maxY = s.y;
     }
-    const padX = 76;
-    const padY = 54;
+    const padX = 56;
+    const padY = 34;
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
     const usableW = Math.max(1, width - padX * 2);
@@ -5115,13 +5194,20 @@ function setup() {
     const planetCount = Array.isArray(sys.planets) ? sys.planets.length : 0;
     const isCurrent = sys.id === currentSystemId;
     const isConnectedToCurrent = !isCurrent && currentSystem && Array.isArray(currentSystem.connections) && currentSystem.connections.includes(sys.id);
+    const factionPaint = getSystemFactionPaint(sys);
+    const factionLabel = factionPaint ? (factionPaint.label || factionPaint.name) : (sys.faction || 'Unclaimed');
 
-    if (nameEl) nameEl.textContent = sys.name.toUpperCase();
+    if (nameEl) {
+      nameEl.textContent = sys.name.toUpperCase();
+      if (nameEl.style && factionPaint && factionPaint.hex) {
+        nameEl.style.color = factionPaint.hex;
+      }
+    }
     if (metaEl) {
       const statusTag = isCurrent
         ? 'CURRENT SYSTEM'
         : (isConnectedToCurrent ? 'DIRECT WORMHOLE (1 FUEL)' : 'CHARTED SYSTEM');
-      metaEl.textContent = `${statusTag} • ${planetCount} PLANET${planetCount === 1 ? '' : 'S'}`;
+      metaEl.textContent = `${factionLabel.toUpperCase()} • ${statusTag} • ${planetCount} PLANET${planetCount === 1 ? '' : 'S'}`;
     }
     if (descEl) {
       descEl.textContent = sys.description || '';
@@ -5149,8 +5235,8 @@ function setup() {
     const ctx = mapCanvas.getContext && mapCanvas.getContext('2d');
     if (!ctx) return;
 
-    const width = mapCanvas.width || 632;
-    const height = mapCanvas.height || 295;
+    const width = mapCanvas.width || 640;
+    const height = mapCanvas.height || 330;
     const proj = getGalaxyMapProjection(width, height);
 
     ctx.clearRect(0, 0, width, height);
@@ -5187,49 +5273,53 @@ function setup() {
         const p2 = proj.toCanvas(other.x, other.y);
 
         const touchesCurrent = sys.id === currentSystemId || other.id === currentSystemId;
+        const sameFaction = sys.faction && other.faction && sys.faction === other.faction;
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(p1.cx, p1.cy);
         ctx.lineTo(p2.cx, p2.cy);
         if (touchesCurrent) {
-          ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
           ctx.lineWidth = 2;
-          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6, 4]);
+          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([5, 3]);
+        } else if (sameFaction) {
+          ctx.strokeStyle = hexToRgba(getSystemFactionColor(sys), 0.45);
+          ctx.lineWidth = 1.6;
         } else {
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+          ctx.lineWidth = 1.2;
         }
         ctx.stroke();
         ctx.restore();
       }
     }
 
-    // Draw star system nodes and labels
+    // Draw star system nodes in their controlling faction's color
     for (const sys of SYSTEMS_DATA) {
       const { cx, cy } = proj.toCanvas(sys.x, sys.y);
       const isCurrent = sys.id === currentSystemId;
       const isSelected = sys.id === selectedMapSystemId;
-      const starColor = sys.starColor || '#fbbf24';
+      const factionColor = getSystemFactionColor(sys);
 
-      // Soft star halo
+      // Soft faction territory halo
       ctx.beginPath();
-      ctx.arc(cx, cy, isCurrent ? 16 : 12, 0, Math.PI * 2);
-      ctx.fillStyle = isCurrent ? 'rgba(168, 85, 247, 0.22)' : 'rgba(56, 189, 248, 0.10)';
+      ctx.arc(cx, cy, isCurrent ? 14 : 10, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(factionColor, isCurrent ? 0.30 : 0.16);
       ctx.fill();
 
       // Current system ring
       if (isCurrent) {
         ctx.beginPath();
-        ctx.arc(cx, cy, 13, 0, Math.PI * 2);
-        ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 2;
+        ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 1.75;
         ctx.stroke();
       }
 
       // Selected system tactical brackets
       if (isSelected) {
-        const b = 18;
-        const arm = 5;
+        const b = 15;
+        const arm = 4;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -5240,25 +5330,33 @@ function setup() {
         ctx.stroke();
       }
 
-      // Star core dot
+      // System core dot colored by controlling faction
       ctx.beginPath();
-      ctx.arc(cx, cy, isCurrent ? 6.5 : 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = starColor;
+      ctx.arc(cx, cy, isCurrent ? 6 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = factionColor;
       ctx.fill();
 
+      // Crisp outline for contrast on dark space
+      ctx.beginPath();
+      ctx.arc(cx, cy, isCurrent ? 6 : 5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
       // System name label
-      ctx.font = isCurrent ? 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace' : '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = isCurrent ? 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace' : '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = isCurrent ? '#f8fafc' : '#cbd5e1';
-      ctx.fillText(sys.name, cx, cy + 25);
+      ctx.fillText(sys.name, cx, cy + 20);
 
       if (isCurrent) {
-        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillStyle = '#c084fc';
-        ctx.fillText('YOU ARE HERE', cx, cy - 22);
+        ctx.font = 'bold 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText('YOU ARE HERE', cx, cy - 17);
       }
     }
 
+    renderGalaxyMapLegend();
     updateGalaxyMapInfo(selectedMapSystemId || currentSystemId);
   }
 
@@ -5266,6 +5364,7 @@ function setup() {
     selectedMapSystemId = currentSystemId;
     drawGalaxyMap();
   };
+  renderGalaxyMapLegend();
 
   // === FACTION & PLAYER DIPLOMACY MATRIX UI ===
   function renderDiplomacyTable() {
@@ -5391,8 +5490,8 @@ function setup() {
   if (galaxyMapCanvas) {
     galaxyMapCanvas.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-      const width = galaxyMapCanvas.width || 632;
-      const height = galaxyMapCanvas.height || 295;
+      const width = galaxyMapCanvas.width || 640;
+      const height = galaxyMapCanvas.height || 330;
       const rect = galaxyMapCanvas.getBoundingClientRect
         ? galaxyMapCanvas.getBoundingClientRect()
         : { left: 0, top: 0, width, height };
@@ -5407,7 +5506,7 @@ function setup() {
 
       const proj = getGalaxyMapProjection(width, height);
       let closest = null;
-      let bestDistSq = 40 * 40;
+      let bestDistSq = 28 * 28;
       for (const sys of SYSTEMS_DATA) {
         const { cx, cy } = proj.toCanvas(sys.x, sys.y);
         const dSq = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
@@ -5623,6 +5722,8 @@ function setup() {
     window.enterWormhole = enterWormhole;
     window.orientShipForWormholeExit = orientShipForWormholeExit;
     window.drawGalaxyMap = drawGalaxyMap;
+    window.renderGalaxyMapLegend = renderGalaxyMapLegend;
+    window.getSystemFactionColor = getSystemFactionColor;
     window.computeWormholePosition = computeWormholePositionLocal;
     window.getAllTargets = getAllTargets;
     window.getStellarObjects = getStellarObjects;
