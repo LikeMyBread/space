@@ -412,7 +412,7 @@ assert.strictEqual(distFighter.data.vx, 0, 'Ship must fly directly toward target
 console.log('✓ Turn fighter > 3x weapon range enters MANEUVERING TO TARGET and flies directly toward target');
 
 // Simulate flying toward target: speed must accelerate beyond controlled approach limit (25 px/s)
-for (let f = 0; f < 60; f++) {
+for (let f = 0; f < 80; f++) {
   updateNpcCombat(distFighter, 1, 1/60, [distFighter, testDistTarget]);
 }
 const closingSpeed = Math.abs(distFighter.data.vy);

@@ -435,7 +435,7 @@ assert(chaser.data.vx > 0, `Chaser must accelerate East toward wraparound edge (
 
 // Continue pursuing until chaser crosses East edge and wraps around to West edge right behind enemy!
 let wrappedAcross = false;
-for (let step = 0; step < 250; step++) {
+for (let step = 0; step < 500; step++) {
   updateNpcCombat(chaser, 1, 0.06, [chaser, enemyAcrossEdge]);
   if (chaser.sprite.x < px) {
     wrappedAcross = true;

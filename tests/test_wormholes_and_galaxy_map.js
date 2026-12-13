@@ -498,7 +498,9 @@ console.log('✓ Wormholes render on radar and Target Monitor cleanly');
 // 7. Test Entering a Wormhole via Landing Button (L) + Jump Fuel Consumption + System Transition
 console.log('Testing wormhole entry via L key, jump fuel consumption, and system travel...');
 assert.strictEqual(global.window.currentSystemId, DEFAULT_SYSTEM_ID, 'Player starts in default system');
-assert.strictEqual(playerShip.data.jumpFuel, 3, 'Player starts with 3 units of jump fuel');
+const initialMaxFuel = playerShip.data.maxJumpFuel;
+assert(initialMaxFuel >= 2, `Player starting hull must have at least 2 jump fuel cells (got ${initialMaxFuel})`);
+assert.strictEqual(playerShip.data.jumpFuel, initialMaxFuel, 'Player starts with full jump fuel matching installed cells');
 
 const targetDestId = firstWh.data.targetSystemId;
 const targetDestName = firstWh.data.targetSystemName;
@@ -511,8 +513,8 @@ firstWh.sprite.y = playerShip.sprite.y - 15;
 pressKey('KeyL', 'l', 76);
 
 assert.strictEqual(global.window.currentSystemId, targetDestId, `Entering wormhole must transport player to ${targetDestId}`);
-assert.strictEqual(playerShip.data.jumpFuel, 2, 'Entering wormhole must consume 1 unit of jump fuel (3 -> 2)');
-assert.strictEqual(fuelValEl.textContent, '2 / 3', 'HUD jump fuel display must reflect consumed fuel');
+assert.strictEqual(playerShip.data.jumpFuel, initialMaxFuel - 1, `Entering wormhole must consume 1 unit of jump fuel (${initialMaxFuel} -> ${initialMaxFuel - 1})`);
+assert.strictEqual(fuelValEl.textContent, `${initialMaxFuel - 1} / ${initialMaxFuel}`, 'HUD jump fuel display must reflect consumed fuel');
 assert.strictEqual(systemNameEl.textContent, targetDestName, 'HUD system name must update to new system');
 assert(notifEl.textContent.includes(targetDestName), 'Notification must announce arrival in destination system');
 

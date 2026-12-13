@@ -433,8 +433,10 @@ console.log('✓ Buying/selling cargo updates weighted avg price, profit/loss UI
 
 // 7. Test Refuel button on Settled vs Unsettled planets
 console.log('Testing Refuel button on settled vs unsettled planets...');
-// Still on Pepper (settled: true, fuelPrice: 65)
-playerShip.data.jumpFuel = 1;
+// Still on Pepper (settled: true, fuelPrice: 65) in Shuttle (4 Jump Fuel Cells -> maxJumpFuel = 4)
+const shuttleMaxFuel = playerShip.data.maxJumpFuel;
+assert.strictEqual(shuttleMaxFuel, 4, 'Shuttle must have maxJumpFuel of 4 from 4 Jump Fuel Cells');
+playerShip.data.jumpFuel = shuttleMaxFuel - 2;
 global.window.renderPlanetModal();
 assert(!refuelBtn.classList.contains('hidden'), 'Refuel button must be visible on settled planet Pepper');
 assert(refuelBtn.textContent.includes('Refuel') && refuelBtn.textContent.includes('65 cr'), `Refuel button must display price (got "${refuelBtn.textContent}")`);
@@ -442,12 +444,12 @@ assert.strictEqual(refuelBtn.disabled, false, 'Refuel button must be enabled whe
 
 const credsBeforeFuel = playerShip.data.credits;
 refuelBtn.click();
-assert.strictEqual(playerShip.data.jumpFuel, 2, 'Refuel click must add 1 jump fuel');
+assert.strictEqual(playerShip.data.jumpFuel, shuttleMaxFuel - 1, 'Refuel click must add 1 jump fuel');
 assert.strictEqual(playerShip.data.credits, credsBeforeFuel - 65, 'Refuel click must deduct 65 cr');
 
-// Refuel to full (3/3), button should disable
+// Refuel to full (4/4), button should disable
 refuelBtn.click();
-assert.strictEqual(playerShip.data.jumpFuel, 3, 'Second refuel click brings fuel to max (3)');
+assert.strictEqual(playerShip.data.jumpFuel, shuttleMaxFuel, 'Second refuel click brings fuel to max (4)');
 assert.strictEqual(refuelBtn.disabled, true, 'Refuel button must be disabled when fuel is full');
 
 // Land on unsettled planet Pepper II -> Refuel button must be hidden and refuelShip rejected

@@ -365,8 +365,10 @@ const unsettledPlanet = global.window.planets.find((p) => p.data && !p.data.sett
 assert(settledPlanet, 'Spice system must have a settled planet');
 assert(unsettledPlanet, 'Spice system must have an unsettled planet');
 
-// Reduce fuel to 1/3 so we can test R refueling
-playerShip.data.jumpFuel = 1;
+// Reduce fuel by 2 below max so we can test R + Enter refueling up to max
+const maxFuel = playerShip.data.maxJumpFuel;
+const lowFuel = Math.max(0, maxFuel - 2);
+playerShip.data.jumpFuel = lowFuel;
 const startingCredits = playerShip.data.credits;
 const fuelPrice = settledPlanet.data.fuelPrice;
 
@@ -382,7 +384,7 @@ assert.strictEqual(global.window.activePlanetTab, 'trade', 'T must switch to Tra
 
 // "R" on Trade tab must NOT buy fuel
 pressKey('KeyR', 'r', 82);
-assert.strictEqual(playerShip.data.jumpFuel, 1, 'R must NOT buy fuel while on Trade tab');
+assert.strictEqual(playerShip.data.jumpFuel, lowFuel, 'R must NOT buy fuel while on Trade tab');
 assert.strictEqual(playerShip.data.credits, startingCredits, 'Credits must not change when pressing R on Trade tab');
 
 // "O" returns to Overview tab
@@ -393,18 +395,18 @@ assert.strictEqual(global.window.activePlanetTab, 'overview', 'O must return to 
 // "R" on Overview tab buys 1 unit of fuel
 const rPrevented = pressKey('KeyR', 'r', 82);
 assert.strictEqual(rPrevented, true, 'KeyR should preventDefault on planet');
-assert.strictEqual(playerShip.data.jumpFuel, 2, 'R on Overview tab must buy 1 unit of fuel (1 -> 2)');
+assert.strictEqual(playerShip.data.jumpFuel, lowFuel + 1, 'R on Overview tab must buy 1 unit of fuel');
 assert.strictEqual(playerShip.data.credits, startingCredits - fuelPrice, 'R must deduct fuelPrice from credits');
 
-// Enter when Refuel button is focused buys another unit of fuel (2 -> 3)
+// Enter when Refuel button is focused buys another unit of fuel to reach maxFuel
 refuelBtn.focus();
 pressKey('Enter', 'Enter', 13);
-assert.strictEqual(playerShip.data.jumpFuel, 3, 'Enter on focused Refuel button must buy 1 unit of fuel (2 -> 3)');
+assert.strictEqual(playerShip.data.jumpFuel, maxFuel, 'Enter on focused Refuel button must buy 1 unit of fuel to max');
 
 // "R" when fuel is already full does nothing
 const creditsAtFull = playerShip.data.credits;
 pressKey('KeyR', 'r', 82);
-assert.strictEqual(playerShip.data.jumpFuel, 3, 'R when fuel is full keeps fuel at max');
+assert.strictEqual(playerShip.data.jumpFuel, maxFuel, 'R when fuel is full keeps fuel at max');
 assert.strictEqual(playerShip.data.credits, creditsAtFull, 'R when fuel is full does not deduct credits');
 
 // "M" on a planet opens pause menu to Galaxy Map tab

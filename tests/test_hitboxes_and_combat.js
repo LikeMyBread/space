@@ -356,7 +356,7 @@ assert.strictEqual(target.data.shieldHitTimer, 0, 'No shield effect when hull is
 assert.strictEqual(projectiles.length, 0, 'Projectile consumed by hull hit');
 console.log('✓ With shields down, 15px passes through, 5px hits inner hull hitbox and damages hull health without shield circle');
 
-console.log('9. Testing shield regeneration at 1 point per second with 1s delay after shields go down...');
+console.log('9. Testing shield regeneration according to installed shield generator with 1s delay after shields go down...');
 // target took a hull hit, so shieldDownDelay is 1.0s
 assert.strictEqual(target.data.shieldDownDelay, 1.0, 'shieldDownDelay must be 1.0 after shields go down/hull hit');
 
@@ -368,21 +368,22 @@ assert.strictEqual(target.data.shield, 0, 'Shield must not recharge during 1-sec
 gameLoopFn(30);
 assert.strictEqual(target.data.shield, 0, 'Shield delay finishes at 1.0s');
 
-// Advance 1 full second (delta = 60): shield should regenerate 1.0 point
+const expectedRate = target.data.shieldRegenRate; // Delta uses Small Shield Generator (0.1/s)
+// Advance 1 full second (delta = 60): shield should regenerate expectedRate
 gameLoopFn(60);
-assert(Math.abs(target.data.shield - 1.0) < 0.001, `Shield should regenerate to 1.0 in 1 second, got ${target.data.shield}`);
+assert(Math.abs(target.data.shield - expectedRate) < 0.001, `Shield should regenerate to ${expectedRate} in 1 second, got ${target.data.shield}`);
 assert.strictEqual(target.data.hullHealth, 39, 'Hull health should NOT regenerate (remains 39)');
 
-// Advance another 5 seconds (5 * 60 = 300 delta): 1.0 + 5 * 1.0 = 6.0 points
+// Advance another 5 seconds (5 * 60 = 300 delta): expectedRate * 6
 gameLoopFn(300);
-assert(Math.abs(target.data.shield - 6.0) < 0.001, `Shield should regenerate to 6.0 after 5 more seconds, got ${target.data.shield}`);
+assert(Math.abs(target.data.shield - expectedRate * 6) < 0.001, `Shield should regenerate to ${expectedRate * 6} after 5 more seconds, got ${target.data.shield}`);
 assert.strictEqual(target.data.hullHealth, 39, 'Hull health remains 39');
 
-// Advance 100 more seconds: should clamp at maxShield (100)
-gameLoopFn(6000);
+// Advance enough time to reach full shields: should clamp at maxShield (100)
+gameLoopFn(60 * 1200);
 assert.strictEqual(target.data.shield, 100, 'Shield should clamp at maxShield 100');
 assert.strictEqual(target.data.hullHealth, 39, 'Hull health remains 39');
-console.log('✓ Shield regenerates at 1 pt/s up to maxShield (100); hull does not regenerate');
+console.log(`✓ Shield regenerates at ${expectedRate} pt/s up to maxShield (100); hull does not regenerate`);
 
 console.log('10. Testing Target Monitor shield and armor readouts...');
 // Call game loop or drawTargetView to refresh target monitor
@@ -470,8 +471,8 @@ gameLoopFn(30); // 0.5s
 assert.strictEqual(target.data.shield, 0, 'Shield should not recharge during 1s delay');
 gameLoopFn(30); // 1.0s (delay finishes)
 assert.strictEqual(target.data.shield, 0, 'Shield reaches end of delay');
-gameLoopFn(60); // 1.0s after delay: recharges 1.0 pt at 1 pt/s
-assert(Math.abs(target.data.shield - 1.0) < 0.001, 'Shield recharges 1 pt/s after delay');
+gameLoopFn(60); // 1.0s after delay: recharges at target's shieldRegenRate
+assert(Math.abs(target.data.shield - expectedRate) < 0.001, `Shield recharges ${expectedRate} pt/s after delay`);
 console.log('✓ One second delay after shields go down verified');
 
 console.log('12. Testing disabled ship at <= 10% armor and destruction at 0 health...');

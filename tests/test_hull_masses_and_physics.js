@@ -220,9 +220,11 @@ for (const hull of HULLS_DATA) {
   const engineMounts = (hull.engine_mounts && hull.engine_mounts.length > 0) ? hull.engine_mounts : (hull.engine_mount ? [hull.engine_mount] : []);
   const engineCount = engineMounts.length || 1;
 
+  const outfitsMass = global.window.computeOutfitsStats(hull.defaultOutfits).mass;
+
   // Test with standard thruster
   const stdShip = buildShip(hull, stdEngine, bluePaint);
-  const totalMassStd = hull.mass + stdEngine.mass * engineCount;
+  const totalMassStd = hull.mass + stdEngine.mass * engineCount + outfitsMass;
   const expectedAccelStd = (stdEngine.thrust * engineCount * 1000) / totalMassStd;
   const expectedMaxSpeedStd = expectedAccelStd * ACCEL_LIMIT;
   const expectedDistToStopStd = (expectedMaxSpeedStd * expectedMaxSpeedStd) / (2 * expectedAccelStd);
@@ -243,7 +245,7 @@ for (const hull of HULLS_DATA) {
 
   // Test with turbo thruster
   const turboShip = buildShip(hull, turboEngine, bluePaint);
-  const totalMassTurbo = hull.mass + turboEngine.mass * engineCount;
+  const totalMassTurbo = hull.mass + turboEngine.mass * engineCount + outfitsMass;
   const expectedAccelTurbo = (turboEngine.thrust * engineCount * 1000) / totalMassTurbo;
   const expectedMaxSpeedTurbo = expectedAccelTurbo * ACCEL_LIMIT;
 
@@ -311,7 +313,9 @@ bodySelect.value = 'Delta';
 bodySelect.dispatch('change');
 assert.strictEqual(playerShip.data.hull.name, 'Delta');
 
-const expectedDeltaAccel = (playerShip.data.engine.thrust * 1000) / (deltaHull.mass + playerShip.data.engine.mass);
+const deltaOutfitsMass = global.window.computeOutfitsStats(deltaHull.defaultOutfits).mass;
+const expectedDeltaMassNum = deltaHull.mass + playerShip.data.engine.mass + deltaOutfitsMass;
+const expectedDeltaAccel = (playerShip.data.engine.thrust * 1000) / expectedDeltaMassNum;
 const expectedDeltaMaxSpeed = expectedDeltaAccel * ACCEL_LIMIT;
 
 assert(
@@ -322,7 +326,7 @@ assert(
   Math.abs(playerShip.data.maxSpeed - expectedDeltaMaxSpeed) < 1e-6,
   'Player ship maxSpeed must update to Delta maxSpeed'
 );
-const expectedDeltaTotalMass = (deltaHull.mass + playerShip.data.engine.mass).toLocaleString() + ' kg';
+const expectedDeltaTotalMass = expectedDeltaMassNum.toLocaleString() + ' kg';
 assert.strictEqual(elements['status-mass-val'].textContent, expectedDeltaTotalMass);
 console.log(`✓ Switching player to Delta updates accel to ${playerShip.data.accel.toFixed(2)} and status panel to ${expectedDeltaTotalMass}`);
 
@@ -332,7 +336,9 @@ bodySelect.dispatch('change');
 assert.strictEqual(playerShip.data.hull.name, 'Shadow');
 
 const shadowEngineCount = (shadowHull.engine_mounts && shadowHull.engine_mounts.length) || 1;
-const expectedShadowAccel = (playerShip.data.engine.thrust * shadowEngineCount * 1000) / (shadowHull.mass + playerShip.data.engine.mass * shadowEngineCount);
+const shadowOutfitsMass = global.window.computeOutfitsStats(shadowHull.defaultOutfits).mass;
+const expectedShadowMassNum = shadowHull.mass + playerShip.data.engine.mass * shadowEngineCount + shadowOutfitsMass;
+const expectedShadowAccel = (playerShip.data.engine.thrust * shadowEngineCount * 1000) / expectedShadowMassNum;
 const expectedShadowMaxSpeed = expectedShadowAccel * ACCEL_LIMIT;
 
 assert(
@@ -343,7 +349,7 @@ assert(
   Math.abs(playerShip.data.maxSpeed - expectedShadowMaxSpeed) < 1e-6,
   'Player ship maxSpeed must update to Shadow maxSpeed'
 );
-const expectedShadowTotalMass = (shadowHull.mass + playerShip.data.engine.mass * shadowEngineCount).toLocaleString() + ' kg';
+const expectedShadowTotalMass = expectedShadowMassNum.toLocaleString() + ' kg';
 assert.strictEqual(elements['status-mass-val'].textContent, expectedShadowTotalMass);
 console.log(`✓ Switching player to Shadow updates accel to ${playerShip.data.accel.toFixed(2)} and status panel to ${expectedShadowTotalMass}`);
 

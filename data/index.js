@@ -18,6 +18,7 @@
   if (typeof require !== 'undefined') {
     const constants = require('./constants.js');
     const keybindings = require('./keybindings.js');
+    const outfits = require('./outfits.js');
     const hulls = require('./hulls.js');
     const engines = require('./engines.js');
     const weapons = require('./weapons.js');
@@ -31,6 +32,7 @@
     return {
       ...constants,
       ...keybindings,
+      ...outfits,
       ...hulls,
       ...engines,
       ...weapons,
@@ -47,6 +49,8 @@
     CONSTANTS: (typeof globalThis !== 'undefined' && globalThis.CONSTANTS) || {},
     DEFAULT_KEYBINDINGS: (typeof globalThis !== 'undefined' && globalThis.DEFAULT_KEYBINDINGS) || {},
     GAME_KEYS: (typeof globalThis !== 'undefined' && globalThis.GAME_KEYS) || new Set(),
+    OUTFITS_DATA: (typeof globalThis !== 'undefined' && globalThis.OUTFITS_DATA) || {},
+    OUTFIT_DISPLAY_ORDER: (typeof globalThis !== 'undefined' && globalThis.OUTFIT_DISPLAY_ORDER) || [],
     HULLS_DATA: (typeof globalThis !== 'undefined' && globalThis.HULLS_DATA) || [],
     ENGINES_DATA: (typeof globalThis !== 'undefined' && globalThis.ENGINES_DATA) || [],
     WEAPONS_DATA: (typeof globalThis !== 'undefined' && globalThis.WEAPONS_DATA) || {},

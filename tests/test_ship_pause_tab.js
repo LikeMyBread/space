@@ -291,13 +291,22 @@ assert.strictEqual(domMap.get('pause-ship-total-mass').textContent, `${Math.roun
 assert.strictEqual(domMap.get('pause-ship-cargo').textContent, `0 / ${Math.round(initialHull.cargoCapacity).toLocaleString()} kg`);
 
 const outfitsListEl = domMap.get('pause-ship-outfits-list');
-assert(outfitsListEl.children.length >= 4, 'Installed outfits must include engine, weapon(s), shield generator, and jump drive');
+assert(outfitsListEl.children.length >= 4, 'Installed outfits must include engine, weapon(s), reactor, shield generator, and navigation outfits');
 const outfitNames = outfitsListEl.children.map((row) => row.getAttribute('data-outfit'));
 const expectedEngineName = initialEngine.name === 'turbo_thruster' ? 'Turbo Thruster' : 'Standard Thruster';
 assert(outfitNames.includes(expectedEngineName), 'Outfits list must display installed engine');
 assert(outfitNames.includes('Light Blaster'), 'Outfits list must display installed weapons');
-assert(outfitNames.includes('Shield Generator'), 'Outfits list must display Shield Generator');
-assert(outfitNames.includes('Jump Drive'), 'Outfits list must display Jump Drive');
+assert(
+  outfitNames.includes('Small Reactor') || outfitNames.includes('Medium Reactor'),
+  'Outfits list must display installed Reactor'
+);
+assert(
+  outfitNames.includes('Small Shield Generator') || outfitNames.includes('Medium Shield Generator'),
+  'Outfits list must display installed Shield Generator'
+);
+if (initialHull.defaultOutfits && initialHull.defaultOutfits.jump_drive > 0) {
+  assert(outfitNames.includes('Jump Drive'), 'Jump-capable hull outfits list must display Jump Drive');
+}
 
 const cargoListEl = domMap.get('pause-ship-cargo-list');
 assert.strictEqual(cargoListEl.children.length, 1);

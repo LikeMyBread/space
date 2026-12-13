@@ -37,6 +37,7 @@ if (_req && _proc) {
     _loadData('constants.js');
     _loadData('keybindings.js');
     _loadData('weapons.js');
+    _loadData('outfits.js');
     _loadData('hulls.js');
     _loadData('engines.js');
     _loadData('planets.js');
@@ -889,11 +890,98 @@ const SYSTEMS_DATA = (typeof globalThis.SYSTEMS_DATA !== 'undefined' && Array.is
       },
     ];
 const ASSET_PATHS = (typeof globalThis.ASSET_PATHS !== 'undefined') ? globalThis.ASSET_PATHS : [];
+const OUTFITS_DATA = (typeof globalThis.OUTFITS_DATA !== 'undefined') ? globalThis.OUTFITS_DATA : {};
+const OUTFIT_DISPLAY_ORDER = (typeof globalThis.OUTFIT_DISPLAY_ORDER !== 'undefined')
+  ? globalThis.OUTFIT_DISPLAY_ORDER
+  : Object.keys(OUTFITS_DATA);
 
 const _importedGetSystemById = (typeof globalThis.getSystemById === 'function') ? globalThis.getSystemById : null;
 const _importedComputeWormholePosition = (typeof globalThis.computeWormholePosition === 'function') ? globalThis.computeWormholePosition : null;
 const _importedGetGoodById = (typeof globalThis.getGoodById === 'function') ? globalThis.getGoodById : null;
 const _importedGetGalacticPriceRating = (typeof globalThis.getGalacticPriceRating === 'function') ? globalThis.getGalacticPriceRating : null;
+const _importedGetOutfitById = (typeof globalThis.getOutfitById === 'function') ? globalThis.getOutfitById : null;
+const _importedComputeOutfitsStats = (typeof globalThis.computeOutfitsStats === 'function') ? globalThis.computeOutfitsStats : null;
+
+function getOutfitByIdLocal(id) {
+  if (_importedGetOutfitById && _importedGetOutfitById !== getOutfitByIdLocal) {
+    const found = _importedGetOutfitById(id);
+    if (found) return found;
+  }
+  return (id && OUTFITS_DATA && OUTFITS_DATA[id]) || null;
+}
+
+function computeOutfitsStatsLocal(outfitsMap) {
+  if (_importedComputeOutfitsStats && _importedComputeOutfitsStats !== computeOutfitsStatsLocal) {
+    return _importedComputeOutfitsStats(outfitsMap);
+  }
+  let mass = 0;
+  let hasJumpDrive = false;
+  let maxJumpFuel = 0;
+  let energyGeneration = 0;
+  let maxEnergy = 0;
+  let shieldRegenRate = 0;
+  let shieldPowerAtFullRate = 0;
+
+  if (outfitsMap && typeof outfitsMap === 'object') {
+    const keys = Object.keys(outfitsMap);
+    for (let i = 0; i < keys.length; i++) {
+      const id = keys[i];
+      const qty = Number(outfitsMap[id]) || 0;
+      if (qty <= 0) continue;
+      const outfit = getOutfitByIdLocal(id);
+      if (!outfit) continue;
+      if (outfit.mass) mass += outfit.mass * qty;
+      if (outfit.enablesJump) hasJumpDrive = true;
+      if (outfit.fuelCapacity) maxJumpFuel += outfit.fuelCapacity * qty;
+      if (outfit.energyGeneration) energyGeneration += outfit.energyGeneration * qty;
+      if (outfit.energyCapacity) maxEnergy += outfit.energyCapacity * qty;
+      if (outfit.shieldRegenRate) {
+        const addedRate = outfit.shieldRegenRate * qty;
+        shieldRegenRate += addedRate;
+        shieldPowerAtFullRate += addedRate * (outfit.shieldEnergyCost || 0);
+      }
+    }
+  }
+
+  const shieldEnergyCost = shieldRegenRate > 0 ? (shieldPowerAtFullRate / shieldRegenRate) : 0;
+  return {
+    mass,
+    hasJumpDrive,
+    maxJumpFuel,
+    energyGeneration,
+    maxEnergy,
+    shieldRegenRate,
+    shieldEnergyCost,
+  };
+}
+
+function getDefaultOutfitsForHull(hull) {
+  const result = {};
+  if (hull && hull.defaultOutfits && typeof hull.defaultOutfits === 'object') {
+    const keys = Object.keys(hull.defaultOutfits);
+    for (let i = 0; i < keys.length; i++) {
+      const id = keys[i];
+      const qty = Number(hull.defaultOutfits[id]) || 0;
+      if (qty > 0) {
+        result[id] = qty;
+      }
+    }
+  }
+  return result;
+}
+
+function getShipOutfitsMass(ship) {
+  if (!ship || !ship.data) return 0;
+  return computeOutfitsStatsLocal(ship.data.outfits).mass;
+}
+
+function hasShipJumpDrive(ship) {
+  if (!ship || !ship.data) return false;
+  if (ship.data.outfits && typeof ship.data.outfits === 'object') {
+    return computeOutfitsStatsLocal(ship.data.outfits).hasJumpDrive;
+  }
+  return !!ship.data.hasJumpDrive;
+}
 
 function getGoodByIdLocal(id) {
   if (_importedGetGoodById && _importedGetGoodById !== getGoodByIdLocal) {
@@ -961,7 +1049,7 @@ function getShipTotalMass(ship) {
   if (!ship || !ship.data || !ship.data.hull || !ship.data.engine) return 0;
   const mounts = getEngineMounts(ship.data.hull);
   const engineCount = mounts.length || 1;
-  return ship.data.hull.mass + ship.data.engine.mass * engineCount + getShipCargoMass(ship);
+  return ship.data.hull.mass + ship.data.engine.mass * engineCount + getShipOutfitsMass(ship) + getShipCargoMass(ship);
 }
 
 function recalculateShipPhysics(ship) {
@@ -971,8 +1059,10 @@ function recalculateShipPhysics(ship) {
   const mounts = getEngineMounts(hull);
   const engineCount = mounts.length || 1;
   const totalEngineMass = engine.mass * engineCount;
+  const outfitStats = computeOutfitsStatsLocal(ship.data.outfits);
+  const outfitsMass = outfitStats.mass;
   const cargoMass = getShipCargoMass(ship);
-  const totalMass = hull.mass + totalEngineMass + cargoMass;
+  const totalMass = hull.mass + totalEngineMass + outfitsMass + cargoMass;
   const totalThrust = engine.thrust * engineCount;
 
   const accel = (totalThrust * 1000) / totalMass; // m/s/s
@@ -980,6 +1070,24 @@ function recalculateShipPhysics(ship) {
   const timeToTurnAround = Math.PI / (TURN_RATE * 60);
   const distanceRequiredToStop = (maxSpeed * maxSpeed) / (2 * accel);
   const stoppingDistance = (maxSpeed * timeToTurnAround) + distanceRequiredToStop;
+
+  ship.data.outfitsMass = outfitsMass;
+  ship.data.hasJumpDrive = outfitStats.hasJumpDrive;
+  ship.data.maxJumpFuel = outfitStats.maxJumpFuel;
+  if (ship.data.jumpFuel != null) {
+    ship.data.jumpFuel = Math.max(0, Math.min(outfitStats.maxJumpFuel, ship.data.jumpFuel));
+  } else {
+    ship.data.jumpFuel = outfitStats.maxJumpFuel;
+  }
+  ship.data.energyGeneration = outfitStats.energyGeneration;
+  ship.data.maxEnergy = outfitStats.maxEnergy;
+  if (ship.data.energy != null) {
+    ship.data.energy = Math.max(0, Math.min(outfitStats.maxEnergy, ship.data.energy));
+  } else {
+    ship.data.energy = outfitStats.maxEnergy;
+  }
+  ship.data.shieldRegenRate = outfitStats.shieldRegenRate;
+  ship.data.shieldEnergyCost = outfitStats.shieldEnergyCost;
 
   ship.data.cargoCapacity = getShipCargoCapacity(ship);
   ship.data.cargoMass = cargoMass;
@@ -1450,7 +1558,7 @@ function createEngineReverseProxy(shipObj, sprites) {
 
 let nextShipId = 1;
 
-function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
+function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfitsChoice) {
   const newShip = new PIXI.Container();
   const hull = hullChoice || randomChoice(HULLS_DATA);
   const engineData = engineChoice || randomChoice(ENGINES_DATA);
@@ -1462,6 +1570,10 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
     hardpoint: hp,
     lastFired: -Infinity,
   }));
+
+  // Default outfits installed for this hull (Jump Drive, Jump Fuel Cells, Reactor, Shield Generator)
+  const outfits = outfitsChoice ? { ...outfitsChoice } : getDefaultOutfitsForHull(hull);
+  const outfitStats = computeOutfitsStatsLocal(outfits);
 
   // Bake static components (body + engine + weapons with custom paint color) into a single image texture
   const baked = getBakedShipTexture(hull, engineData, paintColor, weapons);
@@ -1493,8 +1605,10 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
 
   const totalEngineMass = engineData.mass * engineCount;
   const totalThrust = engineData.thrust * engineCount;
+  const outfitsMass = outfitStats.mass;
+  const totalMass = hull.mass + totalEngineMass + outfitsMass;
 
-  const accel = (totalThrust * 1000) / (hull.mass + totalEngineMass); // m/s/s
+  const accel = (totalThrust * 1000) / totalMass; // m/s/s
   const maxSpeed = accel * ACCEL_LIMIT; // px/s
   const timeToTurnAround = Math.PI / (TURN_RATE * 60); // seconds to turn 180 degrees
   const distanceRequiredToStop = (maxSpeed * maxSpeed) / (2 * accel); // px
@@ -1517,7 +1631,8 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
     stoppingDistance,
     shield: DEFAULT_MAX_SHIELD,
     maxShield: DEFAULT_MAX_SHIELD,
-    shieldRegenRate: DEFAULT_SHIELD_REGEN_RATE,
+    shieldRegenRate: outfitStats.shieldRegenRate,
+    shieldEnergyCost: outfitStats.shieldEnergyCost,
     hullHealth: baseArmor,
     maxHullHealth: baseArmor,
     armor: baseArmor,
@@ -1526,15 +1641,19 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice) {
     shieldDownDelay: 0,
     isDisabled: false,
     isDestroyed: false,
-    energy: 100,
-    maxEnergy: 100,
-    jumpFuel: 3,
-    maxJumpFuel: 3,
+    energy: outfitStats.maxEnergy,
+    maxEnergy: outfitStats.maxEnergy,
+    energyGeneration: outfitStats.energyGeneration,
+    hasJumpDrive: outfitStats.hasJumpDrive,
+    jumpFuel: outfitStats.maxJumpFuel,
+    maxJumpFuel: outfitStats.maxJumpFuel,
+    outfits,
+    outfitsMass,
     credits: STARTING_CREDITS,
     cargo: {},
     cargoCapacity: (hull && hull.cargoCapacity != null) ? hull.cargoCapacity : 0,
     cargoMass: 0,
-    totalMass: hull.mass + totalEngineMass,
+    totalMass,
     hull,
     engine: engineData,
     paint: paintColor,
@@ -2655,8 +2774,10 @@ function setup() {
     return ship.data.faction || null;
   }
 
-  // Player ship starts with Neutral (off-white) paint and default blaster
-  const playerShip = buildShip(null, null, NEUTRAL_PAINT);
+  // Player ship starts with Neutral (off-white) paint, default blaster, and a jump-capable hull
+  const jumpCapableHulls = HULLS_DATA.filter((h) => h && h.defaultOutfits && h.defaultOutfits.jump_drive > 0);
+  const initialPlayerHull = jumpCapableHulls.length > 0 ? randomChoice(jumpCapableHulls) : null;
+  const playerShip = buildShip(initialPlayerHull, null, NEUTRAL_PAINT);
   playerShip.data.shipName = DEFAULT_PLAYER_SHIP_NAME;
   playerShip.sprite.position.set(GAME_WIDTH / 2, GAME_HEIGHT / 2);
   app.stage.addChild(playerShip.sprite);
@@ -2668,8 +2789,8 @@ function setup() {
     if (!playerShip || !playerShip.data) return;
 
     const data = playerShip.data;
-    const currentFuel = Math.max(0, Math.round(data.jumpFuel != null ? data.jumpFuel : 3));
-    const maxFuel = Math.max(1, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 3));
+    const maxFuel = Math.max(0, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 0));
+    const currentFuel = Math.max(0, Math.min(maxFuel, Math.round(data.jumpFuel != null ? data.jumpFuel : 0)));
 
     const maxShield = Math.max(1, Math.round(data.maxShield != null ? data.maxShield : DEFAULT_MAX_SHIELD));
     const currentShield = Math.max(0, Math.min(maxShield, data.shield != null ? data.shield : maxShield));
@@ -2679,9 +2800,9 @@ function setup() {
     const currentArmor = Math.max(0, Math.min(maxArmor, data.hullHealth != null ? data.hullHealth : (data.armor != null ? data.armor : maxArmor)));
     const armorPct = Math.max(0, Math.min(100, (currentArmor / maxArmor) * 100));
 
-    const maxEnergy = Math.max(1, Math.round(data.maxEnergy != null ? data.maxEnergy : 100));
-    const currentEnergy = Math.max(0, Math.min(maxEnergy, data.energy != null ? data.energy : 100));
-    const energyPct = Math.max(0, Math.min(100, (currentEnergy / maxEnergy) * 100));
+    const maxEnergy = Math.max(0, Number(data.maxEnergy != null ? data.maxEnergy : 0));
+    const currentEnergy = Math.max(0, Math.min(maxEnergy, Number(data.energy != null ? data.energy : 0)));
+    const energyPct = maxEnergy > 0 ? Math.max(0, Math.min(100, (currentEnergy / maxEnergy) * 100)) : 0;
 
     const hullName = data.hull ? data.hull.name : '';
     const engineName = data.engine ? data.engine.name : '';
@@ -2694,7 +2815,7 @@ function setup() {
     const cargoSig = cargoEntries.map((c) => `${c.goodId}:${c.quantity}`).join(',');
     const dateStr = getGalacticDate();
 
-    const statusKey = `${Math.ceil(currentShield)}_${maxShield}_${shieldPct.toFixed(1)}_${Math.ceil(currentArmor)}_${maxArmor}_${armorPct.toFixed(1)}_${Math.round(currentEnergy)}_${currentFuel}_${maxFuel}_${hullName}_${engineName}_${maxSpeed}_${totalMass}_${credits}_${cargoCapacity}_${cargoSig}_${dateStr}_${isGodMode}`;
+    const statusKey = `${Math.ceil(currentShield)}_${maxShield}_${shieldPct.toFixed(1)}_${Math.ceil(currentArmor)}_${maxArmor}_${armorPct.toFixed(1)}_${Math.round(currentEnergy)}_${Math.round(maxEnergy)}_${currentFuel}_${maxFuel}_${hullName}_${engineName}_${maxSpeed}_${totalMass}_${credits}_${cargoCapacity}_${cargoSig}_${dateStr}_${isGodMode}`;
     if (statusKey === prevStatusKey) return;
     prevStatusKey = statusKey;
 
@@ -2707,7 +2828,15 @@ function setup() {
     if (armorBar) armorBar.style.width = `${armorPct}%`;
 
     // Energy
-    if (energyVal) energyVal.textContent = `${Math.round(currentEnergy)}%`;
+    if (energyVal) {
+      if (maxEnergy >= 1000) {
+        energyVal.textContent = `${(currentEnergy / 1000).toFixed(1)} / ${(maxEnergy / 1000).toFixed(1)} kJ`;
+      } else if (maxEnergy > 0) {
+        energyVal.textContent = `${Math.round(currentEnergy)} / ${Math.round(maxEnergy)} J`;
+      } else {
+        energyVal.textContent = '0 J';
+      }
+    }
     if (energyBar) energyBar.style.width = `${energyPct}%`;
 
     // Jump Fuel (Segmented)
@@ -2822,17 +2951,41 @@ function setup() {
       const s = allShips[i];
       if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
       const maxS = s.data.maxShield || DEFAULT_MAX_SHIELD;
+      const maxE = s.data.maxEnergy != null ? Math.max(0, s.data.maxEnergy) : 0;
+      const genW = s.data.energyGeneration != null ? Math.max(0, s.data.energyGeneration) : 0;
+      const curE = s.data.energy != null ? Math.max(0, s.data.energy) : maxE;
+      const generatedE = genW * dtSec;
 
-      // Delay recharging by 1 second after shields go down
+      // Delay shield recharging by 1 second after shields go down (reactor still charges capacitor)
       if (s.data.shieldDownDelay > 0) {
         s.data.shieldDownDelay = Math.max(0, s.data.shieldDownDelay - dtSec);
+        s.data.energy = Math.min(maxE, curE + generatedE);
         continue;
       }
 
+      const availableE = curE + generatedE;
       if (s.data.shield < maxS) {
-        const rate = (s.data.shieldRegenRate != null) ? s.data.shieldRegenRate : DEFAULT_SHIELD_REGEN_RATE;
-        s.data.shield = Math.min(maxS, s.data.shield + dtSec * rate);
+        const rate = (s.data.shieldRegenRate != null) ? s.data.shieldRegenRate : 0;
+        const costPerPt = (s.data.shieldEnergyCost != null) ? Math.max(0, s.data.shieldEnergyCost) : 0;
+        const desiredRestore = Math.max(0, Math.min(maxS - s.data.shield, dtSec * rate));
+        if (desiredRestore > 0) {
+          if (costPerPt > 0) {
+            const energyNeeded = desiredRestore * costPerPt;
+            const energySpent = Math.min(availableE, energyNeeded);
+            const actualRestore = energySpent / costPerPt;
+            s.data.shield = Math.min(maxS, s.data.shield + actualRestore);
+            s.data.energy = Math.max(0, Math.min(maxE, availableE - energySpent));
+          } else {
+            s.data.shield = Math.min(maxS, s.data.shield + desiredRestore);
+            s.data.energy = Math.max(0, Math.min(maxE, availableE));
+          }
+        } else {
+          s.data.energy = Math.max(0, Math.min(maxE, availableE));
+        }
+      } else {
+        s.data.energy = Math.max(0, Math.min(maxE, availableE));
       }
+
       if (s.data.isRetreating && s.data.shield >= maxS - 0.01) {
         s.data.retreatShieldsRecovered = true;
       }
@@ -2975,7 +3128,11 @@ function setup() {
           }))
         : null;
 
-      const npc = buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice);
+      const outfitsChoice = templateConfig && templateConfig.outfits
+        ? { ...templateConfig.outfits }
+        : null;
+
+      const npc = buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfitsChoice);
       if (templateConfig) {
         if (templateConfig.combatStrategy) {
           npc.data.combatStrategy = templateConfig.combatStrategy;
@@ -2988,6 +3145,9 @@ function setup() {
         if (templateConfig.shieldRegenRate != null) {
           npc.data.shieldRegenRate = templateConfig.shieldRegenRate;
         }
+        if (templateConfig.shieldEnergyCost != null) {
+          npc.data.shieldEnergyCost = templateConfig.shieldEnergyCost;
+        }
         if (templateConfig.maxHullHealth != null) {
           npc.data.maxHullHealth = templateConfig.maxHullHealth;
           npc.data.hullHealth = templateConfig.maxHullHealth;
@@ -2997,6 +3157,12 @@ function setup() {
         if (templateConfig.maxEnergy != null) {
           npc.data.maxEnergy = templateConfig.maxEnergy;
           npc.data.energy = templateConfig.maxEnergy;
+        }
+        if (templateConfig.energyGeneration != null) {
+          npc.data.energyGeneration = templateConfig.energyGeneration;
+        }
+        if (templateConfig.hasJumpDrive != null) {
+          npc.data.hasJumpDrive = !!templateConfig.hasJumpDrive;
         }
         if (templateConfig.maxJumpFuel != null) {
           npc.data.maxJumpFuel = templateConfig.maxJumpFuel;
@@ -3046,11 +3212,15 @@ function setup() {
       engine: pData.engine,
       paint: pData.paint,
       weapons: pData.weapons,
+      outfits: pData.outfits ? { ...pData.outfits } : null,
       combatStrategy: pData.combatStrategy,
       maxShield: pData.maxShield,
       shieldRegenRate: pData.shieldRegenRate,
+      shieldEnergyCost: pData.shieldEnergyCost,
       maxHullHealth: pData.maxHullHealth,
       maxEnergy: pData.maxEnergy,
+      energyGeneration: pData.energyGeneration,
+      hasJumpDrive: pData.hasJumpDrive,
       maxJumpFuel: pData.maxJumpFuel,
     });
     return ships.length > prevCount ? ships[ships.length - 1] : null;
@@ -3984,6 +4154,12 @@ function setup() {
       }
       playerShip.data.maxHullHealth = newMaxArmor;
       playerShip.data.maxArmor = newMaxArmor;
+
+      // Apply the new hull's default outfits, fuel capacity, and reactor capacity
+      playerShip.data.outfits = getDefaultOutfitsForHull(hull);
+      const newOutfitStats = computeOutfitsStatsLocal(playerShip.data.outfits);
+      playerShip.data.jumpFuel = newOutfitStats.maxJumpFuel;
+      playerShip.data.energy = newOutfitStats.maxEnergy;
     }
     if (engine) playerShip.data.engine = engine;
     if (paint) {
@@ -4604,7 +4780,11 @@ function setup() {
     }
 
     const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
-    const maxFuel = Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 3);
+    const maxFuel = Math.max(0, Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 0));
+    if (maxFuel <= 0) {
+      showGameNotification('Your ship has no Jump Fuel Cells installed.');
+      return { ok: false, reason: 'no_capacity' };
+    }
     if (currentFuel >= maxFuel) {
       return { ok: false, reason: 'full' };
     }
@@ -4634,7 +4814,7 @@ function setup() {
     const cargoCapacity = getShipCargoCapacity(playerShip);
     const remainingMass = Math.max(0, cargoCapacity - cargoMass);
     const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
-    const maxFuel = Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 3);
+    const maxFuel = Math.max(0, Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 0));
 
     const settledBadge = document.getElementById('planet-settled-badge');
     const creditsEl = document.getElementById('trade-player-credits');
@@ -4659,7 +4839,10 @@ function setup() {
       if (planet.data.settled) {
         const fuelPrice = planet.data.fuelPrice != null ? planet.data.fuelPrice : DEFAULT_FUEL_PRICE;
         refuelBtn.classList.remove('hidden');
-        if (currentFuel >= maxFuel) {
+        if (maxFuel <= 0) {
+          refuelBtn.textContent = 'Refuel (No Fuel Cells)';
+          refuelBtn.disabled = true;
+        } else if (currentFuel >= maxFuel) {
           refuelBtn.textContent = `Refuel (Full — ${fuelPrice} cr)`;
           refuelBtn.disabled = true;
         } else {
@@ -5006,6 +5189,10 @@ function setup() {
 
   function enterWormhole(wormhole) {
     if (!wormhole || !wormhole.data || !wormhole.data.targetSystemId) return false;
+    if (!hasShipJumpDrive(playerShip)) {
+      showGameNotification('A Jump Drive is required to enter a wormhole.');
+      return false;
+    }
     const fuelCost = wormhole.data.fuelCost != null ? wormhole.data.fuelCost : WORMHOLE_FUEL_COST;
     const currentFuel = (playerShip && playerShip.data && playerShip.data.jumpFuel != null) ? playerShip.data.jumpFuel : 0;
 
@@ -5553,24 +5740,59 @@ function setup() {
       }
     }
 
-    // 3. Shield Generator
-    const maxShield = Math.round(data.maxShield != null ? data.maxShield : DEFAULT_MAX_SHIELD);
-    const regenRate = data.shieldRegenRate != null ? data.shieldRegenRate : DEFAULT_SHIELD_REGEN_RATE;
-    outfits.push({
-      category: 'Defense',
-      name: 'Shield Generator',
-      quantity: 1,
-      meta: `${maxShield} cap • +${regenRate}/s regen`,
-    });
+    // 3. Installed Outfits from ship.data.outfits (Jump Drive, Jump Fuel Cells, Reactors, Shield Generators, etc.)
+    const installedOutfits = (data.outfits && typeof data.outfits === 'object') ? data.outfits : {};
+    const orderedIds = [];
+    for (let i = 0; i < OUTFIT_DISPLAY_ORDER.length; i++) {
+      const id = OUTFIT_DISPLAY_ORDER[i];
+      if ((Number(installedOutfits[id]) || 0) > 0) orderedIds.push(id);
+    }
+    const extraIds = Object.keys(installedOutfits);
+    for (let i = 0; i < extraIds.length; i++) {
+      const id = extraIds[i];
+      if ((Number(installedOutfits[id]) || 0) > 0 && !orderedIds.includes(id)) {
+        orderedIds.push(id);
+      }
+    }
 
-    // 4. Jump Drive
-    const maxFuel = Math.max(1, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 3));
-    outfits.push({
-      category: 'Navigation',
-      name: 'Jump Drive',
-      quantity: 1,
-      meta: `${maxFuel} jump fuel capacity`,
-    });
+    for (let i = 0; i < orderedIds.length; i++) {
+      const id = orderedIds[i];
+      const qty = Number(installedOutfits[id]) || 0;
+      const spec = getOutfitByIdLocal(id);
+      if (!spec || qty <= 0) continue;
+
+      const totalOutfitMass = Math.round((spec.mass || 0) * qty);
+      const metaParts = [];
+      if (spec.enablesJump) {
+        metaParts.push('Wormhole jump capable');
+      }
+      if (spec.fuelCapacity) {
+        const cap = spec.fuelCapacity * qty;
+        metaParts.push(`${cap} jump fuel`);
+      }
+      if (spec.energyGeneration || spec.energyCapacity) {
+        if (spec.energyGeneration) metaParts.push(`${spec.energyGeneration * qty} W`);
+        if (spec.energyCapacity) {
+          const totalJ = spec.energyCapacity * qty;
+          metaParts.push(totalJ >= 1000 ? `${(totalJ / 1000).toFixed(totalJ % 1000 === 0 ? 0 : 1)} kJ` : `${totalJ} J`);
+        }
+      }
+      if (spec.shieldRegenRate) {
+        const totalRate = Number((spec.shieldRegenRate * qty).toFixed(2));
+        metaParts.push(`+${totalRate}/s`);
+        if (spec.shieldEnergyCost) metaParts.push(`${spec.shieldEnergyCost} J/pt`);
+      }
+      metaParts.push(`${totalOutfitMass.toLocaleString()} kg`);
+
+      outfits.push({
+        id: spec.id,
+        category: spec.category || 'Outfit',
+        name: spec.name,
+        quantity: qty,
+        mass: totalOutfitMass,
+        meta: metaParts.join(' • '),
+      });
+    }
 
     return outfits;
   }
@@ -5603,13 +5825,15 @@ function setup() {
     const totalThrust = (engine.thrust || 0) * engineCount;
     const hullMass = hull.mass || 0;
     const enginesMass = (engine.mass || 0) * engineCount;
+    const outfitsMass = getShipOutfitsMass(playerShip);
     const cargoMass = getShipCargoMass(playerShip);
     const cargoCapacity = getShipCargoCapacity(playerShip);
     const totalMass = getShipTotalMass(playerShip);
     const maxSpeed = Math.round(data.maxSpeed || 0);
     const accelVal = Number(data.accel || 0);
-    const currentFuel = Math.max(0, Math.round(data.jumpFuel != null ? data.jumpFuel : 3));
-    const maxFuel = Math.max(1, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 3));
+    const maxFuel = Math.max(0, Math.round(data.maxJumpFuel != null ? data.maxJumpFuel : 0));
+    const currentFuel = Math.max(0, Math.min(maxFuel, Math.round(data.jumpFuel != null ? data.jumpFuel : 0)));
+    const hasJump = hasShipJumpDrive(playerShip);
 
     const nameEl = document.getElementById('pause-ship-name');
     const factionEl = document.getElementById('pause-ship-faction');
@@ -5640,10 +5864,12 @@ function setup() {
     if (reverseEl) reverseEl.textContent = engine.reversible ? 'Reversible' : 'Forward Only';
     if (totalMassEl) totalMassEl.textContent = `${Math.round(totalMass).toLocaleString()} kg`;
     if (massBreakdownEl) {
-      massBreakdownEl.textContent = `Hull ${Math.round(hullMass).toLocaleString()} + Eng ${Math.round(enginesMass).toLocaleString()} + Cargo ${Math.round(cargoMass).toLocaleString()}`;
+      massBreakdownEl.textContent = `Hull ${Math.round(hullMass).toLocaleString()} + Eng ${Math.round(enginesMass).toLocaleString()} + Out ${Math.round(outfitsMass).toLocaleString()} + Cargo ${Math.round(cargoMass).toLocaleString()}`;
     }
     if (cargoEl) cargoEl.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg`;
-    if (fuelEl) fuelEl.textContent = `Jump Fuel: ${currentFuel} / ${maxFuel}`;
+    if (fuelEl) {
+      fuelEl.textContent = hasJump ? `Jump Fuel: ${currentFuel} / ${maxFuel}` : `No Jump Drive (${currentFuel} / ${maxFuel})`;
+    }
 
     // Render crisp preview of the player's ship onto #pause-ship-preview-canvas
     const previewCanvas = document.getElementById('pause-ship-preview-canvas');
@@ -6245,6 +6471,12 @@ function setup() {
     window.HULLS_DATA = HULLS_DATA;
     window.ENGINES_DATA = ENGINES_DATA;
     window.WEAPONS_DATA = WEAPONS_DATA;
+    window.OUTFITS_DATA = OUTFITS_DATA;
+    window.getOutfitById = getOutfitByIdLocal;
+    window.computeOutfitsStats = computeOutfitsStatsLocal;
+    window.getDefaultOutfitsForHull = getDefaultOutfitsForHull;
+    window.getShipOutfitsMass = getShipOutfitsMass;
+    window.hasShipJumpDrive = hasShipJumpDrive;
     window.getProjectileFadeFactor = getProjectileFadeFactor;
     window.getProjectileEffectiveDamage = getProjectileEffectiveDamage;
     window.FACTION_PAINTS = FACTION_PAINTS;

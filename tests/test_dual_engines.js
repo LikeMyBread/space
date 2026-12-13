@@ -219,14 +219,15 @@ for (const hull of singleEngineHulls) {
 console.log('✓ All other hulls have exactly 1 engine mount');
 
 console.log('\n--- 2. Testing Dual Engine Mass and Thrust Scaling ---');
-// Shadow with standard thruster: 2 * 1500kg engine mass, 2 * 50kN thrust
+// Shadow with standard thruster: 2 * 1500kg engine mass + 2100kg default outfits, 2 * 50kN thrust
 const shadowShip = buildShip(shadowHull, stdEngine, bluePaint);
-const expectedShadowMass = shadowHull.mass + (2 * stdEngine.mass); // 2767 + 3000 = 5767 kg
+const shadowOutfitsMass = global.window.computeOutfitsStats(shadowHull.defaultOutfits).mass; // 800 + 400 + 600 + 300 = 2100
+const expectedShadowMass = shadowHull.mass + (2 * stdEngine.mass) + shadowOutfitsMass; // 2767 + 3000 + 2100 = 7867 kg
 const expectedShadowThrust = 2 * stdEngine.thrust; // 100 kN
-const expectedShadowAccel = (expectedShadowThrust * 1000) / expectedShadowMass; // 17.340038 m/s²
+const expectedShadowAccel = (expectedShadowThrust * 1000) / expectedShadowMass;
 const expectedShadowMaxSpeed = expectedShadowAccel * ACCEL_LIMIT;
 
-assert.strictEqual(expectedShadowMass, 5767, 'Shadow + 2 standard engines mass must be 5,767 kg');
+assert.strictEqual(expectedShadowMass, 7867, 'Shadow + 2 standard engines + default outfits mass must be 7,867 kg');
 assert.strictEqual(expectedShadowThrust, 100, 'Shadow + 2 standard engines thrust must be 100 kN');
 assert(Math.abs(shadowShip.data.accel - expectedShadowAccel) < 1e-6, `Shadow accel mismatch: ${shadowShip.data.accel} vs ${expectedShadowAccel}`);
 assert(Math.abs(shadowShip.data.maxSpeed - expectedShadowMaxSpeed) < 1e-6, `Shadow maxSpeed mismatch`);
@@ -234,14 +235,15 @@ assert.strictEqual(shadowShip.data.engineLitSprites.length, 2, 'Shadow must crea
 assert.strictEqual(shadowShip.data.engineReverseSprites.length, 2, 'Shadow with reversible engine must create 2 reverse sprites');
 console.log(`✓ Shadow (standard thruster): mass = ${expectedShadowMass} kg, thrust = ${expectedShadowThrust} kN, accel = ${expectedShadowAccel.toFixed(2)} m/s²`);
 
-// Boat with standard thruster: 2 * 1500kg engine mass, 2 * 50kN thrust
+// Boat with standard thruster: 2 * 1500kg engine mass + 2500kg default outfits, 2 * 50kN thrust
 const boatShip = buildShip(boatHull, stdEngine, bluePaint);
-const expectedBoatMass = boatHull.mass + (2 * stdEngine.mass); // 8977 + 3000 = 11977 kg
+const boatOutfitsMass = global.window.computeOutfitsStats(boatHull.defaultOutfits).mass; // 800 + 800 + 600 + 300 = 2500
+const expectedBoatMass = boatHull.mass + (2 * stdEngine.mass) + boatOutfitsMass; // 8977 + 3000 + 2500 = 14477 kg
 const expectedBoatThrust = 2 * stdEngine.thrust; // 100 kN
-const expectedBoatAccel = (expectedBoatThrust * 1000) / expectedBoatMass; // 8.349336 m/s²
+const expectedBoatAccel = (expectedBoatThrust * 1000) / expectedBoatMass;
 const expectedBoatMaxSpeed = expectedBoatAccel * ACCEL_LIMIT;
 
-assert.strictEqual(expectedBoatMass, 11977, 'Boat + 2 standard engines mass must be 11,977 kg');
+assert.strictEqual(expectedBoatMass, 14477, 'Boat + 2 standard engines + default outfits mass must be 14,477 kg');
 assert.strictEqual(expectedBoatThrust, 100, 'Boat + 2 standard engines thrust must be 100 kN');
 assert(Math.abs(boatShip.data.accel - expectedBoatAccel) < 1e-6, `Boat accel mismatch: ${boatShip.data.accel} vs ${expectedBoatAccel}`);
 assert(Math.abs(boatShip.data.maxSpeed - expectedBoatMaxSpeed) < 1e-6, `Boat maxSpeed mismatch`);

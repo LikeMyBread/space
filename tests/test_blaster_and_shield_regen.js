@@ -173,6 +173,7 @@ const runCode = new Function(`
 const exported = runCode();
 const {
   setup,
+  HULLS_DATA,
   WEAPONS_DATA,
   DEFAULT_SHIELD_REGEN_RATE,
   buildShip,
@@ -241,11 +242,13 @@ assert.strictEqual(DEFAULT_SHIELD_REGEN_RATE, 1, "DEFAULT_SHIELD_REGEN_RATE cons
 assert.strictEqual(global.window.DEFAULT_SHIELD_REGEN_RATE, 1, "window.DEFAULT_SHIELD_REGEN_RATE must be 1");
 assert.strictEqual(global.window.DEFAULT_MAX_SHIELD, 100, "window.DEFAULT_MAX_SHIELD must be 100");
 
-const newShip = buildShip();
+// Protogon has Medium Reactor (500W, 80kJ) + Medium Shield Generator (1 pt/s, 80 J/pt)
+const protogonHull = HULLS_DATA.find((h) => h.name === 'Protogon');
+const newShip = buildShip(protogonHull);
 assert.strictEqual(newShip.data.maxShield, 100, "New ship data maxShield must default to 100");
 assert.strictEqual(newShip.data.shield, 100, "New ship data shield must default to 100");
-assert.strictEqual(newShip.data.shieldRegenRate, 1, "New ship data shieldRegenRate must default to 1");
-console.log("✓ DEFAULT_MAX_SHIELD is 100 and DEFAULT_SHIELD_REGEN_RATE is 1 on buildShip");
+assert.strictEqual(newShip.data.shieldRegenRate, 1, "Medium Shield Generator ship shieldRegenRate must be 1");
+console.log("✓ DEFAULT_MAX_SHIELD is 100 and Medium Shield Generator shieldRegenRate is 1 on buildShip");
 
 // --- 5. Testing regenerateShields Logic ---
 console.log("\n--- 5. Testing regenerateShields Execution ---");
