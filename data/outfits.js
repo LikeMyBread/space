@@ -39,9 +39,9 @@
       name: 'Small Reactor',
       category: 'Power',
       mass: 180, // kg
-      energyGeneration: 50, // W (J/s)
+      energyGeneration: 100, // W (J/s)
       energyCapacity: 3000, // J (3 kJ)
-      description: 'Generates 50 W and holds 3 kJ.',
+      description: 'Generates 100 W and holds 3 kJ.',
     },
     medium_reactor: {
       id: 'medium_reactor',
