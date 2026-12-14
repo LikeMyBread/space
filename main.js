@@ -7388,6 +7388,81 @@ function setup() {
     }
   }
 
+  function drawWormholeOnTargetCtx(ctx, screenX, screenY, zoom, animTime) {
+    if (!ctx) return;
+    const scaleFactor = zoom / 0.5; // 1.0 at wormhole target zoom (0.5), 4.4 at ship target zoom (2.2)
+    const t = animTime || 0;
+    ctx.save();
+    for (let ring = 0; ring < 3; ring++) {
+      const baseR = (20 + ring * 14) * scaleFactor;
+      ctx.beginPath();
+      const segs = 36;
+      for (let s = 0; s <= segs; s++) {
+        const theta = (s / segs) * Math.PI * 2;
+        const wobble = (Math.sin(theta * 3 + t * 2.6 + ring) * 2.5 + Math.cos(theta * 5 - t * 3.1) * 1.5) * scaleFactor;
+        const r = baseR + wobble;
+        const px = screenX + Math.cos(theta) * r;
+        const py = screenY + Math.sin(theta) * r;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = ring % 2 === 0 ? 'rgba(192, 132, 252, 0.8)' : 'rgba(56, 189, 248, 0.7)';
+      ctx.lineWidth = (ring === 0 ? 2 : 1.5) * Math.max(1, Math.min(2.2, scaleFactor * 0.6));
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(screenX, screenY, 13 * scaleFactor, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(12, 5, 32, 0.92)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawNearbyStellarObjectsOnTargetCtx(ctx, targetEntity, cx, cy, width, height, zoom) {
+    if (!ctx || !targetEntity || !targetEntity.sprite) return;
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const tx = targetEntity.sprite.x;
+    const ty = targetEntity.sprite.y;
+    const halfWorldW = (width / 2) / zoom;
+    const halfWorldH = (height / 2) / zoom;
+
+    if (typeof planets !== 'undefined' && Array.isArray(planets)) {
+      for (let i = 0; i < planets.length; i++) {
+        const p = planets[i];
+        if (!p || p === targetEntity || !p.data || p.data.isDestroyed || !p.sprite) continue;
+        const px = p.sprite.x != null ? p.sprite.x : (p.particle ? p.particle.x : 0);
+        const py = p.sprite.y != null ? p.sprite.y : (p.particle ? p.particle.y : 0);
+        const radius = p.data.radius || 100;
+        const rel = getShortestWrappedVector(tx, ty, px, py, originX, originY);
+        if (Math.abs(rel.dx) > halfWorldW + radius + 10 || Math.abs(rel.dy) > halfWorldH + radius + 10) continue;
+
+        const planetImg = rawImages[p.data.img];
+        if (!planetImg) continue;
+        const drawSize = radius * 2 * zoom;
+        const sx = cx + rel.dx * zoom;
+        const sy = cy + rel.dy * zoom;
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(planetImg, sx - drawSize / 2, sy - drawSize / 2, drawSize, drawSize);
+        ctx.restore();
+      }
+    }
+
+    if (typeof wormholes !== 'undefined' && Array.isArray(wormholes)) {
+      for (let i = 0; i < wormholes.length; i++) {
+        const w = wormholes[i];
+        if (!w || w === targetEntity || !w.data || w.data.isDestroyed || !w.sprite) continue;
+        const radius = w.data.radius || WORMHOLE_RADIUS;
+        const rel = getShortestWrappedVector(tx, ty, w.sprite.x, w.sprite.y, originX, originY);
+        if (Math.abs(rel.dx) > halfWorldW + radius + 10 || Math.abs(rel.dy) > halfWorldH + radius + 10) continue;
+
+        const sx = cx + rel.dx * zoom;
+        const sy = cy + rel.dy * zoom;
+        drawWormholeOnTargetCtx(ctx, sx, sy, zoom, wormholeAnimTime);
+      }
+    }
+  }
+
   function drawTargetView() {
     if (!targetCtx || !targetCanvas || !playerShip) return;
 
@@ -7482,7 +7557,7 @@ function setup() {
     const bearingDeg = Math.round((bearingRad * 180 / Math.PI + 360) % 360);
 
     if (targetShip.data.isWormhole) {
-      // Draw animated shimmering wormhole distortion preview + nearby ships & projectiles
+      // Draw animated shimmering wormhole distortion preview + nearby stellar objects, ships & projectiles
       targetCtx.save();
       if (typeof targetCtx.rect === 'function' && typeof targetCtx.clip === 'function') {
         targetCtx.beginPath();
@@ -7490,28 +7565,8 @@ function setup() {
         targetCtx.clip();
       }
       const whZoom = 0.5;
-      const t = wormholeAnimTime;
-      for (let ring = 0; ring < 3; ring++) {
-        const baseR = 20 + ring * 14;
-        targetCtx.beginPath();
-        const segs = 36;
-        for (let s = 0; s <= segs; s++) {
-          const theta = (s / segs) * Math.PI * 2;
-          const wobble = Math.sin(theta * 3 + t * 2.6 + ring) * 2.5 + Math.cos(theta * 5 - t * 3.1) * 1.5;
-          const r = baseR + wobble;
-          const px = cx + Math.cos(theta) * r;
-          const py = cy + Math.sin(theta) * r;
-          if (s === 0) targetCtx.moveTo(px, py);
-          else targetCtx.lineTo(px, py);
-        }
-        targetCtx.strokeStyle = ring % 2 === 0 ? 'rgba(192, 132, 252, 0.8)' : 'rgba(56, 189, 248, 0.7)';
-        targetCtx.lineWidth = ring === 0 ? 2 : 1.5;
-        targetCtx.stroke();
-      }
-      targetCtx.beginPath();
-      targetCtx.arc(cx, cy, 13, 0, Math.PI * 2);
-      targetCtx.fillStyle = 'rgba(12, 5, 32, 0.92)';
-      targetCtx.fill();
+      drawNearbyStellarObjectsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom);
+      drawWormholeOnTargetCtx(targetCtx, cx, cy, whZoom, wormholeAnimTime);
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom, false);
       drawNearbyShipsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom);
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom, true);
@@ -7568,6 +7623,7 @@ function setup() {
         targetCtx.rect(0, 0, width, height);
         targetCtx.clip();
       }
+      drawNearbyStellarObjectsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom);
       if (planetImg) {
         targetCtx.save();
         targetCtx.imageSmoothingEnabled = true;
@@ -7652,7 +7708,8 @@ function setup() {
         targetCtx.clip();
       }
 
-      // Layer order matches the main view: under-projectiles -> nearby ships -> target ship -> over-projectiles
+      // Layer order matches the main view: stellar objects -> under-projectiles -> nearby ships -> target ship -> over-projectiles
+      drawNearbyStellarObjectsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, zoom);
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, zoom, false);
       drawNearbyShipsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, zoom);
       drawShipOnTargetCtx(targetCtx, targetShip, cx, cy, zoom);

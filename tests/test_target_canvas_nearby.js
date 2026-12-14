@@ -59,7 +59,9 @@ function createRecordingTargetCtx() {
     beginPath() {},
     rect() {},
     clip() {},
-    arc() {},
+    arc(x, y, r) {
+      targetDrawOps.push({ op: 'arc', x, y, r, ...state });
+    },
     stroke() {},
     fill() {},
     moveTo() {},
@@ -77,12 +79,14 @@ function createRecordingTargetCtx() {
     translate(x, y) { state.tx += x * state.sx; state.ty += y * state.sy; },
     scale(x, y) { state.sx *= x; state.sy *= y; },
     rotate(r) { state.rot += r; },
-    drawImage(img, dx, dy) {
+    drawImage(img, dx, dy, dw, dh) {
       targetDrawOps.push({
         op: 'drawImage',
         img,
         dx,
         dy,
+        dw,
+        dh,
         tx: state.tx,
         ty: state.ty,
         sx: state.sx,
@@ -364,5 +368,56 @@ assert(npcOnWh && Math.abs(npcOnWh.tx - 130) < 1e-6 && Math.abs(npcOnWh.ty - 60)
   'Wormhole target view must render nearby ship at 0.5x zoom offset (130, 60)');
 assert(projOnWh, 'Wormhole target view must render nearby projectile at 0.5x zoom offset (100, 80)');
 console.log('✓ Wormhole target view renders nearby ships and projectiles at 0.5x scale');
+
+// 4. Test Ship Target passing by a Planet and a Wormhole (stellar objects rendered behind ships & projectiles, distant ones culled)
+targetShip.sprite.position.set(500, 300);
+nearNpc.sprite.position.set(5000, 5000); // move other NPC far away
+playerShip.sprite.position.set(5000, 5000);
+projectiles.length = 0;
+
+// Place planet (+60, -20) from ship -> screen center (110 + 132, 70 - 44) = (242, 26), size = 200 * 2.2 = 440 -> dx = 22, dy = -194
+firstPlanet.sprite.x = 560;
+firstPlanet.sprite.y = 280;
+firstPlanet.data.radius = 100;
+
+// Move any other planets far away so only firstPlanet is visible
+for (let i = 1; i < global.window.planets.length; i++) {
+  global.window.planets[i].sprite.x = 9000;
+  global.window.planets[i].sprite.y = 9000;
+}
+
+// Place wormhole (-40, +30) from ship -> screen center (110 - 88, 70 + 66) = (22, 136), core radius = 13 * (2.2 / 0.5) = 57.2
+firstWh.sprite.x = 460;
+firstWh.sprite.y = 330;
+for (let i = 1; i < global.window.wormholes.length; i++) {
+  global.window.wormholes[i].sprite.x = -9000;
+  global.window.wormholes[i].sprite.y = -9000;
+}
+
+global.window.currentTargetId = targetShip.data.id;
+drawTargetView();
+
+const shipPassOps = targetDrawOps;
+const planetImgIdx = shipPassOps.findIndex((o) => o.op === 'drawImage' && o.img === planetImgMarker);
+const whCoreIdx = shipPassOps.findIndex((o) => o.op === 'arc' && Math.abs(o.x - 22) < 1e-6 && Math.abs(o.y - 136) < 1e-6 && Math.abs(o.r - 57.2) < 1e-6);
+const targetShipOpIdx = shipPassOps.findIndex((o) => o.op === 'drawImage' && o.img === targetShip.data.bakedCanvas);
+
+assert(planetImgIdx !== -1, 'Nearby planet must be drawn on target canvas when ship passes by');
+assert(Math.abs(shipPassOps[planetImgIdx].dw - 440) < 1e-6 && Math.abs(shipPassOps[planetImgIdx].dh - 440) < 1e-6,
+  `Nearby planet must draw at 440x440 (2*100*2.2), got ${shipPassOps[planetImgIdx].dw}x${shipPassOps[planetImgIdx].dh}`);
+assert(Math.abs(shipPassOps[planetImgIdx].dx - 22) < 1e-6 && Math.abs(shipPassOps[planetImgIdx].dy - (-194)) < 1e-6,
+  `Nearby planet top-left must be (22, -194), got (${shipPassOps[planetImgIdx].dx}, ${shipPassOps[planetImgIdx].dy})`);
+assert(planetImgIdx < targetShipOpIdx, 'Nearby planet must draw BEHIND target ship');
+
+assert(whCoreIdx !== -1, 'Nearby wormhole must be drawn at (22, 136) with scaled core radius 57.2 when ship passes by');
+assert(whCoreIdx < targetShipOpIdx, 'Nearby wormhole must draw BEHIND target ship');
+
+// Move both planet and wormhole far away -> neither should be drawn
+firstPlanet.sprite.x = 8000;
+firstWh.sprite.x = -8000;
+drawTargetView();
+assert(!targetDrawOps.some((o) => o.op === 'drawImage' && o.img === planetImgMarker), 'Distant planet must be culled from target canvas');
+assert(!targetDrawOps.some((o) => o.op === 'arc' && Math.abs(o.r - 57.2) < 1e-6), 'Distant wormhole must be culled from target canvas');
+console.log('✓ Ship target view renders nearby planets and wormholes behind ships at 2.2x scale and culls distant stellar objects');
 
 console.log('\nALL TARGET CANVAS NEARBY SHIPS & PROJECTILES TESTS PASSED! 🎯🚀⚡');
