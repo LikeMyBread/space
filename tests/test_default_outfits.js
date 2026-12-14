@@ -58,7 +58,7 @@ const expectedHullTable = {
   Avocado:  { jumpDrive: 1, fuelCells: 6, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 1660 },
   Crab:     { jumpDrive: 0, fuelCells: 0, reactor: 'medium_reactor', shield: 'small_shield_generator',  outfitMass: 680 },
   Skate:    { jumpDrive: 1, fuelCells: 3, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 1360 },
-  Hammer:   { jumpDrive: 1, fuelCells: 3, reactor: 'small_reactor',  shield: 'medium_shield_generator', outfitMass: 1580 },
+  Hammer:   { jumpDrive: 1, fuelCells: 3, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2000 },
   Shadow:   { jumpDrive: 1, fuelCells: 4, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2100 },
   Boat:     { jumpDrive: 1, fuelCells: 8, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2500 },
 };
