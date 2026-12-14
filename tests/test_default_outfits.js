@@ -356,7 +356,7 @@ assert.strictEqual(findOutfit(boatOutfits, 'Jump Drive').quantity, 1, 'Boat Ship
 assert.strictEqual(findOutfit(boatOutfits, 'Jump Fuel Cell').quantity, 8, 'Boat Ship tab must list Jump Fuel Cell ×8');
 assert.strictEqual(findOutfit(boatOutfits, 'Medium Reactor').quantity, 1, 'Boat Ship tab must list Medium Reactor ×1');
 assert.strictEqual(findOutfit(boatOutfits, 'Medium Shield Generator').quantity, 1, 'Boat Ship tab must list Medium Shield Generator ×1');
-assert.strictEqual(domMap.get('shield-val').textContent, '100 / 100', 'Boat HUD shield readout must display 100 / 100');
+assert.strictEqual(domMap.get('shield-val').textContent, '100 / 100 kJ', 'Boat HUD shield readout must display 100 / 100 kJ');
 assert.strictEqual(domMap.get('energy-val').textContent, '80.0 / 80.0 kJ', 'Boat HUD energy readout must display 80.0 / 80.0 kJ');
 assert.strictEqual(domMap.get('pause-ship-fuel').textContent, 'Jump Fuel: 8 / 8');
 
@@ -367,7 +367,7 @@ assert(!findOutfit(deltaOutfits, 'Jump Drive'), 'Delta Ship tab must NOT list a 
 assert(!findOutfit(deltaOutfits, 'Jump Fuel Cell'), 'Delta Ship tab must NOT list Jump Fuel Cells');
 assert.strictEqual(findOutfit(deltaOutfits, 'Small Reactor').quantity, 1, 'Delta Ship tab must list Small Reactor ×1');
 assert.strictEqual(findOutfit(deltaOutfits, 'Small Shield Generator').quantity, 1, 'Delta Ship tab must list Small Shield Generator ×1');
-assert.strictEqual(domMap.get('shield-val').textContent, '20 / 20', 'Delta HUD shield readout must display 20 / 20');
+assert.strictEqual(domMap.get('shield-val').textContent, '20 / 20 kJ', 'Delta HUD shield readout must display 20 / 20 kJ');
 assert.strictEqual(domMap.get('energy-val').textContent, '3.0 / 3.0 kJ', 'Delta HUD energy readout must display 3.0 / 3.0 kJ');
 assert.strictEqual(domMap.get('pause-ship-fuel').textContent, 'No Jump Drive (0 / 0)');
 console.log('✓ Ship pause tab and HUD accurately display installed outfits, kJ energy, and Jump Drive/Fuel Cell status');

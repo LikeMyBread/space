@@ -2829,7 +2829,7 @@ function setup() {
     prevStatusKey = statusKey;
 
     // Shield
-    if (shieldVal) shieldVal.textContent = `${Math.ceil(currentShield)} / ${maxShield}`;
+    if (shieldVal) shieldVal.textContent = `${Math.ceil(currentShield)} / ${maxShield} kJ`;
     if (shieldBar) shieldBar.style.width = `${shieldPct}%`;
 
     // Armor
@@ -5795,12 +5795,12 @@ function setup() {
         }
       }
       if (spec.shieldCapacity || spec.shieldRegenRate) {
-        if (spec.shieldCapacity) metaParts.push(`${spec.shieldCapacity * qty} cap`);
+        if (spec.shieldCapacity) metaParts.push(`${spec.shieldCapacity * qty} kJ`);
         if (spec.shieldRegenRate) {
           const totalRate = Number((spec.shieldRegenRate * qty).toFixed(2));
-          metaParts.push(`+${totalRate}/s`);
+          metaParts.push(`+${totalRate} kJ/s`);
         }
-        if (spec.shieldEnergyCost) metaParts.push(`${spec.shieldEnergyCost.toLocaleString()} J/pt`);
+        if (spec.shieldEnergyCost) metaParts.push(`${spec.shieldEnergyCost.toLocaleString()} J/kJ`);
       }
       metaParts.push(`${totalOutfitMass.toLocaleString()} kg`);
 
@@ -7237,7 +7237,7 @@ function setup() {
       targetCtx.fillText('TRK: LOCK', width - 12, 17);
     }
     targetCtx.fillStyle = '#38bdf8';
-    targetCtx.fillText(`SHD: ${Math.ceil(currentTargetShield)}/${maxTargetShield}`, width - 12, 29);
+    targetCtx.fillText(`SHD: ${Math.ceil(currentTargetShield)}/${maxTargetShield} kJ`, width - 12, 29);
     targetCtx.fillStyle = '#fbbf24';
     targetCtx.fillText(`ARM: ${Math.ceil(currentTargetArmor)}/${maxTargetArmor}`, width - 12, 41);
     targetCtx.textAlign = 'start';
@@ -7272,7 +7272,7 @@ function setup() {
       targetStateVal.style.color = stateColor;
     }
     if (targetShieldVal) {
-      targetShieldVal.textContent = `${Math.ceil(currentTargetShield)} / ${maxTargetShield}`;
+      targetShieldVal.textContent = `${Math.ceil(currentTargetShield)} / ${maxTargetShield} kJ`;
     }
     if (targetShieldBar) {
       targetShieldBar.style.width = `${targetShieldPct}%`;

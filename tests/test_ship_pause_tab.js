@@ -57,11 +57,13 @@ Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, diplomacyMod);
 Object.assign(globalThis, assetsMod);
 
-// Verify every hull defines a hullClass
+// Verify every hull defines a hullClass and spot-check updated classifications
 for (const hull of hullsMod.HULLS_DATA) {
   assert(typeof hull.hullClass === 'string' && hull.hullClass.length > 0, `Hull ${hull.name} must define hullClass`);
 }
-console.log('✓ All 10 hulls define hullClass metadata');
+assert.strictEqual(hullsMod.HULLS_DATA.find((h) => h.name === 'Avocado').hullClass, 'Utility', 'Avocado hullClass must be Utility');
+assert.strictEqual(hullsMod.HULLS_DATA.find((h) => h.name === 'Boat').hullClass, 'Light Freighter', 'Boat hullClass must be Light Freighter');
+console.log('✓ All 10 hulls define hullClass metadata (Avocado: Utility, Boat: Light Freighter)');
 
 // 3. Setup headless mock DOM
 function createMockEl(tag, id = '') {

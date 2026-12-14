@@ -404,7 +404,7 @@ assert(targetArmorEl, 'target-armor-val element must exist');
 assert(targetArmorBarEl, 'target-armor-bar element must exist');
 
 // target currently has shield: 100, hullHealth: 39 (Boat has 40 armor)
-assert.strictEqual(targetShieldEl.textContent, '100 / 100', 'Target shield text should be 100 / 100');
+assert.strictEqual(targetShieldEl.textContent, '100 / 100 kJ', 'Target shield text should be 100 / 100 kJ');
 assert.strictEqual(targetShieldBarEl.style.width, '100%', 'Target shield bar should be 100%');
 assert.strictEqual(targetArmorEl.textContent, '39 / 40', 'Target armor text should be 39 / 40');
 assert.strictEqual(targetArmorBarEl.style.width, '97.5%', 'Target armor bar should be 97.5%');
@@ -412,7 +412,7 @@ assert.strictEqual(targetArmorBarEl.style.width, '97.5%', 'Target armor bar shou
 // Damage target shield to 50
 target.data.shield = 50;
 gameLoopFn(0);
-assert.strictEqual(targetShieldEl.textContent, '50 / 100', 'Target shield text should be 50 / 100');
+assert.strictEqual(targetShieldEl.textContent, '50 / 100 kJ', 'Target shield text should be 50 / 100 kJ');
 assert.strictEqual(targetShieldBarEl.style.width, '50%', 'Target shield bar should be 50%');
 
 // Deplete shield to 0 and armor to 16 (40% of 40)
@@ -420,7 +420,7 @@ target.data.shield = 0;
 target.data.hullHealth = 16;
 target.data.armor = 16;
 gameLoopFn(0);
-assert.strictEqual(targetShieldEl.textContent, '0 / 100', 'Target shield text should be 0 / 100');
+assert.strictEqual(targetShieldEl.textContent, '0 / 100 kJ', 'Target shield text should be 0 / 100 kJ');
 assert.strictEqual(targetShieldBarEl.style.width, '0%', 'Target shield bar should be 0%');
 assert.strictEqual(targetArmorEl.textContent, '16 / 40', 'Target armor text should be 16 / 40');
 assert.strictEqual(targetArmorBarEl.style.width, '40%', 'Target armor bar should be 40%');

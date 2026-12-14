@@ -47,7 +47,7 @@
     },
     {
       name: 'Avocado',
-      hullClass: 'Medium Freighter',
+      hullClass: 'Utility',
       mass: 3804, // kg
       cargoCapacity: 4500, // kg
       armor: 10,
@@ -75,7 +75,7 @@
     },
     {
       name: 'Boat',
-      hullClass: 'Heavy Freighter',
+      hullClass: 'Light Freighter',
       mass: 8977, // kg
       cargoCapacity: 13000, // kg
       armor: 40,

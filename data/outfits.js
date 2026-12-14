@@ -60,7 +60,7 @@
       shieldCapacity: 20, // maximum shield points provided
       shieldRegenRate: 0.1, // shield points / s
       shieldEnergyCost: 1000, // J per 1 point of shield restored
-      description: 'Provides 20 max shields and restores 0.1 shield/s (1,000 J per point).',
+      description: 'Provides 20 kJ max shields and restores 0.1 kJ/s (1,000 J per kJ).',
     },
     medium_shield_generator: {
       id: 'medium_shield_generator',
@@ -70,7 +70,7 @@
       shieldCapacity: 100, // maximum shield points provided
       shieldRegenRate: 1, // shield points / s
       shieldEnergyCost: 800, // J per 1 point of shield restored
-      description: 'Provides 100 max shields and restores 1 shield/s (800 J per point).',
+      description: 'Provides 100 kJ max shields and restores 1 kJ/s (800 J per kJ).',
     },
   };
 
