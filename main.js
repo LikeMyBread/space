@@ -2131,6 +2131,9 @@ function spawnProjectile(ship, weaponSlot) {
       particle,
       sprite: particle,
       container: targetContainer,
+      img: projData.img,
+      pivot: projData.pivot || { x: 1, y: 1 },
+      onTop: !!hardpoint.onTop,
       vx,
       vy,
       rotation: spinSpeed,
@@ -2181,6 +2184,9 @@ function spawnProjectile(ship, weaponSlot) {
       sprite,
       particle: sprite,
       container: null,
+      img: projData.img,
+      pivot: projData.pivot || { x: 1, y: 1 },
+      onTop: !!hardpoint.onTop,
       vx,
       vy,
       rotation: spinSpeed,
@@ -7208,6 +7214,180 @@ function setup() {
     radarCtx.lineWidth = 1;
   }
 
+  function drawShipOnTargetCtx(ctx, shipObj, screenX, screenY, zoom) {
+    if (!ctx || !shipObj || !shipObj.data || !shipObj.sprite || shipObj.data.isDestroyed) return false;
+    const hull = shipObj.data.hull;
+    const engineData = shipObj.data.engine;
+    const bakedCanvas = shipObj.data.bakedCanvas;
+    if (!bakedCanvas || !hull) return false;
+    const bakedOffsetX = shipObj.data.bakedOffsetX || 0;
+    const bakedOffsetY = shipObj.data.bakedOffsetY || 0;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(screenX, screenY);
+    ctx.scale(zoom, zoom);
+    ctx.rotate(shipObj.sprite.rotation || 0);
+
+    // Draw baked static ship
+    ctx.drawImage(
+      bakedCanvas,
+      -(hull.pivot.x + bakedOffsetX),
+      -(hull.pivot.y + bakedOffsetY)
+    );
+
+    // Draw lit thruster flame if active
+    if (engineData) {
+      const litImg = rawImages[engineData.imgLit];
+      if (litImg) {
+        const mounts = getEngineMounts(hull);
+        if (shipObj.data.engineLitSprites && shipObj.data.engineLitSprites.length) {
+          shipObj.data.engineLitSprites.forEach((sprite, idx) => {
+            if (sprite.visible) {
+              const m = mounts[idx] || hull.engine_mount;
+              ctx.drawImage(
+                litImg,
+                m.x - hull.pivot.x - engineData.pivot.x,
+                m.y - hull.pivot.y - engineData.pivot.y
+              );
+            }
+          });
+        } else if (shipObj.data.engineLitSprite && shipObj.data.engineLitSprite.visible) {
+          ctx.drawImage(
+            litImg,
+            hull.engine_mount.x - hull.pivot.x - engineData.pivot.x,
+            hull.engine_mount.y - hull.pivot.y - engineData.pivot.y
+          );
+        }
+      }
+    }
+
+    // Draw reverse thruster flame if active
+    if (engineData && engineData.reversible) {
+      const revImg = rawImages[engineData.imgReverse];
+      if (revImg) {
+        const mounts = getEngineMounts(hull);
+        if (shipObj.data.engineReverseSprites && shipObj.data.engineReverseSprites.length) {
+          shipObj.data.engineReverseSprites.forEach((sprite, idx) => {
+            if (sprite.visible) {
+              const m = mounts[idx] || hull.engine_mount;
+              ctx.drawImage(
+                revImg,
+                m.x - hull.pivot.x - engineData.pivot.x,
+                m.y - hull.pivot.y - engineData.pivot.y
+              );
+            }
+          });
+        } else if (shipObj.data.engineReverseSprite && shipObj.data.engineReverseSprite.visible) {
+          ctx.drawImage(
+            revImg,
+            hull.engine_mount.x - hull.pivot.x - engineData.pivot.x,
+            hull.engine_mount.y - hull.pivot.y - engineData.pivot.y
+          );
+        }
+      }
+    }
+
+    // Draw shield impact circle if active
+    if (shipObj.data.shieldHitTimer > 0) {
+      const alpha = Math.min(1, shipObj.data.shieldHitTimer / 0.25);
+      const r = (hull && hull.shieldRadius) ? hull.shieldRadius : 20;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(56, 189, 248, ${0.25 * alpha})`;
+      ctx.strokeStyle = `rgba(56, 189, 248, ${0.85 * alpha})`;
+      ctx.lineWidth = 2 / zoom;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Draw hull hitbox circle if active
+    if (showHitboxes) {
+      const hr = (hull && hull.hullRadius) ? hull.hullRadius : 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, hr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return true;
+  }
+
+  function drawNearbyProjectilesOnTargetCtx(ctx, targetEntity, cx, cy, width, height, zoom, onTopLayer) {
+    if (!ctx || !targetEntity || !targetEntity.sprite || !Array.isArray(projectiles) || projectiles.length === 0) return;
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const tx = targetEntity.sprite.x;
+    const ty = targetEntity.sprite.y;
+    const projMargin = 8;
+    const maxWorldX = (width / 2) / zoom + projMargin;
+    const maxWorldY = (height / 2) / zoom + projMargin;
+    const defaultProjImg = (WEAPONS_DATA && WEAPONS_DATA.light_blaster && WEAPONS_DATA.light_blaster.projectile)
+      ? WEAPONS_DATA.light_blaster.projectile.img
+      : null;
+
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p) continue;
+      const isOver = p.onTop !== undefined ? !!p.onTop : (p.container === projectileContainerOver);
+      if (onTopLayer !== null && isOver !== onTopLayer) continue;
+      const pNode = p.particle || p.sprite;
+      if (!pNode || pNode.x == null || pNode.y == null) continue;
+
+      const rel = getShortestWrappedVector(tx, ty, pNode.x, pNode.y, originX, originY);
+      if (Math.abs(rel.dx) > maxWorldX || Math.abs(rel.dy) > maxWorldY) continue;
+
+      const sx = cx + rel.dx * zoom;
+      const sy = cy + rel.dy * zoom;
+      const fadeAlpha = pNode.alpha != null ? pNode.alpha : (p.fadeFactor != null ? p.fadeFactor : 1);
+      const rot = pNode.rotation || 0;
+      const imgKey = p.img || defaultProjImg;
+      const projImg = imgKey ? rawImages[imgKey] : null;
+      const pivotX = (p.pivot && p.pivot.x != null) ? p.pivot.x : 1;
+      const pivotY = (p.pivot && p.pivot.y != null) ? p.pivot.y : 1;
+
+      const prevAlpha = ctx.globalAlpha != null ? ctx.globalAlpha : 1;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = Math.max(0, Math.min(1, fadeAlpha));
+      ctx.translate(sx, sy);
+      ctx.scale(zoom, zoom);
+      ctx.rotate(rot);
+      if (projImg) {
+        ctx.drawImage(projImg, -pivotX, -pivotY);
+      } else {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(-1.5, -1.5, 3, 3);
+      }
+      ctx.restore();
+      ctx.globalAlpha = prevAlpha;
+    }
+  }
+
+  function drawNearbyShipsOnTargetCtx(ctx, targetEntity, cx, cy, width, height, zoom) {
+    if (!ctx || !targetEntity || !targetEntity.sprite) return;
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const tx = targetEntity.sprite.x;
+    const ty = targetEntity.sprite.y;
+    const shipMargin = 26;
+    const maxWorldX = (width / 2) / zoom + shipMargin;
+    const maxWorldY = (height / 2) / zoom + shipMargin;
+
+    const allShips = [playerShip, ...ships];
+    for (let i = 0; i < allShips.length; i++) {
+      const other = allShips[i];
+      if (!other || other === targetEntity || !other.sprite || !other.data || other.data.isDestroyed) continue;
+      const rel = getShortestWrappedVector(tx, ty, other.sprite.x, other.sprite.y, originX, originY);
+      if (Math.abs(rel.dx) > maxWorldX || Math.abs(rel.dy) > maxWorldY) continue;
+      drawShipOnTargetCtx(ctx, other, cx + rel.dx * zoom, cy + rel.dy * zoom, zoom);
+    }
+  }
+
   function drawTargetView() {
     if (!targetCtx || !targetCanvas || !playerShip) return;
 
@@ -7302,8 +7482,14 @@ function setup() {
     const bearingDeg = Math.round((bearingRad * 180 / Math.PI + 360) % 360);
 
     if (targetShip.data.isWormhole) {
-      // Draw animated shimmering wormhole distortion preview
+      // Draw animated shimmering wormhole distortion preview + nearby ships & projectiles
       targetCtx.save();
+      if (typeof targetCtx.rect === 'function' && typeof targetCtx.clip === 'function') {
+        targetCtx.beginPath();
+        targetCtx.rect(0, 0, width, height);
+        targetCtx.clip();
+      }
+      const whZoom = 0.5;
       const t = wormholeAnimTime;
       for (let ring = 0; ring < 3; ring++) {
         const baseR = 20 + ring * 14;
@@ -7326,6 +7512,9 @@ function setup() {
       targetCtx.arc(cx, cy, 13, 0, Math.PI * 2);
       targetCtx.fillStyle = 'rgba(12, 5, 32, 0.92)';
       targetCtx.fill();
+      drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom, false);
+      drawNearbyShipsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom);
+      drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom, true);
       targetCtx.restore();
 
       // Tactical OSD overlay
@@ -7372,6 +7561,13 @@ function setup() {
 
     if (targetShip.data.isPlanet) {
       const planetImg = rawImages[targetShip.data.img];
+      const planetZoom = 0.5;
+      targetCtx.save();
+      if (typeof targetCtx.rect === 'function' && typeof targetCtx.clip === 'function') {
+        targetCtx.beginPath();
+        targetCtx.rect(0, 0, width, height);
+        targetCtx.clip();
+      }
       if (planetImg) {
         targetCtx.save();
         targetCtx.imageSmoothingEnabled = true;
@@ -7385,6 +7581,10 @@ function setup() {
         );
         targetCtx.restore();
       }
+      drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom, false);
+      drawNearbyShipsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom);
+      drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom, true);
+      targetCtx.restore();
 
       // Tactical OSD overlay
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -7439,106 +7639,24 @@ function setup() {
       return;
     }
 
-    // 1. Draw live target ship (with rotation, weapons, trim color, and thrusters)
+    // 1. Draw live target ship along with nearby ships and projectiles visible in the target camera frame
     const hull = targetShip.data.hull;
-    const engineData = targetShip.data.engine;
     const bakedCanvas = targetShip.data.bakedCanvas;
-    const bakedOffsetX = targetShip.data.bakedOffsetX || 0;
-    const bakedOffsetY = targetShip.data.bakedOffsetY || 0;
+    const zoom = 2.2;
 
     if (bakedCanvas && hull) {
       targetCtx.save();
-      targetCtx.imageSmoothingEnabled = false;
-      targetCtx.translate(cx, cy);
-
-      // Camera zoom factor for clear tactical view
-      const zoom = 2.2;
-      targetCtx.scale(zoom, zoom);
-      targetCtx.rotate(targetShip.sprite.rotation);
-
-      // Draw baked static ship
-      targetCtx.drawImage(
-        bakedCanvas,
-        -(hull.pivot.x + bakedOffsetX),
-        -(hull.pivot.y + bakedOffsetY)
-      );
-
-      // Draw lit thruster flame if active
-      if (engineData) {
-        const litImg = rawImages[engineData.imgLit];
-        if (litImg) {
-          const mounts = getEngineMounts(hull);
-          if (targetShip.data.engineLitSprites && targetShip.data.engineLitSprites.length) {
-            targetShip.data.engineLitSprites.forEach((sprite, idx) => {
-              if (sprite.visible) {
-                const m = mounts[idx] || hull.engine_mount;
-                targetCtx.drawImage(
-                  litImg,
-                  m.x - hull.pivot.x - engineData.pivot.x,
-                  m.y - hull.pivot.y - engineData.pivot.y
-                );
-              }
-            });
-          } else if (targetShip.data.engineLitSprite && targetShip.data.engineLitSprite.visible) {
-            targetCtx.drawImage(
-              litImg,
-              hull.engine_mount.x - hull.pivot.x - engineData.pivot.x,
-              hull.engine_mount.y - hull.pivot.y - engineData.pivot.y
-            );
-          }
-        }
-      }
-
-      // Draw reverse thruster flame if active
-      if (engineData && engineData.reversible) {
-        const revImg = rawImages[engineData.imgReverse];
-        if (revImg) {
-          const mounts = getEngineMounts(hull);
-          if (targetShip.data.engineReverseSprites && targetShip.data.engineReverseSprites.length) {
-            targetShip.data.engineReverseSprites.forEach((sprite, idx) => {
-              if (sprite.visible) {
-                const m = mounts[idx] || hull.engine_mount;
-                targetCtx.drawImage(
-                  revImg,
-                  m.x - hull.pivot.x - engineData.pivot.x,
-                  m.y - hull.pivot.y - engineData.pivot.y
-                );
-              }
-            });
-          } else if (targetShip.data.engineReverseSprite && targetShip.data.engineReverseSprite.visible) {
-            targetCtx.drawImage(
-              revImg,
-              hull.engine_mount.x - hull.pivot.x - engineData.pivot.x,
-              hull.engine_mount.y - hull.pivot.y - engineData.pivot.y
-            );
-          }
-        }
-      }
-
-      // Draw shield impact circle on target monitor if active
-      if (targetShip.data.shieldHitTimer > 0) {
-        const alpha = Math.min(1, targetShip.data.shieldHitTimer / 0.25);
-        const r = (hull && hull.shieldRadius) ? hull.shieldRadius : 20;
+      if (typeof targetCtx.rect === 'function' && typeof targetCtx.clip === 'function') {
         targetCtx.beginPath();
-        targetCtx.arc(0, 0, r, 0, Math.PI * 2);
-        targetCtx.fillStyle = `rgba(56, 189, 248, ${0.25 * alpha})`;
-        targetCtx.strokeStyle = `rgba(56, 189, 248, ${0.85 * alpha})`;
-        targetCtx.lineWidth = 2 / zoom;
-        targetCtx.fill();
-        targetCtx.stroke();
+        targetCtx.rect(0, 0, width, height);
+        targetCtx.clip();
       }
 
-      // Draw hull hitbox circle on target monitor if active
-      if (showHitboxes) {
-        const hr = (hull && hull.hullRadius) ? hull.hullRadius : 6;
-        targetCtx.beginPath();
-        targetCtx.arc(0, 0, hr, 0, Math.PI * 2);
-        targetCtx.fillStyle = 'rgba(239, 68, 68, 0.35)';
-        targetCtx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
-        targetCtx.lineWidth = 1.5 / zoom;
-        targetCtx.fill();
-        targetCtx.stroke();
-      }
+      // Layer order matches the main view: under-projectiles -> nearby ships -> target ship -> over-projectiles
+      drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, zoom, false);
+      drawNearbyShipsOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, zoom);
+      drawShipOnTargetCtx(targetCtx, targetShip, cx, cy, zoom);
+      drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, zoom, true);
 
       targetCtx.restore();
 
