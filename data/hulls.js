@@ -173,7 +173,7 @@
       defaultOutfits: {
         jump_drive: 1,
         jump_fuel_cell: 3,
-        medium_reactor: 1,
+        small_reactor: 1,
         medium_shield_generator: 1,
       },
       pivot: { x: 16.5, y: 15 },

@@ -460,6 +460,87 @@ function runTests() {
     console.log("✓ Follower hit after full shield recovery switches to fight whoever hit it instead of continuing to retreat");
   }
 
+  console.log("\n=== 8. Out-of-Energy Retreat Rule Across All Combat Strategies ===");
+  {
+    const hammerHull = HULLS_DATA.find((h) => h.name === 'Hammer');
+    const strategies = ['turn_fight', 'joust', 'standoff'];
+
+    // 8a. Every combat strategy flees toward leader when energy < 1 weapon shot (200 J) and does NOT re-engage until > 75% energy
+    for (const strat of strategies) {
+      const fLeader = buildShip(hammerHull, null, bluePaint);
+      const fWingman = buildShip(hammerHull, null, bluePaint);
+      const fHostile = buildShip(hammerHull, null, redPaint);
+      const combatants = [fLeader, fWingman, fHostile];
+      organizeFleets(combatants);
+      // Force fLeader as leader explicitly
+      fLeader.data.formationLeader = null;
+      fWingman.data.formationLeader = fLeader;
+
+      fLeader.sprite.position.set(100, 100);
+      fWingman.sprite.position.set(2000, 100); // far from leader (> 2x range)
+      fHostile.sprite.position.set(2150, 100); // close to wingman
+
+      fWingman.data.combatStrategy = strat;
+      fWingman.data.combatTarget = fHostile;
+      fWingman.data.shield = fWingman.data.maxShield; // full shields!
+      fWingman.data.energy = 199; // < 200 J (not enough for 1 Light Blaster shot)
+      fWingman.data.isRetreating = false;
+      fWingman.data.isEnergyRetreating = false;
+
+      updateNpcCombat(fWingman, 1, 1 / 60, combatants);
+      assert.strictEqual(fWingman.data.isRetreating, true, `[${strat}] Wingman out of energy (<200 J) must retreat even at full shields`);
+      assert.strictEqual(fWingman.data.isEnergyRetreating, true, `[${strat}] Wingman must set isEnergyRetreating`);
+      assert.strictEqual(fWingman.data.aiState, 'RETREAT', `[${strat}] Wingman aiState must be RETREAT`);
+      assert.strictEqual(fWingman.data.strategySubState, 'TO LEADER', `[${strat}] Wingman must flee toward leader`);
+
+      // Move wingman right next to leader (within 2x maxRange) while still at 75% energy (NOT > 75%)
+      fWingman.sprite.position.set(150, 100);
+      fWingman.data.energy = fWingman.data.maxEnergy * 0.75; // exactly 75% (not > 75%)
+      updateNpcCombat(fWingman, 1, 1 / 60, combatants);
+      assert.strictEqual(fWingman.data.isRetreating, true, `[${strat}] Must NOT re-engage at exactly 75% energy`);
+      assert.strictEqual(fWingman.data.aiState, 'RETREAT', `[${strat}] Must remain in RETREAT until > 75% energy`);
+
+      // Getting hit while at <= 75% energy must NOT interrupt energy retreat
+      handleShipHit(fWingman, { shipId: fHostile.data.id, parentShip: fHostile, damage: 1 }, combatants);
+      assert.strictEqual(fWingman.data.isRetreating, true, `[${strat}] Getting hit at <= 75% energy must continue retreating`);
+
+      // Once energy rises strictly above 75%, wingman near leader exits retreat and re-engages!
+      fWingman.data.energy = fWingman.data.maxEnergy * 0.75 + 1;
+      updateNpcCombat(fWingman, 1, 1 / 60, combatants);
+      assert.strictEqual(fWingman.data.isRetreating, false, `[${strat}] Must exit retreat once energy > 75% and near leader`);
+      assert.strictEqual(fWingman.data.isEnergyRetreating, false, `[${strat}] isEnergyRetreating must clear on re-engagement`);
+      assert.strictEqual(fWingman.data.aiState, 'COMBAT', `[${strat}] Must return to COMBAT`);
+      assert.strictEqual(fWingman.data.combatTarget, fHostile, `[${strat}] Must re-engage hostile`);
+    }
+
+    // 8b. Lone ship / leader running out of energy flees hostiles until > 75% energy, then immediately re-engages (even with partial shields >= 25%)
+    const lone = buildShip(hammerHull, null, greenPaint);
+    const foe = buildShip(hammerHull, null, redPaint);
+    const pair = [lone, foe];
+    lone.data.formationLeader = null;
+    lone.sprite.position.set(500, 500);
+    foe.sprite.position.set(600, 500);
+    lone.data.combatStrategy = 'standoff';
+    lone.data.shield = lone.data.maxShield * 0.6; // 60% shields (not low-shield retreat)
+    lone.data.energy = 0; // out of energy
+
+    updateNpcCombat(lone, 1, 1 / 60, pair);
+    assert.strictEqual(lone.data.isRetreating, true, 'Lone ship out of energy must retreat');
+    assert.strictEqual(lone.data.strategySubState, 'FLEEING', 'Lone ship out of energy must flee hostiles');
+
+    // At 75% energy, still fleeing
+    lone.data.energy = lone.data.maxEnergy * 0.75;
+    updateNpcCombat(lone, 1, 1 / 60, pair);
+    assert.strictEqual(lone.data.isRetreating, true, 'Lone ship must keep fleeing at 75% energy');
+
+    // At 76% energy (with shields at 60%, since shields were never low), exits retreat and re-engages
+    lone.data.energy = lone.data.maxEnergy * 0.76;
+    updateNpcCombat(lone, 1, 1 / 60, pair);
+    assert.strictEqual(lone.data.isRetreating, false, 'Lone ship exits energy retreat once energy > 75%');
+    assert.strictEqual(lone.data.aiState, 'COMBAT', 'Lone ship returns to COMBAT');
+    console.log("✓ All combat strategies (turn_fight, joust, standoff) retreat when out of weapon energy and re-engage only above 75% energy");
+  }
+
   console.log("\nALL FLEETS & RETREAT TESTS PASSED SUCCESSFULLY! 🚀🛡️");
 }
 

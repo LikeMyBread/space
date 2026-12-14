@@ -1679,6 +1679,8 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     combatStrategy: null,
     combatTarget: null,
     isRetreating: false,
+    isShieldRetreating: false,
+    isEnergyRetreating: false,
     playerDamageDealt: 0,
     hostileToPlayer: false,
     formationLeader: null,
@@ -2133,6 +2135,40 @@ function getShipWeaponGroups(ship) {
   ship.data.weaponGroups = Array.from(groupMap.values());
   ship.data._weaponsRef = ship.data.weapons;
   return ship.data.weaponGroups;
+}
+
+const ENERGY_RETREAT_REENGAGE_FRACTION = 0.75;
+
+function getShipMinWeaponEnergyCost(ship) {
+  if (!ship || !ship.data || !Array.isArray(ship.data.weapons) || ship.data.weapons.length === 0) {
+    return 0;
+  }
+  let minCost = Infinity;
+  for (let i = 0; i < ship.data.weapons.length; i++) {
+    const slot = ship.data.weapons[i];
+    const w = slot && slot.weapon;
+    if (!w) continue;
+    const cost = w.energyCost != null ? Math.max(0, Number(w.energyCost) || 0) : 0;
+    if (cost > 0 && cost < minCost) {
+      minCost = cost;
+    }
+  }
+  return Number.isFinite(minCost) ? minCost : 0;
+}
+
+function isShipOutOfWeaponEnergy(ship) {
+  const minShotCost = getShipMinWeaponEnergyCost(ship);
+  if (minShotCost <= 0) return false;
+  const currentEnergy = (ship && ship.data && ship.data.energy != null) ? ship.data.energy : 0;
+  return currentEnergy < minShotCost;
+}
+
+function hasShipRecoveredEnergy(ship) {
+  if (!ship || !ship.data) return true;
+  const maxEnergy = ship.data.maxEnergy != null ? ship.data.maxEnergy : 0;
+  if (maxEnergy <= 0) return true;
+  const currentEnergy = ship.data.energy != null ? ship.data.energy : 0;
+  return currentEnergy > maxEnergy * ENERGY_RETREAT_REENGAGE_FRACTION;
 }
 
 function fireShipWeapons(ship) {
@@ -3633,14 +3669,19 @@ function setup() {
     const accel = shipData.accel;
     const dvMax = accel * dt;
 
-    // Retreat condition: shields fall below 25%
+    // Retreat conditions: shields fall below 25%, or out of energy to fire a single weapon shot
     const maxShield = shipData.maxShield || DEFAULT_MAX_SHIELD;
     if (shipData.shield >= maxShield * 0.25) {
       shipData.justRendezvoused = false;
     }
     if (!shipData.isRetreating && !shipData.justRendezvoused && shipData.shield < maxShield * 0.25) {
       shipData.isRetreating = true;
+      shipData.isShieldRetreating = true;
       shipData.retreatShieldsRecovered = false;
+    }
+    if (isShipOutOfWeaponEnergy(ship)) {
+      shipData.isRetreating = true;
+      shipData.isEnergyRetreating = true;
     }
 
     if (shipData.isRetreating && shipData.shield >= maxShield - 0.01) {
@@ -3652,6 +3693,10 @@ function setup() {
 
     // Retreating state: turn to retreat toward lead ship, or flee hostiles if leader
     if (shipData.isRetreating) {
+      const energyRecovered = !shipData.isEnergyRetreating || hasShipRecoveredEnergy(ship);
+      const needsShieldRecovery = !!shipData.isShieldRetreating || !shipData.isEnergyRetreating;
+      const shieldsRecovered = !needsShieldRecovery || (shipData.shield >= maxShield - 0.01);
+
       if (hasSeparateLeader) {
         const leaderVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, leader.sprite.x, leader.sprite.y, originX, originY);
         const ldx = leaderVec.dx;
@@ -3660,10 +3705,12 @@ function setup() {
         const maxRange = getShipMaxWeaponRange(ship);
         const rendezvousThreshold = 2 * maxRange;
 
-        // Once they have travelled to rendezvous with it (pass within 2x their maximum weapon range of their leader)
-        // they should then target the nearest enemy ship and set off to attack it.
-        if (distToLeader <= rendezvousThreshold) {
+        // Once they have travelled to rendezvous with their leader (within 2x max weapon range)
+        // AND have > 75% energy (if retreating due to energy depletion), re-engage nearest enemy.
+        if (distToLeader <= rendezvousThreshold && energyRecovered) {
           shipData.isRetreating = false;
+          shipData.isShieldRetreating = false;
+          shipData.isEnergyRetreating = false;
           shipData.retreatShieldsRecovered = false;
           shipData.justRendezvoused = true;
           shipData.aiState = 'COMBAT';
@@ -3671,7 +3718,7 @@ function setup() {
           if (!shipData.combatStrategy) {
             shipData.combatStrategy = getRandomCombatStrategy();
           }
-        } else {
+        } else if (distToLeader > rendezvousThreshold || distToLeader > FORMATION_DISTANCE) {
           shipData.aiState = 'RETREAT';
           shipData.strategySubState = 'TO LEADER';
           const targetAngle = Math.PI / 2 + Math.atan2(ldy, ldx);
@@ -3696,11 +3743,33 @@ function setup() {
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
           return;
+        } else {
+          // Close to leader while still waiting for energy to recharge above 75%: hold near leader without engaging
+          shipData.aiState = 'RETREAT';
+          shipData.strategySubState = 'RECHARGING';
+          const dvx = (leader.data.vx || 0) - shipData.vx;
+          const dvy = (leader.data.vy || 0) - shipData.vy;
+          const dvMag = Math.hypot(dvx, dvy);
+          if (dvMag > 1) {
+            const step = Math.min(dvMax, dvMag);
+            const clamped = checkSpeed(shipData.vx + (dvx / dvMag) * step, shipData.vy + (dvy / dvMag) * step, maxSpeed);
+            shipData.vx = clamped.vx;
+            shipData.vy = clamped.vy;
+          }
+          if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+          if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+
+          shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
+          shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+          wrapPositionAroundOrigin(shipSprite, originX, originY);
+          return;
         }
       } else {
-        // Leader or lone ship: flee away from all hostile ships until shields fully recovered
-        if (shipData.shield >= maxShield - 0.01) {
+        // Leader or lone ship: flee away from all hostile ships until shields (if low) and energy (> 75%) have recovered
+        if (energyRecovered && shieldsRecovered) {
           shipData.isRetreating = false;
+          shipData.isShieldRetreating = false;
+          shipData.isEnergyRetreating = false;
           shipData.retreatShieldsRecovered = false;
           shipData.aiState = 'COMBAT';
           shipData.combatTarget = findNearestHostile(ship, allCombatants);
@@ -4489,10 +4558,15 @@ function setup() {
       const shieldsFullyRecovered = targetShip.data.retreatShieldsRecovered || (targetShip.data.shield >= maxShield - 0.01);
 
       if (targetShip.data.isRetreating) {
-        if (shieldsFullyRecovered) {
-          // Once shields have fully recovered, the ship will still fly to its leader (assuming there is one),
-          // but if it's hit on the way it will switch to fight whoever hit it instead of continuing to retreat.
+        const energyReady = !targetShip.data.isEnergyRetreating || hasShipRecoveredEnergy(targetShip);
+        const needsShields = !!targetShip.data.isShieldRetreating || !targetShip.data.isEnergyRetreating;
+        const shieldsReady = !needsShields || shieldsFullyRecovered;
+        if (energyReady && shieldsReady) {
+          // Once shields (and >75% energy if energy-retreating) have recovered, if the ship is hit on the way to its leader
+          // it will switch to fight whoever hit it instead of continuing to retreat.
           targetShip.data.isRetreating = false;
+          targetShip.data.isShieldRetreating = false;
+          targetShip.data.isEnergyRetreating = false;
           targetShip.data.retreatShieldsRecovered = false;
           targetShip.data.justRendezvoused = true;
           targetShip.data.aiState = 'COMBAT';
@@ -6351,6 +6425,9 @@ function setup() {
     window.getLeadSolution = getLeadSolution;
     window.aimAndShoot = aimAndShoot;
     window.fireShipWeapons = fireShipWeapons;
+    window.getShipMinWeaponEnergyCost = getShipMinWeaponEnergyCost;
+    window.isShipOutOfWeaponEnergy = isShipOutOfWeaponEnergy;
+    window.hasShipRecoveredEnergy = hasShipRecoveredEnergy;
     window.findNearestHostile = findNearestHostile;
     window.areShipsHostile = areShipsHostile;
     window.NEUTRAL_PAINT = NEUTRAL_PAINT;

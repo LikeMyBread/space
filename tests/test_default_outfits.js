@@ -31,7 +31,7 @@ assert.strictEqual(OUTFITS_DATA.jump_fuel_cell.mass, 100, 'Jump Fuel Cell must w
 assert.strictEqual(OUTFITS_DATA.jump_fuel_cell.fuelCapacity, 1, 'Jump Fuel Cell must hold 1 jump of fuel');
 
 assert.strictEqual(OUTFITS_DATA.small_reactor.mass, 180, 'Small Reactor must weigh 180 kg');
-assert.strictEqual(OUTFITS_DATA.small_reactor.energyGeneration, 200, 'Small Reactor must generate 200 W');
+assert.strictEqual(OUTFITS_DATA.small_reactor.energyGeneration, 300, 'Small Reactor must generate 300 W');
 assert.strictEqual(OUTFITS_DATA.small_reactor.energyCapacity, 10000, 'Small Reactor must hold 10 kJ (10000 J)');
 
 assert.strictEqual(OUTFITS_DATA.medium_reactor.mass, 600, 'Medium Reactor must weigh 600 kg');
@@ -58,7 +58,7 @@ const expectedHullTable = {
   Avocado:  { jumpDrive: 1, fuelCells: 6, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 1660 },
   Crab:     { jumpDrive: 0, fuelCells: 0, reactor: 'medium_reactor', shield: 'small_shield_generator',  outfitMass: 680 },
   Skate:    { jumpDrive: 1, fuelCells: 3, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 1360 },
-  Hammer:   { jumpDrive: 1, fuelCells: 3, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2000 },
+  Hammer:   { jumpDrive: 1, fuelCells: 3, reactor: 'small_reactor',  shield: 'medium_shield_generator', outfitMass: 1580 },
   Shadow:   { jumpDrive: 1, fuelCells: 4, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2100 },
   Boat:     { jumpDrive: 1, fuelCells: 8, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2500 },
 };
@@ -272,7 +272,7 @@ for (const nonJumpHull of ['Delta', 'Crab']) {
 console.log('✓ Delta and Crab lack Jump Drive & Fuel Cells, are blocked from wormholes, and cannot refuel');
 
 // 5. Verify reactor energy generation, capacitor storage, 20/100 max shields, and 10x shield energy draw
-// 5a. Small Reactor (200W, 10kJ) + Small Shield Generator (20 max shields, 0.1/s, 1000 J/pt = 100W draw)
+// 5a. Small Reactor (300W, 10kJ) + Small Shield Generator (20 max shields, 0.1/s, 1000 J/pt = 100W draw)
 const shuttleHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Shuttle');
 const shuttleShip = buildShip(shuttleHull, enginesMod.ENGINES_DATA[0], paintsMod.FACTION_PAINTS[0]);
 assert.strictEqual(shuttleShip.data.maxShield, 20, 'Shuttle (Small Shield Generator) maxShield must be 20');
@@ -282,16 +282,16 @@ shuttleShip.data.energy = 10000;
 shuttleShip.data.shieldDownDelay = 0;
 global.window.ships.push(shuttleShip);
 
-// 10s with capacitor charged: restores +1.0 shield (costs 1000 J), reactor produces 2000 J -> capacitor stays capped at 10000 J
+// 10s with capacitor charged: restores +1.0 shield (costs 1000 J), reactor produces 3000 J -> capacitor stays capped at 10000 J
 regenerateShields(10.0);
 assert(Math.abs(shuttleShip.data.shield - 11.0) < 1e-6, `Shuttle shield should regen +1.0 in 10s (got ${shuttleShip.data.shield})`);
-assert(Math.abs(shuttleShip.data.energy - 10000) < 1e-6, `Shuttle capacitor should stay capped at 10000 J (200W gen > 100W draw, got ${shuttleShip.data.energy})`);
+assert(Math.abs(shuttleShip.data.energy - 10000) < 1e-6, `Shuttle capacitor should stay capped at 10000 J (300W gen > 100W draw, got ${shuttleShip.data.energy})`);
 
-// Empty capacitor: reactor produces 200W (2000 J in 10s) -> restores +1.0 shield (1000 J) and charges capacitor to 1000 J
+// Empty capacitor: reactor produces 300W (3000 J in 10s) -> restores +1.0 shield (1000 J) and charges capacitor to 2000 J
 shuttleShip.data.energy = 0;
 regenerateShields(10.0);
 assert(Math.abs(shuttleShip.data.shield - 12.0) < 1e-6, `Shuttle should restore +1.0 in 10s (got ${shuttleShip.data.shield})`);
-assert(Math.abs(shuttleShip.data.energy - 1000) < 1e-6, `Shuttle capacitor should charge to 1000 J (+100W surplus, got ${shuttleShip.data.energy})`);
+assert(Math.abs(shuttleShip.data.energy - 2000) < 1e-6, `Shuttle capacitor should charge to 2000 J (+200W surplus, got ${shuttleShip.data.energy})`);
 
 // Verify Small Shield Generator caps strictly at 20 shields (not 100)
 shuttleShip.data.shield = 19.5;
@@ -299,7 +299,7 @@ shuttleShip.data.energy = 10000;
 regenerateShields(20.0);
 assert.strictEqual(shuttleShip.data.shield, 20, 'Small Shield Generator must cap at 20 max shields');
 
-// 5b. Small Reactor (200W, 10kJ) + Medium Shield Generator (100 max shields, 1.0/s, 800 J/pt = 800W draw) -> Anvil
+// 5b. Small Reactor (300W, 10kJ) + Medium Shield Generator (100 max shields, 1.0/s, 800 J/pt = 800W draw) -> Anvil
 const anvilHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Anvil');
 const anvilShip = buildShip(anvilHull, enginesMod.ENGINES_DATA[0], paintsMod.FACTION_PAINTS[0]);
 assert.strictEqual(anvilShip.data.maxShield, 100, 'Anvil (Medium Shield Generator) maxShield must be 100');
@@ -308,23 +308,23 @@ anvilShip.data.shieldDownDelay = 0;
 anvilShip.data.energy = 10000;
 global.window.ships.push(anvilShip);
 
-// For 2 seconds with capacitor energy available: restores 2 shield (1600 J cost), reactor generates 400 J -> energy drops to 8800 J
+// For 2 seconds with capacitor energy available: restores 2 shield (1600 J cost), reactor generates 600 J -> energy drops to 9000 J
 regenerateShields(2.0);
 assert(Math.abs(anvilShip.data.shield - 2.0) < 1e-6, `Anvil shield should restore 2.0 in 2s while capacitor has charge (got ${anvilShip.data.shield})`);
-assert(Math.abs(anvilShip.data.energy - 8800) < 1e-6, `Anvil capacitor should drain by 1200 J (1600 - 400) to 8800 J (got ${anvilShip.data.energy})`);
+assert(Math.abs(anvilShip.data.energy - 9000) < 1e-6, `Anvil capacitor should drain by 1000 J (1600 - 600) to 9000 J (got ${anvilShip.data.energy})`);
 
-// When capacitor is empty (0 J): Anvil regenerates at sustained reactor-limited rate: 200W / 800 J/pt = 0.25 shield/s!
+// When capacitor is empty (0 J): Anvil regenerates at sustained reactor-limited rate: 300W / 800 J/pt = 0.375 shield/s!
 anvilShip.data.energy = 0;
 const shieldBeforeEmpty = anvilShip.data.shield;
-regenerateShields(4.0); // 4s * 200W = 800 J -> 800 / 800 = +1.0 shield
-assert(Math.abs(anvilShip.data.shield - (shieldBeforeEmpty + 1.0)) < 1e-6,
-  `Anvil with empty capacitor should sustain 0.25/s (+1.0 in 4s), got ${anvilShip.data.shield - shieldBeforeEmpty}`);
+regenerateShields(8.0); // 8s * 300W = 2400 J -> 2400 / 800 = +3.0 shield
+assert(Math.abs(anvilShip.data.shield - (shieldBeforeEmpty + 3.0)) < 1e-6,
+  `Anvil with empty capacitor should sustain 0.375/s (+3.0 in 8s), got ${anvilShip.data.shield - shieldBeforeEmpty}`);
 assert.strictEqual(anvilShip.data.energy, 0, 'Anvil capacitor stays at 0 J while shield demand exceeds reactor output');
 
-// Once shields are full, Small Reactor recharges capacitor at +200 W
+// Once shields are full, Small Reactor recharges capacitor at +300 W
 anvilShip.data.shield = 100;
-regenerateShields(10.0); // +2000 J
-assert(Math.abs(anvilShip.data.energy - 2000) < 1e-6, `Full-shield Anvil should recharge capacitor by 2000 J in 10s (got ${anvilShip.data.energy})`);
+regenerateShields(10.0); // +3000 J
+assert(Math.abs(anvilShip.data.energy - 3000) < 1e-6, `Full-shield Anvil should recharge capacitor by 3000 J in 10s (got ${anvilShip.data.energy})`);
 
 // 5c. Medium Reactor (1000W, 80kJ) + Medium Shield Generator (100 cap, 1.0/s, 800 J/pt = 800W draw) -> Protogon has +200W surplus!
 const protogonHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Protogon');
@@ -407,12 +407,12 @@ global.window.fireShipWeapons(shooter);
 assert.strictEqual(projectiles.length, projStartCount + 2, 'Weapon must NOT fire at 199 J (< 200 J)');
 assert.strictEqual(shooter.data.energy, 199, 'Energy must remain 199 J when blocked');
 
-// Once reactor generates enough energy to reach >= 200 J (e.g. Small Reactor 200W * 0.75s from 50 J -> 200 J), weapon fires cleanly
+// Once reactor generates enough energy to reach >= 200 J (e.g. Small Reactor 300W * 0.5s from 50 J -> 200 J), weapon fires cleanly
 shooter.data.energy = 50;
 shooter.data.shield = shooter.data.maxShield; // full shields so all reactor output goes to capacitor
 global.window.ships.push(shooter);
-regenerateShields(0.75); // 50 + 200W * 0.75s = 200 J
-assert.strictEqual(shooter.data.energy, 200, 'Reactor must recharge capacitor from 50 J to 200 J in 0.75s');
+regenerateShields(0.5); // 50 + 300W * 0.5s = 200 J
+assert.strictEqual(shooter.data.energy, 200, 'Reactor must recharge capacitor from 50 J to 200 J in 0.5s');
 global.window.fireShipWeapons(shooter);
 assert.strictEqual(projectiles.length, projStartCount + 3, 'Weapon must fire immediately once energy reaches 200 J');
 assert.strictEqual(shooter.data.energy, 0, 'Firing at exactly 200 J leaves 0 J');
