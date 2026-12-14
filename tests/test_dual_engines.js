@@ -223,12 +223,12 @@ console.log('\n--- 2. Testing Dual Engine Mass and Thrust Scaling ---');
 const shadowShip = buildShip(shadowHull, stdEngine, bluePaint);
 const shadowOutfitsMass = global.window.computeOutfitsStats(shadowHull.defaultOutfits).mass; // 800 + 400 + 600 + 300 = 2100
 const expectedShadowMass = shadowHull.mass + (2 * stdEngine.mass) + shadowOutfitsMass; // 2767 + 3000 + 2100 = 7867 kg
-const expectedShadowThrust = 2 * stdEngine.thrust; // 100 kN
+const expectedShadowThrust = 2 * stdEngine.thrust; // 120 kN
 const expectedShadowAccel = (expectedShadowThrust * 1000) / expectedShadowMass;
 const expectedShadowMaxSpeed = expectedShadowAccel * ACCEL_LIMIT;
 
 assert.strictEqual(expectedShadowMass, 7867, 'Shadow + 2 standard engines + default outfits mass must be 7,867 kg');
-assert.strictEqual(expectedShadowThrust, 100, 'Shadow + 2 standard engines thrust must be 100 kN');
+assert.strictEqual(expectedShadowThrust, 120, 'Shadow + 2 standard engines thrust must be 120 kN');
 assert(Math.abs(shadowShip.data.accel - expectedShadowAccel) < 1e-6, `Shadow accel mismatch: ${shadowShip.data.accel} vs ${expectedShadowAccel}`);
 assert(Math.abs(shadowShip.data.maxSpeed - expectedShadowMaxSpeed) < 1e-6, `Shadow maxSpeed mismatch`);
 assert.strictEqual(shadowShip.data.engineLitSprites.length, 2, 'Shadow must create 2 engine lit sprites');
@@ -239,26 +239,28 @@ console.log(`✓ Shadow (standard thruster): mass = ${expectedShadowMass} kg, th
 const boatShip = buildShip(boatHull, stdEngine, bluePaint);
 const boatOutfitsMass = global.window.computeOutfitsStats(boatHull.defaultOutfits).mass; // 800 + 800 + 600 + 300 = 2500
 const expectedBoatMass = boatHull.mass + (2 * stdEngine.mass) + boatOutfitsMass; // 8977 + 3000 + 2500 = 14477 kg
-const expectedBoatThrust = 2 * stdEngine.thrust; // 100 kN
+const expectedBoatThrust = 2 * stdEngine.thrust; // 120 kN
 const expectedBoatAccel = (expectedBoatThrust * 1000) / expectedBoatMass;
 const expectedBoatMaxSpeed = expectedBoatAccel * ACCEL_LIMIT;
 
 assert.strictEqual(expectedBoatMass, 14477, 'Boat + 2 standard engines + default outfits mass must be 14,477 kg');
-assert.strictEqual(expectedBoatThrust, 100, 'Boat + 2 standard engines thrust must be 100 kN');
+assert.strictEqual(expectedBoatThrust, 120, 'Boat + 2 standard engines thrust must be 120 kN');
 assert(Math.abs(boatShip.data.accel - expectedBoatAccel) < 1e-6, `Boat accel mismatch: ${boatShip.data.accel} vs ${expectedBoatAccel}`);
 assert(Math.abs(boatShip.data.maxSpeed - expectedBoatMaxSpeed) < 1e-6, `Boat maxSpeed mismatch`);
 assert.strictEqual(boatShip.data.engineLitSprites.length, 2, 'Boat must create 2 engine lit sprites');
 assert.strictEqual(boatShip.data.engineReverseSprites.length, 2, 'Boat with reversible engine must create 2 reverse sprites');
 console.log(`✓ Boat (standard thruster): mass = ${expectedBoatMass} kg, thrust = ${expectedBoatThrust} kN, accel = ${expectedBoatAccel.toFixed(2)} m/s²`);
 
-// Shadow with turbo thruster: 2 * 1500kg engine mass, 2 * 100kN thrust
+// Shadow with turbo thruster: 2 * 1200kg engine mass + 2100kg outfits = 7267 kg, 2 * 80kN thrust = 160 kN
 const shadowTurboShip = buildShip(shadowHull, turboEngine, bluePaint);
-const expectedShadowTurboThrust = 2 * turboEngine.thrust; // 200 kN
-const expectedShadowTurboAccel = (expectedShadowTurboThrust * 1000) / expectedShadowMass; // 34.680076 m/s²
+const expectedShadowTurboMass = shadowHull.mass + (2 * turboEngine.mass) + shadowOutfitsMass; // 2767 + 2400 + 2100 = 7267 kg
+const expectedShadowTurboThrust = 2 * turboEngine.thrust; // 160 kN
+const expectedShadowTurboAccel = (expectedShadowTurboThrust * 1000) / expectedShadowTurboMass;
 
-assert.strictEqual(expectedShadowTurboThrust, 200, 'Shadow + 2 turbo engines thrust must be 200 kN');
+assert.strictEqual(expectedShadowTurboMass, 7267, 'Shadow + 2 turbo engines + default outfits mass must be 7,267 kg');
+assert.strictEqual(expectedShadowTurboThrust, 160, 'Shadow + 2 turbo engines thrust must be 160 kN');
 assert(Math.abs(shadowTurboShip.data.accel - expectedShadowTurboAccel) < 1e-6, `Shadow turbo accel mismatch`);
-console.log(`✓ Shadow (turbo thruster): mass = ${expectedShadowMass} kg, thrust = ${expectedShadowTurboThrust} kN, accel = ${expectedShadowTurboAccel.toFixed(2)} m/s²`);
+console.log(`✓ Shadow (turbo thruster): mass = ${expectedShadowTurboMass} kg, thrust = ${expectedShadowTurboThrust} kN, accel = ${expectedShadowTurboAccel.toFixed(2)} m/s²`);
 
 // Status panel UI synchronization
 const bodySelect = elements['body-select'];

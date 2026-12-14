@@ -20,7 +20,7 @@
     {
       name: 'thruster',
       pivot: { x: 3, y: 1 },
-      thrust: 50, // kN
+      thrust: 60, // kN
       mass: 1500, // kg
       reversible: true,
       img: 'img/engines/Thruster.png',
@@ -30,8 +30,8 @@
     {
       name: 'turbo_thruster',
       pivot: { x: 1, y: 2 },
-      thrust: 100, // kN
-      mass: 1500, // kg
+      thrust: 80, // kN
+      mass: 1200, // kg
       reversible: false,
       img: 'img/engines/TurboThruster.png',
       imgLit: 'img/engines/TurboThruster_lit.png',

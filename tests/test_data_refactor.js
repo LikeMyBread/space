@@ -102,8 +102,8 @@ assert(Array.isArray(ENGINES_DATA), 'ENGINES_DATA must be an array');
 assert.strictEqual(ENGINES_DATA.length, 2, 'ENGINES_DATA must contain 2 engines');
 const thruster = ENGINES_DATA.find((e) => e.name === 'thruster');
 const turbo = ENGINES_DATA.find((e) => e.name === 'turbo_thruster');
-assert(thruster && thruster.reversible === true && thruster.thrust === 50, 'Standard thruster must be reversible with 50 kN thrust');
-assert(turbo && turbo.reversible === false && turbo.thrust === 100, 'Turbo thruster must be non-reversible with 100 kN thrust');
+assert(thruster && thruster.reversible === true && thruster.thrust === 60 && thruster.mass === 1500, 'Standard thruster must be reversible with 60 kN thrust and 1500 kg mass');
+assert(turbo && turbo.reversible === false && turbo.thrust === 80 && turbo.mass === 1200, 'Turbo thruster must be non-reversible with 80 kN thrust and 1200 kg mass');
 console.log('✓ data/engines.js exports engine specifications');
 
 // 6. Test weapons.js

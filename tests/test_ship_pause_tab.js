@@ -347,7 +347,7 @@ assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Shadow');
 assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Heavy Interceptor');
 const bluePaint = paintsMod.FACTION_PAINTS.find((p) => p.name === 'Blue');
 assert.strictEqual(domMap.get('pause-ship-faction').textContent, bluePaint.label || bluePaint.name);
-assert.strictEqual(domMap.get('pause-ship-thrust').textContent, '200 kN thrust');
+assert.strictEqual(domMap.get('pause-ship-thrust').textContent, '160 kN thrust');
 assert.strictEqual(domMap.get('pause-ship-reverse').textContent, 'Forward Only');
 const shadowOutfits = global.window.getShipOutfitsList(playerShip);
 const shadowEngine = shadowOutfits.find((o) => o.name === 'Turbo Thruster');

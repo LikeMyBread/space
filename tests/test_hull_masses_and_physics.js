@@ -210,9 +210,9 @@ const bluePaint = FACTION_PAINTS[0];
 assert(stdEngine, 'Standard thruster must exist in ENGINES_DATA');
 assert(turboEngine, 'Turbo thruster must exist in ENGINES_DATA');
 assert.strictEqual(stdEngine.mass, 1500, 'Standard thruster mass must be 1500 kg');
-assert.strictEqual(stdEngine.thrust, 50, 'Standard thruster thrust must be 50 kN');
-assert.strictEqual(turboEngine.mass, 1500, 'Turbo thruster mass must be 1500 kg');
-assert.strictEqual(turboEngine.thrust, 100, 'Turbo thruster thrust must be 100 kN');
+assert.strictEqual(stdEngine.thrust, 60, 'Standard thruster thrust must be 60 kN');
+assert.strictEqual(turboEngine.mass, 1200, 'Turbo thruster mass must be 1200 kg');
+assert.strictEqual(turboEngine.thrust, 80, 'Turbo thruster thrust must be 80 kN');
 
 const timeToTurnAround = Math.PI / (TURN_RATE * 60);
 
