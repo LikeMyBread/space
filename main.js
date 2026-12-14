@@ -919,6 +919,7 @@ function computeOutfitsStatsLocal(outfitsMap) {
   let maxJumpFuel = 0;
   let energyGeneration = 0;
   let maxEnergy = 0;
+  let maxShield = 0;
   let shieldRegenRate = 0;
   let shieldPowerAtFullRate = 0;
 
@@ -935,6 +936,7 @@ function computeOutfitsStatsLocal(outfitsMap) {
       if (outfit.fuelCapacity) maxJumpFuel += outfit.fuelCapacity * qty;
       if (outfit.energyGeneration) energyGeneration += outfit.energyGeneration * qty;
       if (outfit.energyCapacity) maxEnergy += outfit.energyCapacity * qty;
+      if (outfit.shieldCapacity) maxShield += outfit.shieldCapacity * qty;
       if (outfit.shieldRegenRate) {
         const addedRate = outfit.shieldRegenRate * qty;
         shieldRegenRate += addedRate;
@@ -950,6 +952,7 @@ function computeOutfitsStatsLocal(outfitsMap) {
     maxJumpFuel,
     energyGeneration,
     maxEnergy,
+    maxShield,
     shieldRegenRate,
     shieldEnergyCost,
   };
@@ -1085,6 +1088,12 @@ function recalculateShipPhysics(ship) {
     ship.data.energy = Math.max(0, Math.min(outfitStats.maxEnergy, ship.data.energy));
   } else {
     ship.data.energy = outfitStats.maxEnergy;
+  }
+  ship.data.maxShield = outfitStats.maxShield;
+  if (ship.data.shield != null) {
+    ship.data.shield = Math.max(0, Math.min(outfitStats.maxShield, ship.data.shield));
+  } else {
+    ship.data.shield = outfitStats.maxShield;
   }
   ship.data.shieldRegenRate = outfitStats.shieldRegenRate;
   ship.data.shieldEnergyCost = outfitStats.shieldEnergyCost;
@@ -1629,8 +1638,8 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     timeToTurnAround,
     distanceRequiredToStop,
     stoppingDistance,
-    shield: DEFAULT_MAX_SHIELD,
-    maxShield: DEFAULT_MAX_SHIELD,
+    shield: outfitStats.maxShield,
+    maxShield: outfitStats.maxShield,
     shieldRegenRate: outfitStats.shieldRegenRate,
     shieldEnergyCost: outfitStats.shieldEnergyCost,
     hullHealth: baseArmor,
@@ -2950,7 +2959,7 @@ function setup() {
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
-      const maxS = s.data.maxShield || DEFAULT_MAX_SHIELD;
+      const maxS = s.data.maxShield != null ? Math.max(0, s.data.maxShield) : DEFAULT_MAX_SHIELD;
       const maxE = s.data.maxEnergy != null ? Math.max(0, s.data.maxEnergy) : 0;
       const genW = s.data.energyGeneration != null ? Math.max(0, s.data.energyGeneration) : 0;
       const curE = s.data.energy != null ? Math.max(0, s.data.energy) : maxE;
@@ -4155,9 +4164,17 @@ function setup() {
       playerShip.data.maxHullHealth = newMaxArmor;
       playerShip.data.maxArmor = newMaxArmor;
 
-      // Apply the new hull's default outfits, fuel capacity, and reactor capacity
+      // Apply the new hull's default outfits, fuel capacity, reactor capacity, and shield capacity
+      const prevMaxShield = playerShip.data.maxShield != null ? playerShip.data.maxShield : DEFAULT_MAX_SHIELD;
+      const prevShield = playerShip.data.shield != null ? playerShip.data.shield : prevMaxShield;
       playerShip.data.outfits = getDefaultOutfitsForHull(hull);
       const newOutfitStats = computeOutfitsStatsLocal(playerShip.data.outfits);
+      if (prevShield >= prevMaxShield) {
+        playerShip.data.shield = newOutfitStats.maxShield;
+      } else {
+        const shieldRatio = prevMaxShield > 0 ? (prevShield / prevMaxShield) : 1;
+        playerShip.data.shield = Math.min(newOutfitStats.maxShield, Math.max(0, shieldRatio * newOutfitStats.maxShield));
+      }
       playerShip.data.jumpFuel = newOutfitStats.maxJumpFuel;
       playerShip.data.energy = newOutfitStats.maxEnergy;
     }
@@ -5777,10 +5794,13 @@ function setup() {
           metaParts.push(totalJ >= 1000 ? `${(totalJ / 1000).toFixed(totalJ % 1000 === 0 ? 0 : 1)} kJ` : `${totalJ} J`);
         }
       }
-      if (spec.shieldRegenRate) {
-        const totalRate = Number((spec.shieldRegenRate * qty).toFixed(2));
-        metaParts.push(`+${totalRate}/s`);
-        if (spec.shieldEnergyCost) metaParts.push(`${spec.shieldEnergyCost} J/pt`);
+      if (spec.shieldCapacity || spec.shieldRegenRate) {
+        if (spec.shieldCapacity) metaParts.push(`${spec.shieldCapacity * qty} cap`);
+        if (spec.shieldRegenRate) {
+          const totalRate = Number((spec.shieldRegenRate * qty).toFixed(2));
+          metaParts.push(`+${totalRate}/s`);
+        }
+        if (spec.shieldEnergyCost) metaParts.push(`${spec.shieldEnergyCost.toLocaleString()} J/pt`);
       }
       metaParts.push(`${totalOutfitMass.toLocaleString()} kg`);
 

@@ -212,14 +212,15 @@ console.log('✓ WEAPONS_DATA damage: 4');
 
 console.log('3. Testing buildShip health defaults...');
 const shipA = buildShip();
-assert.strictEqual(shipA.data.shield, 100, 'Initial shield must be 100');
-assert.strictEqual(shipA.data.maxShield, 100, 'Initial maxShield must be 100');
+const expectedShipAMaxShield = shipA.data.hull.defaultOutfits && shipA.data.hull.defaultOutfits.medium_shield_generator ? 100 : 20;
+assert.strictEqual(shipA.data.shield, expectedShipAMaxShield, `Initial shield must match shield generator capacity (${expectedShipAMaxShield})`);
+assert.strictEqual(shipA.data.maxShield, expectedShipAMaxShield, `Initial maxShield must match shield generator capacity (${expectedShipAMaxShield})`);
 assert.strictEqual(shipA.data.hullHealth, shipA.data.hull.armor, 'Initial hullHealth must match hull armor');
 assert.strictEqual(shipA.data.maxHullHealth, shipA.data.hull.armor, 'Initial maxHullHealth must match hull armor');
 assert.strictEqual(shipA.data.armor, shipA.data.hull.armor, 'Initial armor must match hull armor');
 assert.strictEqual(shipA.data.maxArmor, shipA.data.hull.armor, 'Initial maxArmor must match hull armor');
 assert.strictEqual(shipA.data.shieldHitTimer, 0, 'Initial shieldHitTimer must be 0');
-console.log('✓ Ships initialized to 100 shield and hull health matching hull armor');
+console.log('✓ Ships initialized to shield generator maxShield and hull health matching hull armor');
 
 console.log('4. Testing checkSpeed with distance/speed squared...');
 const under = checkSpeed(30, 40, 100);
@@ -236,14 +237,18 @@ const gameLoopFn = registeredTickerFn;
 assert(typeof gameLoopFn === 'function', 'gameLoop must be registered on ticker');
 console.log('✓ setup() executed without errors');
 
-// Test gameLoop ticks with first NPC target from getTargetableShips configured as a Boat (armor 40)
+// Test gameLoop ticks with first NPC target from getTargetableShips configured as a Boat (armor 40, Medium Reactor + Medium Shield Gen -> 100 shields)
 const target = global.window.getTargetableShips()[0];
 const boatHull = HULLS_DATA.find(h => h.name === 'Boat');
 target.data.hull = boatHull;
+target.data.outfits = global.window.getDefaultOutfitsForHull(boatHull);
 target.data.hullHealth = boatHull.armor;
 target.data.maxHullHealth = boatHull.armor;
 target.data.armor = boatHull.armor;
 target.data.maxArmor = boatHull.armor;
+target.data.shield = 100;
+target.data.energy = 80000;
+global.window.recalculateShipPhysics(target);
 target.sprite.position.set(200, 200);
 
 console.log('6. Testing gameLoop collision and shield absorption...');

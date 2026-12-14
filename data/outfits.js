@@ -57,18 +57,20 @@
       name: 'Small Shield Generator',
       category: 'Defense',
       mass: 80, // kg
+      shieldCapacity: 20, // maximum shield points provided
       shieldRegenRate: 0.1, // shield points / s
-      shieldEnergyCost: 100, // J per 1 point of shield restored
-      description: 'Restores 0.1 shield/s, consuming 100 J per point restored.',
+      shieldEnergyCost: 1000, // J per 1 point of shield restored
+      description: 'Provides 20 max shields and restores 0.1 shield/s (1,000 J per point).',
     },
     medium_shield_generator: {
       id: 'medium_shield_generator',
       name: 'Medium Shield Generator',
       category: 'Defense',
       mass: 300, // kg
+      shieldCapacity: 100, // maximum shield points provided
       shieldRegenRate: 1, // shield points / s
-      shieldEnergyCost: 80, // J per 1 point of shield restored
-      description: 'Restores 1 shield/s, consuming 80 J per point restored.',
+      shieldEnergyCost: 800, // J per 1 point of shield restored
+      description: 'Provides 100 max shields and restores 1 shield/s (800 J per point).',
     },
   };
 
@@ -95,6 +97,7 @@
     let maxJumpFuel = 0;
     let energyGeneration = 0;
     let maxEnergy = 0;
+    let maxShield = 0;
     let shieldRegenRate = 0;
     let shieldPowerAtFullRate = 0;
 
@@ -112,6 +115,7 @@
         if (outfit.fuelCapacity) maxJumpFuel += outfit.fuelCapacity * qty;
         if (outfit.energyGeneration) energyGeneration += outfit.energyGeneration * qty;
         if (outfit.energyCapacity) maxEnergy += outfit.energyCapacity * qty;
+        if (outfit.shieldCapacity) maxShield += outfit.shieldCapacity * qty;
         if (outfit.shieldRegenRate) {
           const addedRate = outfit.shieldRegenRate * qty;
           shieldRegenRate += addedRate;
@@ -130,6 +134,7 @@
       maxJumpFuel,
       energyGeneration,
       maxEnergy,
+      maxShield,
       shieldRegenRate,
       shieldEnergyCost,
     };

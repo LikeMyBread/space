@@ -243,7 +243,8 @@ projectiles.push(superProj);
 // Run game loop frame: projectile should be consumed, but player takes 0 damage
 gameLoopFn(1);
 assert.strictEqual(projectiles.length, 0, 'Deadly projectile consumed');
-assert.strictEqual(playerShip.data.shield, 100, 'Player shield must remain 100 in God Mode');
+const playerMaxShield = playerShip.data.maxShield;
+assert.strictEqual(playerShip.data.shield, playerMaxShield, `Player shield must remain at maxShield (${playerMaxShield}) in God Mode`);
 assert.strictEqual(playerShip.data.hullHealth, playerShip.data.maxHullHealth, 'Player hull health must remain at max in God Mode');
 assert.strictEqual(playerShip.data.isDisabled, false, 'Player must not be disabled in God Mode');
 assert.strictEqual(playerShip.data.isDestroyed, false, 'Player must not be destroyed in God Mode');
@@ -272,9 +273,9 @@ normalProj.sprite.position.set(playerShip.sprite.x, playerShip.sprite.y + 10);
 global.app.stage.addChild(normalProj.sprite);
 projectiles.push(normalProj);
 gameLoopFn(1);
-assert.strictEqual(playerShip.data.shield, 98, 'With God Mode OFF, player takes damage normally (shield = 98)');
+assert.strictEqual(playerShip.data.shield, playerMaxShield - 2, `With God Mode OFF, player takes damage normally (shield = ${playerMaxShield - 2})`);
 // Restore player shield for rest of tests
-playerShip.data.shield = 100;
+playerShip.data.shield = playerMaxShield;
 console.log('✓ God Mode toggles OFF cleanly and player takes normal damage');
 
 console.log('3. Testing nearest hostile target selection by faction color...');
