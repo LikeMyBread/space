@@ -111,6 +111,7 @@ const weaponsModule = require('../data/weapons.js');
 const { WEAPONS_DATA } = weaponsModule;
 assert(WEAPONS_DATA && WEAPONS_DATA.light_blaster, 'WEAPONS_DATA must define light_blaster');
 assert.strictEqual(WEAPONS_DATA.light_blaster.damage, 4, 'Light blaster base damage must be 4');
+assert.strictEqual(WEAPONS_DATA.light_blaster.energyCost, 200, 'Light blaster energyCost must be 200 J');
 assert.strictEqual(WEAPONS_DATA.light_blaster.projectile.damage, 4, 'Light blaster projectile damage must be 4');
 assert.strictEqual(WEAPONS_DATA.light_blaster.inaccuracy, 2, 'Light blaster inaccuracy must be 2 degrees');
 assert.strictEqual(WEAPONS_DATA.light_blaster.durationVariability, 5, 'Light blaster durationVariability must be 5 percent');

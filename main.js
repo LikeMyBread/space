@@ -2146,6 +2146,9 @@ function fireShipWeapons(ship) {
 
     const cooldownMs = 1000 / group.weapon.fireRate;
     const staggerInterval = cooldownMs / count;
+    const energyCost = (group.weapon && group.weapon.energyCost != null)
+      ? Math.max(0, group.weapon.energyCost)
+      : 0;
 
     // If the weapon group has been idle for at least a full weapon cooldown,
     // reset to the first weapon so it fires immediately upon engaging weapons.
@@ -2158,6 +2161,13 @@ function fireShipWeapons(ship) {
       const slot = group.slots[group.nextIndex];
       // Verify that this individual weapon slot has cooled down
       if (now - slot.lastFired >= cooldownMs) {
+        if (energyCost > 0) {
+          const currentEnergy = (ship && ship.data && ship.data.energy != null) ? ship.data.energy : 0;
+          if (currentEnergy < energyCost) {
+            continue;
+          }
+          ship.data.energy = Math.max(0, currentEnergy - energyCost);
+        }
         slot.lastFired = now;
         group.lastFired = now;
         group.nextIndex = (group.nextIndex + 1) % count;
@@ -5745,14 +5755,18 @@ function setup() {
         const w = entry.weapon;
         const dmg = w.damage != null ? w.damage : (w.projectile && w.projectile.damage != null ? w.projectile.damage : 1);
         const rate = w.fireRate != null ? w.fireRate : 1;
+        const costJ = w.energyCost != null ? w.energyCost : 0;
         const range = w.projectile
           ? Math.round((w.projectile.speed || 0) * (w.projectile.lifetime || 0) * SIM_TIME_PER_REAL_SEC)
           : 0;
+        const weaponMetaParts = [`${dmg} dmg`, `${rate}/s`];
+        if (costJ > 0) weaponMetaParts.push(`${costJ} J/shot`);
+        weaponMetaParts.push(`${range}m range`);
         outfits.push({
           category: 'Weapon',
           name: wName,
           quantity: entry.count,
-          meta: `${dmg} dmg • ${rate}/s • ${range}m range`,
+          meta: weaponMetaParts.join(' • '),
         });
       }
     }
@@ -6336,6 +6350,7 @@ function setup() {
     window.gameLoop = gameLoop;
     window.getLeadSolution = getLeadSolution;
     window.aimAndShoot = aimAndShoot;
+    window.fireShipWeapons = fireShipWeapons;
     window.findNearestHostile = findNearestHostile;
     window.areShipsHostile = areShipsHostile;
     window.NEUTRAL_PAINT = NEUTRAL_PAINT;

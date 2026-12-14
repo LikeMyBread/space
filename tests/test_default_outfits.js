@@ -227,9 +227,9 @@ code = code.replace(/init\(\)\.catch[\s\S]*$/, '');
 
 const runCode = new Function(`
   ${code}
-  return { setup, setPauseTab };
+  return { setup, setPauseTab, projectiles };
 `);
-const { setup, setPauseTab } = runCode();
+const { setup, setPauseTab, projectiles } = runCode();
 setup();
 
 const playerShip = global.window.playerShip;
@@ -371,5 +371,50 @@ assert.strictEqual(domMap.get('shield-val').textContent, '20 / 20 kJ', 'Delta HU
 assert.strictEqual(domMap.get('energy-val').textContent, '3.0 / 3.0 kJ', 'Delta HUD energy readout must display 3.0 / 3.0 kJ');
 assert.strictEqual(domMap.get('pause-ship-fuel').textContent, 'No Jump Drive (0 / 0)');
 console.log('✓ Ship pause tab and HUD accurately display installed outfits, kJ energy, and Jump Drive/Fuel Cell status');
+
+// 7. Verify Light Blaster consumes 200 J per shot and will not fire below minimum energy
+assert.strictEqual(weaponsMod.WEAPONS_DATA.light_blaster.energyCost, 200, 'Light Blaster energyCost must be 200 J');
+
+let mockNow = 10000;
+global.performance = { now: () => mockNow };
+
+const shooter = buildShip(anvilHull, enginesMod.ENGINES_DATA[0], paintsMod.FACTION_PAINTS[0]);
+shooter.data.energy = 450; // enough for 2 shots (200 J each), leaving 50 J (< 200 J)
+const projStartCount = projectiles.length;
+
+// Shot 1: 450 J -> 250 J
+global.window.fireShipWeapons(shooter);
+assert.strictEqual(projectiles.length, projStartCount + 1, 'Shot 1 must fire when ship has 450 J (>= 200 J)');
+assert.strictEqual(shooter.data.energy, 250, 'Shot 1 must deduct 200 J (450 -> 250)');
+
+// Shot 2 (after 500ms cooldown): 250 J -> 50 J
+mockNow += 600;
+global.window.fireShipWeapons(shooter);
+assert.strictEqual(projectiles.length, projStartCount + 2, 'Shot 2 must fire when ship has 250 J (>= 200 J)');
+assert.strictEqual(shooter.data.energy, 50, 'Shot 2 must deduct 200 J (250 -> 50)');
+
+// Shot 3 attempt with 50 J (< 200 J): must NOT fire and must NOT consume energy
+mockNow += 600;
+global.window.fireShipWeapons(shooter);
+assert.strictEqual(projectiles.length, projStartCount + 2, 'Weapon must NOT fire when energy (50 J) < energyCost (200 J)');
+assert.strictEqual(shooter.data.energy, 50, 'Blocked shot must not change energy');
+
+// Edge check: 199 J (< 200 J) still blocked
+shooter.data.energy = 199;
+mockNow += 600;
+global.window.fireShipWeapons(shooter);
+assert.strictEqual(projectiles.length, projStartCount + 2, 'Weapon must NOT fire at 199 J (< 200 J)');
+assert.strictEqual(shooter.data.energy, 199, 'Energy must remain 199 J when blocked');
+
+// Once reactor generates enough energy to reach >= 200 J (e.g. Small Reactor 50W * 3s from 50 J -> 200 J), weapon fires cleanly
+shooter.data.energy = 50;
+shooter.data.shield = shooter.data.maxShield; // full shields so all reactor output goes to capacitor
+global.window.ships.push(shooter);
+regenerateShields(3.0); // 50 + 50W * 3s = 200 J
+assert.strictEqual(shooter.data.energy, 200, 'Reactor must recharge capacitor from 50 J to 200 J in 3s');
+global.window.fireShipWeapons(shooter);
+assert.strictEqual(projectiles.length, projStartCount + 3, 'Weapon must fire immediately once energy reaches 200 J');
+assert.strictEqual(shooter.data.energy, 0, 'Firing at exactly 200 J leaves 0 J');
+console.log('✓ Light Blaster consumes 200 J per shot, blocks firing below minimum energy, and resumes once recharged');
 
 console.log('\nALL DEFAULT HULL OUTFITS TESTS PASSED! ⚡🛡️🚀');
