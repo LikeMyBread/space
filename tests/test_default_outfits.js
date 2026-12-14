@@ -32,7 +32,7 @@ assert.strictEqual(OUTFITS_DATA.jump_fuel_cell.fuelCapacity, 1, 'Jump Fuel Cell 
 
 assert.strictEqual(OUTFITS_DATA.small_reactor.mass, 180, 'Small Reactor must weigh 180 kg');
 assert.strictEqual(OUTFITS_DATA.small_reactor.energyGeneration, 200, 'Small Reactor must generate 200 W');
-assert.strictEqual(OUTFITS_DATA.small_reactor.energyCapacity, 3000, 'Small Reactor must hold 3 kJ (3000 J)');
+assert.strictEqual(OUTFITS_DATA.small_reactor.energyCapacity, 10000, 'Small Reactor must hold 10 kJ (10000 J)');
 
 assert.strictEqual(OUTFITS_DATA.medium_reactor.mass, 600, 'Medium Reactor must weigh 600 kg');
 assert.strictEqual(OUTFITS_DATA.medium_reactor.energyGeneration, 1000, 'Medium Reactor must generate 1000 W');
@@ -272,20 +272,20 @@ for (const nonJumpHull of ['Delta', 'Crab']) {
 console.log('✓ Delta and Crab lack Jump Drive & Fuel Cells, are blocked from wormholes, and cannot refuel');
 
 // 5. Verify reactor energy generation, capacitor storage, 20/100 max shields, and 10x shield energy draw
-// 5a. Small Reactor (200W, 3kJ) + Small Shield Generator (20 max shields, 0.1/s, 1000 J/pt = 100W draw)
+// 5a. Small Reactor (200W, 10kJ) + Small Shield Generator (20 max shields, 0.1/s, 1000 J/pt = 100W draw)
 const shuttleHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Shuttle');
 const shuttleShip = buildShip(shuttleHull, enginesMod.ENGINES_DATA[0], paintsMod.FACTION_PAINTS[0]);
 assert.strictEqual(shuttleShip.data.maxShield, 20, 'Shuttle (Small Shield Generator) maxShield must be 20');
 assert.strictEqual(shuttleShip.data.shield, 20, 'Shuttle must start at 20 shields');
 shuttleShip.data.shield = 10;
-shuttleShip.data.energy = 3000;
+shuttleShip.data.energy = 10000;
 shuttleShip.data.shieldDownDelay = 0;
 global.window.ships.push(shuttleShip);
 
-// 10s with capacitor charged: restores +1.0 shield (costs 1000 J), reactor produces 2000 J -> capacitor stays capped at 3000 J
+// 10s with capacitor charged: restores +1.0 shield (costs 1000 J), reactor produces 2000 J -> capacitor stays capped at 10000 J
 regenerateShields(10.0);
 assert(Math.abs(shuttleShip.data.shield - 11.0) < 1e-6, `Shuttle shield should regen +1.0 in 10s (got ${shuttleShip.data.shield})`);
-assert(Math.abs(shuttleShip.data.energy - 3000) < 1e-6, `Shuttle capacitor should stay capped at 3000 J (200W gen > 100W draw, got ${shuttleShip.data.energy})`);
+assert(Math.abs(shuttleShip.data.energy - 10000) < 1e-6, `Shuttle capacitor should stay capped at 10000 J (200W gen > 100W draw, got ${shuttleShip.data.energy})`);
 
 // Empty capacitor: reactor produces 200W (2000 J in 10s) -> restores +1.0 shield (1000 J) and charges capacitor to 1000 J
 shuttleShip.data.energy = 0;
@@ -295,23 +295,23 @@ assert(Math.abs(shuttleShip.data.energy - 1000) < 1e-6, `Shuttle capacitor shoul
 
 // Verify Small Shield Generator caps strictly at 20 shields (not 100)
 shuttleShip.data.shield = 19.5;
-shuttleShip.data.energy = 3000;
+shuttleShip.data.energy = 10000;
 regenerateShields(20.0);
 assert.strictEqual(shuttleShip.data.shield, 20, 'Small Shield Generator must cap at 20 max shields');
 
-// 5b. Small Reactor (200W, 3kJ) + Medium Shield Generator (100 max shields, 1.0/s, 800 J/pt = 800W draw) -> Anvil
+// 5b. Small Reactor (200W, 10kJ) + Medium Shield Generator (100 max shields, 1.0/s, 800 J/pt = 800W draw) -> Anvil
 const anvilHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Anvil');
 const anvilShip = buildShip(anvilHull, enginesMod.ENGINES_DATA[0], paintsMod.FACTION_PAINTS[0]);
 assert.strictEqual(anvilShip.data.maxShield, 100, 'Anvil (Medium Shield Generator) maxShield must be 100');
 anvilShip.data.shield = 0;
 anvilShip.data.shieldDownDelay = 0;
-anvilShip.data.energy = 3000;
+anvilShip.data.energy = 10000;
 global.window.ships.push(anvilShip);
 
-// For 2 seconds with capacitor energy available: restores 2 shield (1600 J cost), reactor generates 400 J -> energy drops to 1800 J
+// For 2 seconds with capacitor energy available: restores 2 shield (1600 J cost), reactor generates 400 J -> energy drops to 8800 J
 regenerateShields(2.0);
 assert(Math.abs(anvilShip.data.shield - 2.0) < 1e-6, `Anvil shield should restore 2.0 in 2s while capacitor has charge (got ${anvilShip.data.shield})`);
-assert(Math.abs(anvilShip.data.energy - 1800) < 1e-6, `Anvil capacitor should drain by 1200 J (1600 - 400) to 1800 J (got ${anvilShip.data.energy})`);
+assert(Math.abs(anvilShip.data.energy - 8800) < 1e-6, `Anvil capacitor should drain by 1200 J (1600 - 400) to 8800 J (got ${anvilShip.data.energy})`);
 
 // When capacitor is empty (0 J): Anvil regenerates at sustained reactor-limited rate: 200W / 800 J/pt = 0.25 shield/s!
 anvilShip.data.energy = 0;
@@ -369,7 +369,7 @@ assert(!findOutfit(deltaOutfits, 'Jump Fuel Cell'), 'Delta Ship tab must NOT lis
 assert.strictEqual(findOutfit(deltaOutfits, 'Small Reactor').quantity, 1, 'Delta Ship tab must list Small Reactor ×1');
 assert.strictEqual(findOutfit(deltaOutfits, 'Small Shield Generator').quantity, 1, 'Delta Ship tab must list Small Shield Generator ×1');
 assert.strictEqual(domMap.get('shield-val').textContent, '20 / 20 kJ', 'Delta HUD shield readout must display 20 / 20 kJ');
-assert.strictEqual(domMap.get('energy-val').textContent, '3.0 / 3.0 kJ', 'Delta HUD energy readout must display 3.0 / 3.0 kJ');
+assert.strictEqual(domMap.get('energy-val').textContent, '10.0 / 10.0 kJ', 'Delta HUD energy readout must display 10.0 / 10.0 kJ');
 assert.strictEqual(domMap.get('pause-ship-fuel').textContent, 'No Jump Drive (0 / 0)');
 console.log('✓ Ship pause tab and HUD accurately display installed outfits, kJ energy, and Jump Drive/Fuel Cell status');
 

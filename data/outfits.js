@@ -40,8 +40,8 @@
       category: 'Power',
       mass: 180, // kg
       energyGeneration: 200, // W (J/s)
-      energyCapacity: 3000, // J (3 kJ)
-      description: 'Generates 200 W and holds 3 kJ.',
+      energyCapacity: 10000, // J (10 kJ)
+      description: 'Generates 200 W and holds 10 kJ.',
     },
     medium_reactor: {
       id: 'medium_reactor',
