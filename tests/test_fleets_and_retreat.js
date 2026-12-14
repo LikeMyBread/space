@@ -2,6 +2,9 @@ const path = require('path');
 const assert = require('assert');
 const fs = require('fs');
 
+global.setTimeout = () => 0;
+global.clearTimeout = () => {};
+
 const mockElement = () => ({
   style: {},
   width: 220,
@@ -262,6 +265,7 @@ const {
   organizeFleets,
   getFleetLeader,
   getShipMaxWeaponRange,
+  formFleet,
 } = exported;
 
 setup();
@@ -539,6 +543,71 @@ function runTests() {
     assert.strictEqual(lone.data.isRetreating, false, 'Lone ship exits energy retreat once energy > 75%');
     assert.strictEqual(lone.data.aiState, 'COMBAT', 'Lone ship returns to COMBAT');
     console.log("✓ All combat strategies (turn_fight, joust, standoff) retreat when out of weapon energy and re-engage only above 75% energy");
+  }
+
+  console.log("\n=== 9. Ship Leader Cannot Be Hostile ===");
+  {
+    const playerShip = global.window.playerShip;
+    const setPlayerFactionByPaint = global.window.setPlayerFactionByPaint;
+    const setFactionRelation = global.window.setFactionRelation;
+    global.window.ships.length = 0;
+
+    // 9a. Player joins Blue (id=1, lowest ID), friendly Blue NPCs follow player
+    setPlayerFactionByPaint(bluePaint);
+    const blueNpc1 = buildShip(null, null, bluePaint);
+    const blueNpc2 = buildShip(null, null, bluePaint);
+    global.window.ships.push(blueNpc1, blueNpc2);
+    const blueSquad = [playerShip, blueNpc1, blueNpc2];
+    organizeFleets(blueSquad);
+    assert.strictEqual(getFleetLeader(blueNpc1, blueSquad), playerShip, 'Friendly Blue NPC1 should have friendly Blue player as leader');
+    assert.strictEqual(blueNpc1.data.formationLeader, playerShip, 'Friendly Blue NPC1 formationLeader should be player');
+
+    // 9b. Player provokes Blue NPC1 (>= 10% maxShield damage) -> Blue NPCs drop player as leader and elect blueNpc1!
+    const provokeDamage = Math.ceil(blueNpc1.data.maxShield * 0.15);
+    handleShipHit(blueNpc1, { shipId: playerShip.data.id, parentShip: playerShip, damage: provokeDamage }, blueSquad, provokeDamage);
+    assert.strictEqual(blueNpc1.data.hostileToPlayer, true, 'Blue NPC1 must become hostile to player');
+    assert.strictEqual(blueNpc2.data.hostileToPlayer, true, 'Blue NPC2 must become hostile to player');
+    assert.strictEqual(getFleetLeader(blueNpc1, blueSquad), blueNpc1, 'Hostile Blue NPC1 must NOT have hostile player as leader (leads itself)');
+    assert.strictEqual(getFleetLeader(blueNpc2, blueSquad), blueNpc1, 'Hostile Blue NPC2 must elect non-hostile Blue NPC1 as leader instead of player');
+    assert.strictEqual(blueNpc1.data.formationLeader, null, 'Blue NPC1 formationLeader must be null (it is now the leader)');
+    assert.strictEqual(blueNpc2.data.formationLeader, blueNpc1, 'Blue NPC2 formationLeader must switch to Blue NPC1');
+
+    // 9c. Retreating lone hostile Blue NPC must flee AWAY from hostile player, NOT fly toward player
+    const loneBluePair = [playerShip, blueNpc1];
+    playerShip.sprite.position.set(100, 100);
+    blueNpc1.sprite.position.set(1500, 100);
+    blueNpc1.data.shield = 1; // low shields -> retreat
+    blueNpc1.data.isRetreating = false;
+    updateNpcCombat(blueNpc1, 1, 1 / 60, loneBluePair);
+    assert.strictEqual(blueNpc1.data.isRetreating, true, 'Low-shield lone hostile Blue NPC1 must retreat');
+    assert.strictEqual(blueNpc1.data.strategySubState, 'FLEEING', 'Hostile Blue NPC1 must FLEE hostiles rather than flying TO LEADER (player)');
+
+    // 9d. Even in God Mode, hostile NPC must never select hostile player as leader
+    global.window.isGodMode = true;
+    assert.strictEqual(getFleetLeader(blueNpc1, blueSquad), blueNpc1, 'Even with God Mode ON, hostile Blue NPC1 cannot select hostile player as leader');
+    global.window.isGodMode = false;
+
+    // 9e. formFleet must never assign a hostile leader
+    blueNpc1.data.formationLeader = null;
+    formFleet(playerShip, [blueNpc1]);
+    assert.strictEqual(blueNpc1.data.formationLeader, null, 'formFleet must refuse to assign a hostile ship as formationLeader');
+
+    // 9f. Diplomatic hostility (Wanted/Hunted standing) also prevents player from being faction leader
+    setPlayerFactionByPaint(greenPaint);
+    setFactionRelation('Player', 'Green', -60, 'wanted');
+    const greenNpc = buildShip(null, null, greenPaint);
+    const greenSquad = [playerShip, greenNpc];
+    organizeFleets(greenSquad);
+    assert.strictEqual(getFleetLeader(greenNpc, greenSquad), greenNpc, 'Green NPC must not pick Wanted player as leader');
+    assert.strictEqual(greenNpc.data.formationLeader, null, 'Green NPC formationLeader must not be Wanted player');
+
+    // 9g. NPC-vs-NPC direct hostility (combatTarget/lastAttacker) also prevents hostile leadership
+    const npcA = buildShip(null, null, redPaint);
+    const npcB = buildShip(null, null, redPaint);
+    npcB.data.lastAttacker = npcA;
+    assert.strictEqual(getFleetLeader(npcB, [npcA, npcB]), npcB, 'NPC B must not pick hostile attacker NPC A as its leader');
+
+    console.log("✓ Fleet leadership strictly excludes hostile ships across getFleetLeader, organizeFleets, formFleet, provocation, diplomacy, and retreat");
   }
 
   console.log("\nALL FLEETS & RETREAT TESTS PASSED SUCCESSFULLY! 🚀🛡️");

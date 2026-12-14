@@ -1773,10 +1773,27 @@ function calculateArbitraryFormationOrdering(count, spacing = FORMATION_DISTANCE
  * Forms or re-forms the fleet, assigning each follower ship a position relative
  * to the leader based on the calculated arbitrary hexagonal grid ordering.
  */
+let _doesShipConsiderHostileFn = null;
+
+function isLeaderHostileToShip(ship, candidateLeader) {
+  if (!ship || !candidateLeader || ship === candidateLeader || !ship.data || !candidateLeader.data) return false;
+  if (typeof _doesShipConsiderHostileFn === 'function') {
+    return !!_doesShipConsiderHostileFn(ship, candidateLeader);
+  }
+  if (ship.data.lastAttacker === candidateLeader) return true;
+  if (ship.data.combatTarget === candidateLeader) return true;
+  if (ship.data.hostileToPlayer && typeof window !== 'undefined' && candidateLeader === window.playerShip) {
+    return true;
+  }
+  return false;
+}
+
 function formFleet(leader, followerShips, spacing = FORMATION_DISTANCE) {
   if (!followerShips || followerShips.length === 0) return;
 
-  const activeFollowers = followerShips.filter((s) => s && s.data && !s.data.isDestroyed && !s.data.isDisabled);
+  const activeFollowers = followerShips.filter(
+    (s) => s && s !== leader && s.data && !s.data.isDestroyed && !s.data.isDisabled && !isLeaderHostileToShip(s, leader)
+  );
   if (activeFollowers.length === 0) return;
 
   const orderedSlots = calculateArbitraryFormationOrdering(activeFollowers.length, spacing);
@@ -1839,6 +1856,7 @@ function getFleetLeader(ship, allShipsList) {
     const s = list[i];
     if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
     if (!s.data.paint || s.data.paint.name !== myColor) continue;
+    if (s !== ship && isLeaderHostileToShip(ship, s)) continue;
     if (!best || s.data.id < best.data.id) {
       best = s;
     }
@@ -1861,20 +1879,39 @@ function organizeFleets(allShipsList) {
     fleetsByColor.get(color).push(s);
   }
 
-  for (const [color, fleet] of fleetsByColor.entries()) {
+  for (const [, fleet] of fleetsByColor.entries()) {
     fleet.sort((a, b) => a.data.id - b.data.id);
-    const leader = fleet[0];
-    leader.data.formationLeader = null;
-    leader.data.isFleetLeader = true;
-    leader.data.formationSlot = null;
+    const followersByLeader = new Map();
 
-    const followers = fleet.slice(1);
-    for (let i = 0; i < followers.length; i++) {
-      followers[i].data.isFleetLeader = false;
-      followers[i].data.formationLeader = leader;
+    for (let i = 0; i < fleet.length; i++) {
+      const s = fleet[i];
+      let chosenLeader = s;
+      for (let j = 0; j < fleet.length; j++) {
+        const cand = fleet[j];
+        if (cand === s || !isLeaderHostileToShip(s, cand)) {
+          chosenLeader = cand;
+          break;
+        }
+      }
+
+      if (chosenLeader === s) {
+        s.data.formationLeader = null;
+        s.data.isFleetLeader = true;
+        s.data.formationSlot = null;
+      } else {
+        s.data.isFleetLeader = false;
+        s.data.formationLeader = chosenLeader;
+        if (!followersByLeader.has(chosenLeader)) {
+          followersByLeader.set(chosenLeader, []);
+        }
+        followersByLeader.get(chosenLeader).push(s);
+      }
     }
-    if (followers.length > 0) {
-      formFleet(leader, followers, FORMATION_DISTANCE);
+
+    for (const [leader, followers] of followersByLeader.entries()) {
+      if (followers.length > 0) {
+        formFleet(leader, followers, FORMATION_DISTANCE);
+      }
     }
   }
 }
@@ -3419,6 +3456,36 @@ function setup() {
     return !!(rel && rel.status === 'war');
   }
 
+  function doesShipConsiderHostile(shipA, shipB) {
+    if (!shipA || !shipB || shipA === shipB || !shipA.data || !shipB.data) return false;
+    if (shipA.data.isDestroyed || shipB.data.isDestroyed) return false;
+    if (areShipsHostile(shipA, shipB)) return true;
+    if (shipA.data.lastAttacker === shipB) return true;
+    if (shipA.data.combatTarget === shipB) return true;
+
+    // Even when God Mode prevents attacking the player, a ship that considers the player hostile
+    // must never treat the player as its fleet leader.
+    if (shipB === playerShip) {
+      const npcFaction = getShipFactionName(shipA);
+      const playerFaction = getShipFactionName(playerShip);
+      if (shipA.data.hostileToPlayer) return true;
+      if (npcFaction && systemHostileFactions.has(npcFaction)) return true;
+      if (npcFaction) {
+        const playerRel = getLiveFactionRelation('Player', npcFaction);
+        if (playerRel && (playerRel.status === 'wanted' || playerRel.status === 'hunted')) {
+          return true;
+        }
+      }
+      if (playerFaction && npcFaction && playerFaction !== npcFaction) {
+        const warRel = getLiveFactionRelation(npcFaction, playerFaction);
+        if (warRel && warRel.status === 'war') return true;
+      }
+    }
+    return false;
+  }
+
+  _doesShipConsiderHostileFn = doesShipConsiderHostile;
+
   function provokeFactionAndAllies(targetShip, allShipsList) {
     if (!targetShip || !targetShip.data) return;
     targetShip.data.hostileToPlayer = true;
@@ -3452,6 +3519,9 @@ function setup() {
       const sf = getShipFactionName(s);
       if (s === targetShip || (sf && hostileFactions.has(sf))) {
         s.data.hostileToPlayer = true;
+        if (s.data.formationLeader === playerShip) {
+          s.data.formationLeader = null;
+        }
         if (!s.data.isDisabled && !s.data.isRetreating && !s.data.combatTarget && !isGodMode) {
           s.data.combatTarget = playerShip;
           s.data.aiState = 'COMBAT';
@@ -3461,6 +3531,9 @@ function setup() {
         }
       }
     }
+
+    // Re-organize fleets so newly hostile ships never keep the player as their leader
+    organizeFleets(Array.from(pool).concat(playerShip ? [playerShip] : []));
 
     if (newlyProvoked && targetFaction) {
       const paintObj = FACTION_PAINTS.find((p) => p.name === targetFaction);
@@ -3689,7 +3762,10 @@ function setup() {
     }
 
     const leader = getFleetLeader(ship, allCombatants);
-    const hasSeparateLeader = leader && leader !== ship && !leader.data.isDestroyed && !leader.data.isDisabled;
+    if (shipData.formationLeader && isLeaderHostileToShip(ship, shipData.formationLeader)) {
+      shipData.formationLeader = (leader && leader !== ship) ? leader : null;
+    }
+    const hasSeparateLeader = leader && leader !== ship && !leader.data.isDestroyed && !leader.data.isDisabled && !isLeaderHostileToShip(ship, leader);
 
     // Retreating state: turn to retreat toward lead ship, or flee hostiles if leader
     if (shipData.isRetreating) {
@@ -7749,11 +7825,11 @@ function setup() {
         shipData.strategySubState = null;
       }
 
-      // Fleet formation: find designated leader of this color (lowest ID)
+      // Fleet formation: find designated non-hostile leader of this color (lowest ID)
       let leader = shipData.formationLeader;
-      if (!leader || leader.data.isDestroyed || leader.data.isDisabled) {
+      if (!leader || leader.data.isDestroyed || leader.data.isDisabled || isLeaderHostileToShip(ship, leader)) {
         leader = getFleetLeader(ship, allShips);
-        shipData.formationLeader = leader;
+        shipData.formationLeader = (leader && leader !== ship) ? leader : null;
       }
 
       // If this ship is the fleet leader (or lone ship), it leads and does not follow in formation
