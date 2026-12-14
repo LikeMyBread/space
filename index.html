@@ -914,10 +914,173 @@
     }
 
     #planet-modal button:focus,
-    #pause-modal button:focus {
+    #pause-modal button:focus,
+    #hail-modal button:focus {
       outline: 2px solid #38bdf8;
       outline-offset: 2px;
       box-shadow: 0 0 14px rgba(56, 189, 248, 0.55);
+    }
+
+    /* Hail Comms Modal */
+    #hail-modal {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(3, 8, 20, 0.78);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 105;
+      box-sizing: border-box;
+      padding: 24px;
+    }
+
+    #hail-modal.hidden {
+      display: none;
+    }
+
+    .hail-modal-content {
+      background: #091220;
+      border: 1px solid #1a2942;
+      border-radius: 12px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), 0 0 20px rgba(56, 189, 248, 0.18);
+      width: 460px;
+      max-width: 92%;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 22px 18px;
+      box-sizing: border-box;
+      gap: 14px;
+    }
+
+    .hail-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid #1a2942;
+      padding-bottom: 10px;
+    }
+
+    .hail-modal-kicker {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #38bdf8;
+    }
+
+    .hail-attitude-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      background: #0f172a;
+    }
+
+    .hail-attitude-badge.attitude-friendly {
+      color: #34d399;
+      background: #06281e;
+      border-color: #059669;
+    }
+
+    .hail-attitude-badge.attitude-neutral {
+      color: #38bdf8;
+      background: #082032;
+      border-color: #0284c7;
+    }
+
+    .hail-attitude-badge.attitude-hostile {
+      color: #f87171;
+      background: #2c0b10;
+      border-color: #dc2626;
+    }
+
+    .hail-ship-banner {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    #hail-ship-preview-canvas {
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      background: radial-gradient(circle at center, #0c1d34 0%, #030814 75%);
+      border: 1px solid #1a2942;
+      border-radius: 8px;
+      image-rendering: pixelated;
+    }
+
+    .hail-ship-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .hail-ship-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #f1f5f9;
+      letter-spacing: 0.03em;
+    }
+
+    .hail-ship-subtitle {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hail-faction-tag {
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    .hail-message-box {
+      background: #050b14;
+      border: 1px solid #132238;
+      border-left: 3px solid #38bdf8;
+      border-radius: 6px;
+      padding: 14px 16px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      min-height: 56px;
+      box-sizing: border-box;
+    }
+
+    .hail-message-box.attitude-hostile {
+      border-left-color: #ef4444;
+      color: #fecaca;
+    }
+
+    .hail-message-box.attitude-friendly {
+      border-left-color: #10b981;
+    }
+
+    .hail-modal-footer {
+      display: flex;
+      justify-content: center;
+      padding-top: 2px;
     }
 
     /* Pause Modal */
@@ -1984,6 +2147,10 @@
                 <div class="binding-keys"><kbd class="key-badge">L</kbd></div>
               </div>
               <div class="binding-row">
+                <span class="binding-action">Hail Targeted Ship</span>
+                <div class="binding-keys"><kbd class="key-badge">Y</kbd></div>
+              </div>
+              <div class="binding-row">
                 <span class="binding-action">Planet Tabs (Overview / Trade) & Refuel</span>
                 <div class="binding-keys"><kbd class="key-badge">O</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">T</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">R</kbd></div>
               </div>
@@ -2083,6 +2250,31 @@
           </div>
           <div class="pause-modal-footer">
             <button id="pause-resume-btn" class="btn btn-resume" type="button">Resume (Esc / P)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hail Comms Modal -->
+      <div id="hail-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="hail-ship-title">
+        <div class="hail-modal-content">
+          <div class="hail-modal-header">
+            <span class="hail-modal-kicker">Subspace Hail</span>
+            <span id="hail-attitude-badge" class="hail-attitude-badge attitude-neutral">Neutral</span>
+          </div>
+          <div class="hail-ship-banner">
+            <canvas id="hail-ship-preview-canvas" width="56" height="56"></canvas>
+            <div class="hail-ship-meta">
+              <div id="hail-ship-title" class="hail-ship-title">Unknown Vessel</div>
+              <div class="hail-ship-subtitle">
+                <span id="hail-faction-badge" class="hail-faction-tag">Independent</span>
+                <span>•</span>
+                <span id="hail-ship-class">Starship</span>
+              </div>
+            </div>
+          </div>
+          <div id="hail-message" class="hail-message-box">Greetings, captain. Clear skies and safe travels.</div>
+          <div class="hail-modal-footer">
+            <button id="hail-close-btn" class="btn btn-depart" type="button">Close</button>
           </div>
         </div>
       </div>

@@ -56,6 +56,11 @@
       keys: ['KeyL', 'l'],
       keyCodes: [76],
     },
+    hail: {
+      name: 'Hail Targeted Ship',
+      keys: ['KeyY', 'y'],
+      keyCodes: [89],
+    },
     map: {
       name: 'Galaxy Map',
       keys: ['KeyM', 'm'],

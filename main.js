@@ -97,15 +97,18 @@ let onSelectNearestHostile = null;
 let onSelectStellarByIndex = null;
 let onLandPressed = null;
 let onLaunchPressed = null;
+let onHailPressed = null;
 let onPlanetTabRequested = null;
 let onRefuelPressed = null;
 let onPauseMapOpened = null;
 let onPauseShipOpened = null;
 let onPauseDiplomacyOpened = null;
 let isLanded = false;
+let isHailing = false;
 let isGamePaused = false;
 let activePauseTab = 'controls';
 let currentLandedPlanet = null;
+let currentHailedShip = null;
 
 let notificationTimeout = null;
 let notificationFadeTimeout = null;
@@ -231,6 +234,9 @@ function activateHighlightedModalButton() {
   if (isGamePaused) {
     modalEl = document.getElementById('pause-modal');
     fallbackBtnId = 'pause-resume-btn';
+  } else if (isHailing) {
+    modalEl = document.getElementById('hail-modal');
+    fallbackBtnId = 'hail-close-btn';
   } else if (isLanded) {
     modalEl = document.getElementById('planet-modal');
     fallbackBtnId = 'planet-depart-btn';
@@ -300,10 +306,32 @@ function togglePause(tabName = 'controls') {
   }
 }
 
+function closeHailModal() {
+  isHailing = false;
+  currentHailedShip = null;
+  for (const k in keyState) {
+    keyState[k] = false;
+  }
+  const modal = document.getElementById('hail-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+  }
+}
+
 if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isLanded', {
     get: () => isLanded,
     set: (val) => { isLanded = val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'isHailing', {
+    get: () => isHailing,
+    set: (val) => { isHailing = val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'currentHailedShip', {
+    get: () => currentHailedShip,
+    set: (val) => { currentHailedShip = val; },
     configurable: true
   });
   Object.defineProperty(window, 'isGamePaused', {
@@ -327,6 +355,7 @@ if (typeof window !== 'undefined') {
   window.pauseGame = pauseGame;
   window.unpauseGame = unpauseGame;
   window.togglePause = togglePause;
+  window.closeHailModal = closeHailModal;
 }
 
 const GAME_WIDTH = typeof globalThis.GAME_WIDTH !== 'undefined' ? globalThis.GAME_WIDTH : 1000;
@@ -701,6 +730,21 @@ function handleKeydown(event) {
   const key = event.key ? event.key.toLowerCase() : '';
   const hasModifier = !!(event.ctrlKey || event.metaKey || event.altKey);
 
+  // When hail modal is open, Escape or Enter closes it and other inputs are blocked
+  if (isHailing && !isGamePaused) {
+    if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
+      event.preventDefault();
+      closeHailModal();
+      return;
+    }
+    if (code === 'Enter' || code === 'NumpadEnter' || key === 'enter' || event.keyCode === 13) {
+      event.preventDefault();
+      activateHighlightedModalButton();
+      return;
+    }
+    return;
+  }
+
   // Escape or P pauses or unpauses the game equivalently
   if (
     code === 'Escape' || key === 'escape' || event.keyCode === 27 ||
@@ -808,6 +852,15 @@ function handleKeydown(event) {
     event.preventDefault();
     if (typeof onLandPressed === 'function') {
       onLandPressed();
+    }
+    return;
+  }
+
+  // The Y key hails the currently targeted ship
+  if (!hasModifier && (code === 'KeyY' || key === 'y' || event.keyCode === 89)) {
+    event.preventDefault();
+    if (typeof onHailPressed === 'function') {
+      onHailPressed();
     }
     return;
   }
@@ -5455,8 +5508,127 @@ function setup() {
     return true;
   }
 
+  function getHailDisposition(ship) {
+    if (!ship || !ship.data) return 'neutral';
+    if (doesShipConsiderHostile(ship, playerShip)) {
+      return 'hostile';
+    }
+    const npcFaction = getShipFactionName(ship);
+    const playerFaction = getShipFactionName(playerShip);
+    if (npcFaction) {
+      if (playerFaction && npcFaction === playerFaction) {
+        return 'friendly';
+      }
+      const playerRel = getLiveFactionRelation('Player', npcFaction);
+      if (playerRel && (playerRel.status === 'hero' || playerRel.status === 'member' || playerRel.status === 'respected')) {
+        return 'friendly';
+      }
+      if (playerFaction && npcFaction !== playerFaction) {
+        const factionRel = getLiveFactionRelation(npcFaction, playerFaction);
+        if (factionRel && factionRel.status === 'allies') {
+          return 'friendly';
+        }
+      }
+    }
+    return 'neutral';
+  }
+
+  function getHailMessage(ship, disposition) {
+    const resolved = disposition || getHailDisposition(ship);
+    if (resolved === 'hostile') {
+      return "Stay out of our sights, or we'll turn your hull to scrap!";
+    }
+    if (resolved === 'friendly') {
+      return 'Greetings, friend! Good to see a friendly transponder out here. Fly safe.';
+    }
+    return 'Greetings, captain. Clear skies and safe travels.';
+  }
+
+  function openHailModal(ship) {
+    if (!ship || !ship.data) return false;
+    isHailing = true;
+    currentHailedShip = ship;
+    for (const k in keyState) {
+      keyState[k] = false;
+    }
+
+    const disposition = getHailDisposition(ship);
+    const message = getHailMessage(ship, disposition);
+    const hull = ship.data.hull || {};
+    const hullName = hull.name || 'Unknown Vessel';
+    const hullClass = hull.hullClass || 'Starship';
+    const paint = ship.data.paint || NEUTRAL_PAINT;
+    const factionLabel = paint ? (paint.label || paint.name || 'Independent') : 'Independent';
+
+    const titleEl = document.getElementById('hail-ship-title');
+    const factionEl = document.getElementById('hail-faction-badge');
+    const classEl = document.getElementById('hail-ship-class');
+    const attitudeEl = document.getElementById('hail-attitude-badge');
+    const messageEl = document.getElementById('hail-message');
+
+    if (titleEl) titleEl.textContent = `${hullName} #${ship.data.id}`;
+    if (factionEl) {
+      factionEl.textContent = factionLabel;
+      if (factionEl.style && paint && paint.hex) {
+        factionEl.style.color = paint.hex;
+      }
+    }
+    if (classEl) classEl.textContent = hullClass;
+    if (attitudeEl) {
+      attitudeEl.textContent = disposition === 'hostile' ? 'Hostile' : (disposition === 'friendly' ? 'Friendly' : 'Neutral');
+      attitudeEl.className = `hail-attitude-badge attitude-${disposition}`;
+    }
+    if (messageEl) {
+      messageEl.textContent = message;
+      messageEl.className = `hail-message-box attitude-${disposition}`;
+    }
+
+    const previewCanvas = document.getElementById('hail-ship-preview-canvas');
+    if (previewCanvas && typeof previewCanvas.getContext === 'function') {
+      const pctx = previewCanvas.getContext('2d');
+      if (pctx) {
+        const pw = previewCanvas.width || 56;
+        const ph = previewCanvas.height || 56;
+        pctx.clearRect(0, 0, pw, ph);
+        if (ship.data.bakedCanvas && typeof pctx.drawImage === 'function') {
+          const bw = ship.data.bakedCanvas.width || 30;
+          const bh = ship.data.bakedCanvas.height || 30;
+          const scale = Math.min((pw - 10) / Math.max(1, bw), (ph - 10) / Math.max(1, bh), 2);
+          const dw = bw * scale;
+          const dh = bh * scale;
+          pctx.save();
+          if ('imageSmoothingEnabled' in pctx) pctx.imageSmoothingEnabled = false;
+          pctx.drawImage(ship.data.bakedCanvas, (pw - dw) / 2, (ph - dh) / 2, dw, dh);
+          pctx.restore();
+        }
+      }
+    }
+
+    const modal = document.getElementById('hail-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+    }
+    focusDefaultModalButton('hail-close-btn');
+    return true;
+  }
+
+  function hailTargetShip() {
+    if (isGamePaused || isLanded || isHailing) return false;
+    const target = getCurrentTarget();
+    if (!target || !target.data || target.data.isDestroyed) {
+      showGameNotification('No ship targeted to hail.');
+      return false;
+    }
+    if (target.data.isPlanet || target.data.isWormhole) {
+      showGameNotification('You can only hail ships.');
+      return false;
+    }
+    return openHailModal(target);
+  }
+
   onLandPressed = attemptLanding;
   onLaunchPressed = departPlanet;
+  onHailPressed = hailTargetShip;
   onPlanetTabRequested = setPlanetTab;
   onRefuelPressed = () => {
     if (activePlanetTab === 'overview' && currentLandedPlanet && currentLandedPlanet.data && currentLandedPlanet.data.settled) {
@@ -6460,6 +6632,21 @@ function setup() {
     });
   }
 
+  const hailModal = document.getElementById('hail-modal');
+  if (hailModal) {
+    hailModal.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    });
+  }
+
+  const hailCloseBtn = document.getElementById('hail-close-btn');
+  if (hailCloseBtn) {
+    hailCloseBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      closeHailModal();
+    });
+  }
+
   const playerStatusPanel = document.getElementById('player-status-panel');
   if (playerStatusPanel) {
     playerStatusPanel.addEventListener('click', (event) => {
@@ -6649,6 +6836,12 @@ function setup() {
       configurable: true,
     });
     window.onLandPressed = onLandPressed;
+    window.onHailPressed = onHailPressed;
+    window.hailTargetShip = hailTargetShip;
+    window.openHailModal = openHailModal;
+    window.closeHailModal = closeHailModal;
+    window.getHailDisposition = getHailDisposition;
+    window.getHailMessage = getHailMessage;
     window.pauseGame = pauseGame;
     window.unpauseGame = unpauseGame;
     window.togglePause = togglePause;
@@ -7535,7 +7728,7 @@ function setup() {
       }
       return;
     }
-    if (isLanded) return;
+    if (isLanded || isHailing) return;
 
     fpsTimer += delta;
     if (fpsTimer >= 15) {

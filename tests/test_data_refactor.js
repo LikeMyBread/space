@@ -52,7 +52,7 @@ const keybindingsModule = require('../data/keybindings.js');
 const { DEFAULT_KEYBINDINGS, GAME_KEYS, isBindingPressed, isEventMatch } = keybindingsModule;
 
 assert(DEFAULT_KEYBINDINGS, 'DEFAULT_KEYBINDINGS must be exported');
-const expectedActions = ['thrust', 'reverse', 'turnLeft', 'turnRight', 'fire', 'cycleTarget', 'selectNearestHostile', 'land', 'map', 'pause'];
+const expectedActions = ['thrust', 'reverse', 'turnLeft', 'turnRight', 'fire', 'cycleTarget', 'selectNearestHostile', 'land', 'hail', 'map', 'pause'];
 for (const action of expectedActions) {
   assert(DEFAULT_KEYBINDINGS[action], `DEFAULT_KEYBINDINGS must define action "${action}"`);
   assert(Array.isArray(DEFAULT_KEYBINDINGS[action].keys), `Action "${action}" must define keys array`);
