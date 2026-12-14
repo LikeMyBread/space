@@ -39,18 +39,18 @@
       name: 'Small Reactor',
       category: 'Power',
       mass: 180, // kg
-      energyGeneration: 100, // W (J/s)
+      energyGeneration: 200, // W (J/s)
       energyCapacity: 3000, // J (3 kJ)
-      description: 'Generates 100 W and holds 3 kJ.',
+      description: 'Generates 200 W and holds 3 kJ.',
     },
     medium_reactor: {
       id: 'medium_reactor',
       name: 'Medium Reactor',
       category: 'Power',
       mass: 600, // kg
-      energyGeneration: 500, // W (J/s)
+      energyGeneration: 1000, // W (J/s)
       energyCapacity: 80000, // J (80 kJ)
-      description: 'Generates 500 W and holds 80 kJ.',
+      description: 'Generates 1,000 W and holds 80 kJ.',
     },
     small_shield_generator: {
       id: 'small_shield_generator',
