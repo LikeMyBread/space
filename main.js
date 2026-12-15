@@ -3161,9 +3161,11 @@ function setup() {
         }
 
         const alpha = Math.min(1, s.data.shieldHitTimer / 0.25);
-        shieldGraphics.circle(s.sprite.x, s.sprite.y, r);
-        shieldGraphics.fill({ color: 0x38bdf8, alpha: 0.22 * alpha });
-        shieldGraphics.stroke({ width: 2, color: 0x38bdf8, alpha: 0.85 * alpha });
+        if (alpha > 0) {
+          shieldGraphics.circle(s.sprite.x, s.sprite.y, r);
+          shieldGraphics.fill({ color: 0x38bdf8, alpha: 0.22 * alpha });
+          shieldGraphics.stroke({ width: 2, color: 0x38bdf8, alpha: 0.85 * alpha });
+        }
       }
     }
   }
@@ -6740,6 +6742,7 @@ function setup() {
       configurable: true,
     });
     window.hitboxGraphics = hitboxGraphics;
+    window.shieldGraphics = shieldGraphics;
     window.updateHitboxGraphics = updateHitboxGraphics;
     Object.defineProperty(window, 'showPivots', {
       get: () => showPivots,
@@ -8123,13 +8126,6 @@ function setup() {
       }
     }
 
-    // Render active shield hit circles
-    updateShieldEffects(dtSec);
-    // Render hull hitboxes if enabled
-    updateHitboxGraphics();
-    // Render ship pivots if enabled
-    updatePivotGraphics();
-
     for (let i = ships.length - 1; i >= 0; i--) {
       const ship = ships[i];
       if (!ship || !ship.sprite || !ship.data || ship.data.isDestroyed) continue;
@@ -8581,7 +8577,10 @@ function setup() {
       }
     }
 
-    // Render tactical targeting brackets around current target in main view
+    // Render active shield hit circles, hitboxes, pivots, and targeting brackets AFTER all ships have moved for this frame
+    updateShieldEffects(dtSec);
+    updateHitboxGraphics();
+    updatePivotGraphics();
     updateTargetBracket();
 
     // Render tactical radar screen

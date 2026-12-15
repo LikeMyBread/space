@@ -688,4 +688,33 @@ assert.strictEqual(solShadow330.inRange, false, 'Shadow at 330px must be OUT of 
 
 console.log('✓ Weapon range calculations accurately add target hitbox radius (Delta 6px, Anvil 7px, Hammer 8px, Shadow 10px)');
 
+console.log('16. Testing shield hit graphic stays centered on moving ship (zero frame lag)...');
+const movingShip = buildShip(deltaHull);
+movingShip.sprite.position.set(400, 300);
+movingShip.data.vx = 120;
+movingShip.data.vy = -80;
+movingShip.data.shieldHitTimer = 0.25;
+movingShip.data.formationLeader = null;
+movingShip.data.isDisabled = false;
+movingShip.data.isDestroyed = false;
+global.window.playerShip.data.vx = 0;
+global.window.playerShip.data.vy = 0;
+global.window.ships.length = 0;
+global.window.ships.push(movingShip);
+
+global.window.shieldGraphics.commands.length = 0;
+const prevMoveX = movingShip.sprite.x;
+const prevMoveY = movingShip.sprite.y;
+gameLoopFn(5); // 5 ticks -> ship moves significantly during this frame
+
+assert(movingShip.sprite.x !== prevMoveX || movingShip.sprite.y !== prevMoveY, 'Moving ship must change position during gameLoop');
+const shieldCircles = global.window.shieldGraphics.commands.filter((c) => Array.isArray(c) && c[0] === 'circle');
+assert(shieldCircles.length >= 1, 'Shield circle must be drawn when shieldHitTimer > 0');
+const drawnCircle = shieldCircles[shieldCircles.length - 1];
+assert(
+  Math.abs(drawnCircle[1] - movingShip.sprite.x) < 1e-6 && Math.abs(drawnCircle[2] - movingShip.sprite.y) < 1e-6,
+  `Shield circle must be centered on post-movement ship (${movingShip.sprite.x}, ${movingShip.sprite.y}), got (${drawnCircle[1]}, ${drawnCircle[2]})`
+);
+console.log('✓ Shield graphic stays centered pixel-for-pixel on moving ship with zero frame lag');
+
 console.log('ALL TESTS PASSED SUCCESSFULLY! 🚀');
