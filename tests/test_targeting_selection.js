@@ -377,4 +377,61 @@ global.app.canvas.click({ clientX: 500, clientY: 450 });
 assert.notStrictEqual(global.window.getCurrentTarget().data.id, hostile1.data.id, 'Destroyed ship cannot be targeted');
 console.log('✓ Destroyed ships are properly excluded from selection');
 
+console.log('5. Testing Auto-switch to nearest hostile (or no target) when targeted ship is destroyed...');
+ships.length = 0;
+playerShip.sprite.position.set(500, 300);
+
+// Friendly ship very close (40px)
+const closeFriendly = buildShip(null, null, FACTION_PAINTS[0]); // Red (same as player)
+closeFriendly.sprite.position.set(500, 340);
+ships.push(closeFriendly);
+
+// Currently targeted hostile (100px)
+const targetEnemy = buildShip(null, null, FACTION_PAINTS[1]); // Blue (hostile to Red)
+targetEnemy.sprite.position.set(500, 400);
+ships.push(targetEnemy);
+
+// Farther hostile (300px)
+const farEnemy = buildShip(null, null, FACTION_PAINTS[1]);
+farEnemy.sprite.position.set(500, 600);
+ships.push(farEnemy);
+
+// Closer remaining hostile (180px)
+const nearEnemy = buildShip(null, null, FACTION_PAINTS[1]);
+nearEnemy.sprite.position.set(500, 480);
+ships.push(nearEnemy);
+
+// Destroying a non-targeted ship leaves current target unchanged
+global.window.currentTargetId = targetEnemy.data.id;
+global.window.destroyShip(farEnemy);
+assert.strictEqual(global.window.getCurrentTarget().data.id, targetEnemy.data.id,
+  'Destroying a non-targeted ship must not change the current target');
+
+// Add another far hostile so we have 2 hostiles remaining when targetEnemy dies
+const farEnemy2 = buildShip(null, null, FACTION_PAINTS[1]);
+farEnemy2.sprite.position.set(500, 700);
+ships.push(farEnemy2);
+
+// Destroy currently targeted hostile -> must automatically switch to nearest hostile (nearEnemy at 180px, NOT closeFriendly at 40px!)
+global.window.destroyShip(targetEnemy);
+assert.strictEqual(global.window.getCurrentTarget().data.id, nearEnemy.data.id,
+  'Destroying targeted ship must automatically switch to nearest hostile ship (nearEnemy), ignoring closer friendly');
+
+// Destroy nearEnemy -> must switch to remaining hostile (farEnemy2)
+global.window.destroyShip(nearEnemy);
+assert.strictEqual(global.window.getCurrentTarget().data.id, farEnemy2.data.id,
+  'Destroying next targeted hostile must switch to last remaining hostile (farEnemy2)');
+
+// Destroy last remaining hostile (farEnemy2) while closeFriendly and planets still exist -> must switch to NO target (null)!
+global.window.destroyShip(farEnemy2);
+assert.strictEqual(global.window.currentTargetId, null, 'currentTargetId must be null when no hostiles remain');
+assert.strictEqual(global.window.getCurrentTarget(), null, 'getCurrentTarget() must return null (no target) when no hostiles remain');
+global.window.drawTargetView();
+assert.strictEqual(global.window.getCurrentTarget(), null, 'Target must remain null after drawTargetView() when no hostiles remain');
+
+// Tab cycling from no target re-acquires a target normally
+global.window.cycleTarget(false);
+assert(global.window.getCurrentTarget() !== null, 'Cycling targets from no-target state must re-acquire a target');
+console.log('✓ Destroying targeted ship switches to nearest hostile, or clears to no target when no hostiles remain');
+
 console.log('\nALL TARGETING SELECTION TESTS PASSED SUCCESSFULLY! 🎯');

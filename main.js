@@ -3245,10 +3245,14 @@ function setup() {
       ships.splice(idx, 1);
     }
 
-    // If current target was destroyed, cycle to the next target
+    // If current target was destroyed, automatically switch to nearest hostile ship,
+    // or clear target to null if no hostile ships remain.
     if (currentTargetId === shipToDestroy.data.id) {
-      currentTargetId = null;
-      cycleTarget(false);
+      const nearestHostile = selectNearestHostile();
+      if (!nearestHostile) {
+        currentTargetId = null;
+        hasClearedTarget = true;
+      }
     }
 
     updateShipCount();
@@ -4596,6 +4600,7 @@ function setup() {
     const target = stellar[index];
     if (target && target.data) {
       currentTargetId = target.data.id;
+      hasClearedTarget = false;
       return target;
     }
     return null;
@@ -4607,18 +4612,34 @@ function setup() {
   }
 
   let currentTargetId = null;
+  let hasClearedTarget = false;
 
   function getCurrentTarget() {
+    if (hasClearedTarget && currentTargetId === null) {
+      return null;
+    }
     const all = getAllTargets();
     if (all.length === 0) return null;
     const found = all.find((s) => s.data.id === currentTargetId);
     if (found) return found;
+    const destroyedTarget = currentTargetId !== null
+      ? ships.find((s) => s && s.data && s.data.id === currentTargetId && s.data.isDestroyed)
+      : null;
+    if (destroyedTarget) {
+      const nearestHostile = selectNearestHostile();
+      if (nearestHostile) return nearestHostile;
+      currentTargetId = null;
+      hasClearedTarget = true;
+      return null;
+    }
     const shipList = getTargetableShips();
     if (shipList.length > 0) {
       currentTargetId = shipList[0].data.id;
+      hasClearedTarget = false;
       return shipList[0];
     }
     currentTargetId = all[0].data.id;
+    hasClearedTarget = false;
     return all[0];
   }
 
@@ -4634,6 +4655,7 @@ function setup() {
       nextIndex = (currentIndex + step + list.length) % list.length;
     }
     currentTargetId = list[nextIndex].data.id;
+    hasClearedTarget = false;
   }
 
   onTabPressed = cycleTarget;
@@ -4645,6 +4667,7 @@ function setup() {
     const nearest = findNearestHostile(playerShip, allCombatants);
     if (nearest && nearest.data) {
       currentTargetId = nearest.data.id;
+      hasClearedTarget = false;
     }
     return nearest;
   }
@@ -4752,6 +4775,7 @@ function setup() {
 
     if (closestShip && closestShip.data) {
       currentTargetId = closestShip.data.id;
+      hasClearedTarget = false;
     }
     return closestShip;
   }
@@ -4811,6 +4835,7 @@ function setup() {
 
     if (closestShip && closestShip.data) {
       currentTargetId = closestShip.data.id;
+      hasClearedTarget = false;
     }
     return closestShip;
   }
@@ -5419,6 +5444,7 @@ function setup() {
     }
 
     currentTargetId = null;
+    hasClearedTarget = false;
     getCurrentTarget();
     updateShipCount();
     updatePlayerStatusUI();
@@ -6709,9 +6735,13 @@ function setup() {
     window.getStrategyDisplayName = getStrategyDisplayName;
     window.getRandomCombatStrategy = getRandomCombatStrategy;
     window.handleShipHit = handleShipHit;
+    window.destroyShip = destroyShip;
     Object.defineProperty(window, 'currentTargetId', {
       get: () => currentTargetId,
-      set: (val) => { currentTargetId = val; },
+      set: (val) => {
+        currentTargetId = val;
+        hasClearedTarget = (val === null);
+      },
       configurable: true,
     });
     Object.defineProperty(window, 'isGodMode', {
