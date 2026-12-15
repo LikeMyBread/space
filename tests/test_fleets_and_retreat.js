@@ -542,7 +542,41 @@ function runTests() {
     updateNpcCombat(lone, 1, 1 / 60, pair);
     assert.strictEqual(lone.data.isRetreating, false, 'Lone ship exits energy retreat once energy > 75%');
     assert.strictEqual(lone.data.aiState, 'COMBAT', 'Lone ship returns to COMBAT');
-    console.log("✓ All combat strategies (turn_fight, joust, standoff) retreat when out of weapon energy and re-engage only above 75% energy");
+
+    // 8c. RECHARGING ship near leader must use real Newtonian turning & thrusters (never magically match velocity sideways!)
+    const turboEng = ENGINES_DATA.find((e) => e.name === 'turbo_thruster');
+    const recLeader = buildShip(hammerHull, turboEng, bluePaint);
+    const recWing = buildShip(hammerHull, turboEng, bluePaint);
+    const recFoe = buildShip(hammerHull, turboEng, redPaint);
+    const recList = [recLeader, recWing, recFoe];
+    recLeader.data.formationLeader = null;
+    recWing.data.formationLeader = recLeader;
+    recLeader.sprite.position.set(100, 100);
+    recLeader.data.vx = 40; // leader moving East
+    recLeader.data.vy = 0;
+    recWing.sprite.position.set(140, 100); // within FORMATION_DISTANCE (40px <= 100px)
+    recWing.sprite.rotation = 0; // facing North (90 deg off East thrust vector!)
+    recWing.data.vx = 0;
+    recWing.data.vy = 0;
+    recWing.data.isRetreating = true;
+    recWing.data.isEnergyRetreating = true;
+    recWing.data.energy = 500; // <= 75% -> RECHARGING
+
+    updateNpcCombat(recWing, 1, 1 / 60, recList);
+    assert.strictEqual(recWing.data.strategySubState, 'RECHARGING', 'Wingman close to leader with low energy must be RECHARGING');
+    assert(recWing.sprite.rotation > 0, 'RECHARGING wingman must turn clockwise toward East thrust vector');
+    assert.strictEqual(recWing.data.vx, 0, 'Misaligned RECHARGING wingman must NOT magically accelerate East without turning');
+    assert.strictEqual(recWing.data.vy, 0, 'Misaligned RECHARGING wingman must NOT magically accelerate North/South');
+    assert.strictEqual(recWing.data.engineLitSprite.visible, false, 'Engines must stay OFF while turning to align');
+
+    // Once aligned East (Math.PI / 2), wingman fires real forward thruster along East heading
+    recWing.sprite.rotation = Math.PI / 2;
+    updateNpcCombat(recWing, 1, 1 / 60, recList);
+    assert(recWing.data.vx > 0, 'Aligned RECHARGING wingman must accelerate East using forward thruster');
+    assert(Math.abs(recWing.data.vy) < 1e-6, 'Aligned East thrust must only apply along ship heading');
+    assert.strictEqual(recWing.data.engineLitSprite.visible, true, 'Aligned RECHARGING wingman must show forward thruster flame');
+
+    console.log("✓ All combat strategies (turn_fight, joust, standoff) retreat when out of weapon energy, use real Newtonian thrusters while recharging, and re-engage only above 75% energy");
   }
 
   console.log("\n=== 9. Ship Leader Cannot Be Hostile ===");

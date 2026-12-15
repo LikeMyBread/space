@@ -3883,26 +3883,60 @@ function setup() {
           shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
+          updateShipEngineVisuals(ship);
           return;
         } else {
-          // Close to leader while still waiting for energy to recharge above 75%: hold near leader without engaging
+          // Close to leader while still waiting for energy to recharge above 75%:
+          // match leader velocity using real Newtonian turning and forward/reverse thrusters (no magic forces).
           shipData.aiState = 'RETREAT';
           shipData.strategySubState = 'RECHARGING';
           const dvx = (leader.data.vx || 0) - shipData.vx;
           const dvy = (leader.data.vy || 0) - shipData.vy;
           const dvMag = Math.hypot(dvx, dvy);
-          if (dvMag > 1) {
-            const step = Math.min(dvMax, dvMag);
-            const clamped = checkSpeed(shipData.vx + (dvx / dvMag) * step, shipData.vy + (dvy / dvMag) * step, maxSpeed);
-            shipData.vx = clamped.vx;
-            shipData.vy = clamped.vy;
-          }
           if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
           if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+
+          if (dvMag > 1) {
+            const thrustAngle = Math.PI / 2 + Math.atan2(dvy, dvx);
+            const fwdDiff = normalizeAngle(thrustAngle - shipSprite.rotation);
+            const canReverse = !!(shipData.engine && shipData.engine.reversible);
+            const revAngle = normalizeAngle(thrustAngle + Math.PI);
+            const revDiff = normalizeAngle(revAngle - shipSprite.rotation);
+            const useReverse = canReverse && Math.abs(revDiff) < Math.abs(fwdDiff);
+
+            const desiredAngle = useReverse ? revAngle : thrustAngle;
+            const angleDiff = normalizeAngle(desiredAngle - shipSprite.rotation);
+            shipSprite.rotation = normalizeAngle(shipSprite.rotation + Math.max(-TURN_RATE, Math.min(TURN_RATE, angleDiff)));
+
+            if (Math.abs(angleDiff) < 0.35) {
+              const fwdX = Math.sin(shipSprite.rotation);
+              const fwdY = -Math.cos(shipSprite.rotation);
+              if (useReverse) {
+                const proj = -(dvx * fwdX + dvy * fwdY);
+                if (proj > 0) {
+                  const step = Math.min(dvMax, proj);
+                  const clamped = checkSpeed(shipData.vx - step * fwdX, shipData.vy - step * fwdY, maxSpeed);
+                  shipData.vx = clamped.vx;
+                  shipData.vy = clamped.vy;
+                  if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = true;
+                }
+              } else {
+                const proj = dvx * fwdX + dvy * fwdY;
+                if (proj > 0) {
+                  const step = Math.min(dvMax, proj);
+                  const clamped = checkSpeed(shipData.vx + step * fwdX, shipData.vy + step * fwdY, maxSpeed);
+                  shipData.vx = clamped.vx;
+                  shipData.vy = clamped.vy;
+                  if (shipData.engineLitSprite) shipData.engineLitSprite.visible = true;
+                }
+              }
+            }
+          }
 
           shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
+          updateShipEngineVisuals(ship);
           return;
         }
       } else {
