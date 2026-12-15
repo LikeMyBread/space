@@ -16,6 +16,7 @@ const requiredIds = [
   'pause-ship-faction',
   'pause-ship-hull-type',
   'pause-ship-hull-class',
+  'pause-ship-hardpoints',
   'pause-ship-speed',
   'pause-ship-thrust',
   'pause-ship-accel',
@@ -327,6 +328,18 @@ bodySelectEl.dispatch('change');
 
 assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Hammer');
 assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Heavy Fighter');
+assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '4× Light');
+
+// Verify Avocado displays Light Turret hardpoint in Ship tab
+bodySelectEl.value = 'Avocado';
+bodySelectEl.dispatch('change');
+assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Avocado');
+assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Utility');
+assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '1× Light Turret');
+
+// Switch back to Hammer for remaining assertions
+bodySelectEl.value = 'Hammer';
+bodySelectEl.dispatch('change');
 const hammerOutfits = global.window.getShipOutfitsList(playerShip);
 const hammerWeapon = hammerOutfits.find((o) => o.name === 'Light Blaster');
 assert(hammerWeapon && hammerWeapon.quantity === 4, 'Hammer should list Light Blaster ×4');

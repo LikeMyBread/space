@@ -16,9 +16,22 @@
     module.exports = exported;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
+  const HARDPOINT_RATINGS = {
+    LIGHT: 'Light',
+    LIGHT_TURRET: 'Light Turret',
+  };
+
+  const WEAPON_MOUNT_TYPES = {
+    FIXED: 'fixed',
+    TURRET: 'turret',
+  };
+
   const WEAPONS_DATA = {
     light_blaster: {
       name: 'Light Blaster',
+      rating: HARDPOINT_RATINGS.LIGHT, // Light class weapon
+      mountType: WEAPON_MOUNT_TYPES.FIXED, // 'fixed' or 'turret'
+      isTurret: false,
       damage: 4,
       img: 'img/weapons/Blaster.png',
       size: 0,
@@ -41,7 +54,46 @@
     },
   };
 
+  /**
+   * Returns true if a weapon is compatible with a given hull hardpoint.
+   * - 'Light' hardpoints can only mount Light fixed weapons.
+   * - 'Light Turret' hardpoints can mount either Light fixed or Light turreted weapons.
+   */
+  function canMountWeaponOnHardpoint(weapon, hardpoint) {
+    if (!weapon || !hardpoint) return false;
+    const hpRating = hardpoint.rating || (hardpoint.allowsTurret ? HARDPOINT_RATINGS.LIGHT_TURRET : HARDPOINT_RATINGS.LIGHT);
+    const weaponRating = weapon.rating || (weapon.size === 0 ? HARDPOINT_RATINGS.LIGHT : null);
+    const isTurretWeapon = weapon.mountType === WEAPON_MOUNT_TYPES.TURRET || weapon.isTurret === true;
+
+    if (hpRating === HARDPOINT_RATINGS.LIGHT_TURRET) {
+      return weaponRating === HARDPOINT_RATINGS.LIGHT;
+    }
+    if (hpRating === HARDPOINT_RATINGS.LIGHT) {
+      return weaponRating === HARDPOINT_RATINGS.LIGHT && !isTurretWeapon;
+    }
+    return false;
+  }
+
+  /**
+   * Lists the weapon mount categories accepted by a hardpoint.
+   */
+  function getHardpointSupportedWeaponTypes(hardpoint) {
+    if (!hardpoint) return [];
+    const hpRating = hardpoint.rating || (hardpoint.allowsTurret ? HARDPOINT_RATINGS.LIGHT_TURRET : HARDPOINT_RATINGS.LIGHT);
+    if (hpRating === HARDPOINT_RATINGS.LIGHT_TURRET) {
+      return ['Light Fixed', 'Light Turret'];
+    }
+    if (hpRating === HARDPOINT_RATINGS.LIGHT) {
+      return ['Light Fixed'];
+    }
+    return [];
+  }
+
   return {
+    HARDPOINT_RATINGS,
+    WEAPON_MOUNT_TYPES,
     WEAPONS_DATA,
+    canMountWeaponOnHardpoint,
+    getHardpointSupportedWeaponTypes,
   };
 });

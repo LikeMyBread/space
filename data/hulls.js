@@ -40,6 +40,9 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 15, y: 17 },
         },
@@ -68,6 +71,9 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light Turret',
+          allowsTurret: true,
+          allowedWeaponTypes: ['fixed', 'turret'],
           onTop: true,
           location: { x: 15, y: 20 },
         },
@@ -97,11 +103,17 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: true,
           location: { x: 12, y: 8 },
         },
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: true,
           location: { x: 20, y: 8 },
         },
@@ -128,11 +140,17 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 4, y: 11 },
         },
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 27, y: 11 },
         },
@@ -159,6 +177,9 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 14, y: 16 },
         },
@@ -187,21 +208,33 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 6, y: 9 },
         },
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 11, y: 8 },
         },
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 20, y: 8 },
         },
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 25, y: 9 },
         },
@@ -230,6 +263,9 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 9, y: 12 },
         },
@@ -259,11 +295,17 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 14, y: 8 },
         },
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 17, y: 8 },
         },
@@ -292,6 +334,9 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 8, y: 15 },
         },
@@ -320,6 +365,9 @@
       hardpoints: [
         {
           size: 0,
+          rating: 'Light',
+          allowsTurret: false,
+          allowedWeaponTypes: ['fixed'],
           onTop: false,
           location: { x: 15, y: 14 },
         },

@@ -92,8 +92,20 @@ assert.strictEqual(hammerHull.armor, 100, 'Hammer must have 100 armor');
 assert.strictEqual(boatHull.armor, 40, 'Boat must have 40 armor');
 for (const hull of HULLS_DATA) {
   assert(typeof hull.hullClass === 'string' && hull.hullClass.trim().length > 0, `Hull ${hull.name} must define a non-empty hullClass`);
+  assert(Array.isArray(hull.hardpoints) && hull.hardpoints.length > 0, `Hull ${hull.name} must define hardpoints`);
+  for (const hp of hull.hardpoints) {
+    if (hull.name === 'Avocado') {
+      assert.strictEqual(hp.rating, 'Light Turret', 'Avocado hardpoint must be rated "Light Turret"');
+      assert.strictEqual(hp.allowsTurret, true, 'Avocado Light Turret hardpoint must allow turrets');
+      assert.deepStrictEqual(hp.allowedWeaponTypes, ['fixed', 'turret'], 'Avocado hardpoint must accept fixed and turret weapons');
+    } else {
+      assert.strictEqual(hp.rating, 'Light', `${hull.name} hardpoint must be rated "Light"`);
+      assert.strictEqual(hp.allowsTurret, false, `${hull.name} Light hardpoint must not allow turrets`);
+      assert.deepStrictEqual(hp.allowedWeaponTypes, ['fixed'], `${hull.name} Light hardpoint must only accept fixed weapons`);
+    }
+  }
 }
-console.log('✓ data/hulls.js exports complete hull specifications');
+console.log('✓ data/hulls.js exports complete hull specifications and hardpoint ratings (Light vs Light Turret)');
 
 // 5. Test engines.js
 const enginesModule = require('../data/engines.js');
@@ -108,9 +120,29 @@ console.log('✓ data/engines.js exports engine specifications');
 
 // 6. Test weapons.js
 const weaponsModule = require('../data/weapons.js');
-const { WEAPONS_DATA } = weaponsModule;
+const { WEAPONS_DATA, HARDPOINT_RATINGS, WEAPON_MOUNT_TYPES, canMountWeaponOnHardpoint, getHardpointSupportedWeaponTypes } = weaponsModule;
 assert(WEAPONS_DATA && WEAPONS_DATA.light_blaster, 'WEAPONS_DATA must define light_blaster');
+assert.strictEqual(WEAPONS_DATA.light_blaster.rating, HARDPOINT_RATINGS.LIGHT, 'Light blaster must have Light rating');
+assert.strictEqual(WEAPONS_DATA.light_blaster.mountType, WEAPON_MOUNT_TYPES.FIXED, 'Light blaster must be a fixed weapon');
+assert.strictEqual(WEAPONS_DATA.light_blaster.isTurret, false, 'Light blaster isTurret must be false');
 assert.strictEqual(WEAPONS_DATA.light_blaster.damage, 4, 'Light blaster base damage must be 4');
+
+// Verify hardpoint compatibility rules
+const lightHp = HULLS_DATA.find((h) => h.name === 'Anvil').hardpoints[0];
+const lightTurretHp = HULLS_DATA.find((h) => h.name === 'Avocado').hardpoints[0];
+const mockLightTurretWeapon = { name: 'Light Blaster Turret', rating: 'Light', mountType: 'turret', isTurret: true, size: 0 };
+const mockMediumFixedWeapon = { name: 'Medium Blaster', rating: 'Medium', mountType: 'fixed', isTurret: false, size: 1 };
+
+assert.strictEqual(canMountWeaponOnHardpoint(WEAPONS_DATA.light_blaster, lightHp), true, 'Light hardpoint must accept Light fixed weapon');
+assert.strictEqual(canMountWeaponOnHardpoint(mockLightTurretWeapon, lightHp), false, 'Light hardpoint must REJECT Light turreted weapon');
+assert.strictEqual(canMountWeaponOnHardpoint(mockMediumFixedWeapon, lightHp), false, 'Light hardpoint must REJECT Medium weapon');
+
+assert.strictEqual(canMountWeaponOnHardpoint(WEAPONS_DATA.light_blaster, lightTurretHp), true, 'Light Turret hardpoint must accept Light fixed weapon');
+assert.strictEqual(canMountWeaponOnHardpoint(mockLightTurretWeapon, lightTurretHp), true, 'Light Turret hardpoint must accept Light turreted weapon');
+assert.strictEqual(canMountWeaponOnHardpoint(mockMediumFixedWeapon, lightTurretHp), false, 'Light Turret hardpoint must REJECT Medium weapon');
+
+assert.deepStrictEqual(getHardpointSupportedWeaponTypes(lightHp), ['Light Fixed']);
+assert.deepStrictEqual(getHardpointSupportedWeaponTypes(lightTurretHp), ['Light Fixed', 'Light Turret']);
 assert.strictEqual(WEAPONS_DATA.light_blaster.energyCost, 200, 'Light blaster energyCost must be 200 J');
 assert.strictEqual(WEAPONS_DATA.light_blaster.projectile.damage, 4, 'Light blaster projectile damage must be 4');
 assert.strictEqual(WEAPONS_DATA.light_blaster.inaccuracy, 2, 'Light blaster inaccuracy must be 2 degrees');

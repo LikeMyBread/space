@@ -53,6 +53,8 @@
     OUTFIT_DISPLAY_ORDER: (typeof globalThis !== 'undefined' && globalThis.OUTFIT_DISPLAY_ORDER) || [],
     HULLS_DATA: (typeof globalThis !== 'undefined' && globalThis.HULLS_DATA) || [],
     ENGINES_DATA: (typeof globalThis !== 'undefined' && globalThis.ENGINES_DATA) || [],
+    HARDPOINT_RATINGS: (typeof globalThis !== 'undefined' && globalThis.HARDPOINT_RATINGS) || {},
+    WEAPON_MOUNT_TYPES: (typeof globalThis !== 'undefined' && globalThis.WEAPON_MOUNT_TYPES) || {},
     WEAPONS_DATA: (typeof globalThis !== 'undefined' && globalThis.WEAPONS_DATA) || {},
     GOODS_DATA: (typeof globalThis !== 'undefined' && globalThis.GOODS_DATA) || [],
     PLANETS_DATA: (typeof globalThis !== 'undefined' && globalThis.PLANETS_DATA) || [],

@@ -954,6 +954,55 @@ const _importedGetGoodById = (typeof globalThis.getGoodById === 'function') ? gl
 const _importedGetGalacticPriceRating = (typeof globalThis.getGalacticPriceRating === 'function') ? globalThis.getGalacticPriceRating : null;
 const _importedGetOutfitById = (typeof globalThis.getOutfitById === 'function') ? globalThis.getOutfitById : null;
 const _importedComputeOutfitsStats = (typeof globalThis.computeOutfitsStats === 'function') ? globalThis.computeOutfitsStats : null;
+const _importedCanMountWeaponOnHardpoint = (typeof globalThis.canMountWeaponOnHardpoint === 'function') ? globalThis.canMountWeaponOnHardpoint : null;
+const _importedGetHardpointSupportedWeaponTypes = (typeof globalThis.getHardpointSupportedWeaponTypes === 'function') ? globalThis.getHardpointSupportedWeaponTypes : null;
+const HARDPOINT_RATINGS = (typeof globalThis.HARDPOINT_RATINGS !== 'undefined')
+  ? globalThis.HARDPOINT_RATINGS
+  : { LIGHT: 'Light', LIGHT_TURRET: 'Light Turret' };
+const WEAPON_MOUNT_TYPES = (typeof globalThis.WEAPON_MOUNT_TYPES !== 'undefined')
+  ? globalThis.WEAPON_MOUNT_TYPES
+  : { FIXED: 'fixed', TURRET: 'turret' };
+
+function canMountWeaponOnHardpointLocal(weapon, hardpoint) {
+  if (_importedCanMountWeaponOnHardpoint && _importedCanMountWeaponOnHardpoint !== canMountWeaponOnHardpointLocal) {
+    return _importedCanMountWeaponOnHardpoint(weapon, hardpoint);
+  }
+  if (!weapon || !hardpoint) return false;
+  const hpRating = hardpoint.rating || (hardpoint.allowsTurret ? HARDPOINT_RATINGS.LIGHT_TURRET : HARDPOINT_RATINGS.LIGHT);
+  const weaponRating = weapon.rating || (weapon.size === 0 ? HARDPOINT_RATINGS.LIGHT : null);
+  const isTurretWeapon = weapon.mountType === WEAPON_MOUNT_TYPES.TURRET || weapon.isTurret === true;
+  if (hpRating === HARDPOINT_RATINGS.LIGHT_TURRET) {
+    return weaponRating === HARDPOINT_RATINGS.LIGHT;
+  }
+  if (hpRating === HARDPOINT_RATINGS.LIGHT) {
+    return weaponRating === HARDPOINT_RATINGS.LIGHT && !isTurretWeapon;
+  }
+  return false;
+}
+
+function getHardpointSupportedWeaponTypesLocal(hardpoint) {
+  if (_importedGetHardpointSupportedWeaponTypes && _importedGetHardpointSupportedWeaponTypes !== getHardpointSupportedWeaponTypesLocal) {
+    return _importedGetHardpointSupportedWeaponTypes(hardpoint);
+  }
+  if (!hardpoint) return [];
+  const hpRating = hardpoint.rating || (hardpoint.allowsTurret ? HARDPOINT_RATINGS.LIGHT_TURRET : HARDPOINT_RATINGS.LIGHT);
+  if (hpRating === HARDPOINT_RATINGS.LIGHT_TURRET) return ['Light Fixed', 'Light Turret'];
+  if (hpRating === HARDPOINT_RATINGS.LIGHT) return ['Light Fixed'];
+  return [];
+}
+
+function formatHullHardpointsSummary(hull) {
+  if (!hull || !Array.isArray(hull.hardpoints) || hull.hardpoints.length === 0) return 'None';
+  const counts = new Map();
+  for (let i = 0; i < hull.hardpoints.length; i++) {
+    const hp = hull.hardpoints[i];
+    const rating = (hp && hp.rating) || HARDPOINT_RATINGS.LIGHT;
+    counts.set(rating, (counts.get(rating) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([rating, count]) => `${count}× ${rating}`)
+    .join(', ');
+}
 
 function getOutfitByIdLocal(id) {
   if (_importedGetOutfitById && _importedGetOutfitById !== getOutfitByIdLocal) {
@@ -1626,12 +1675,13 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
   const engineData = engineChoice || randomChoice(ENGINES_DATA);
   const paintColor = paintChoice || randomChoice(FACTION_PAINTS);
 
-  // Default weapon setup: Light Blaster attached to each hardpoint on the hull
-  const weapons = weaponsChoice || hull.hardpoints.map((hp) => ({
+  // Default weapon setup: Light Blaster attached to each compatible hardpoint on the hull
+  const rawWeapons = weaponsChoice || hull.hardpoints.map((hp) => ({
     weapon: WEAPONS_DATA.light_blaster,
     hardpoint: hp,
     lastFired: -Infinity,
   }));
+  const weapons = rawWeapons.filter((slot) => slot && canMountWeaponOnHardpointLocal(slot.weapon, slot.hardpoint));
 
   // Default outfits installed for this hull (Jump Drive, Jump Fuel Cells, Reactor, Shield Generator)
   const outfits = outfitsChoice ? { ...outfitsChoice } : getDefaultOutfitsForHull(hull);
@@ -4398,12 +4448,14 @@ function setup() {
     }
     if (hull) {
       playerShip.data.hull = hull;
-      // Re-assign default weapons to all hardpoints of the new hull
-      playerShip.data.weapons = hull.hardpoints.map((hp) => ({
-        weapon: WEAPONS_DATA.light_blaster,
-        hardpoint: hp,
-        lastFired: -Infinity,
-      }));
+      // Re-assign default weapons to all compatible hardpoints of the new hull
+      playerShip.data.weapons = hull.hardpoints
+        .filter((hp) => canMountWeaponOnHardpointLocal(WEAPONS_DATA.light_blaster, hp))
+        .map((hp) => ({
+          weapon: WEAPONS_DATA.light_blaster,
+          hardpoint: hp,
+          lastFired: -Infinity,
+        }));
       const newMaxArmor = hull.armor != null ? hull.armor : 10;
       const prevMaxArmor = playerShip.data.maxHullHealth || playerShip.data.maxArmor || 10;
       const prevHealth = playerShip.data.hullHealth != null ? playerShip.data.hullHealth : prevMaxArmor;
@@ -6263,6 +6315,7 @@ function setup() {
     const factionEl = document.getElementById('pause-ship-faction');
     const hullTypeEl = document.getElementById('pause-ship-hull-type');
     const hullClassEl = document.getElementById('pause-ship-hull-class');
+    const hardpointsEl = document.getElementById('pause-ship-hardpoints');
     const speedEl = document.getElementById('pause-ship-speed');
     const thrustEl = document.getElementById('pause-ship-thrust');
     const accelEl = document.getElementById('pause-ship-accel');
@@ -6282,6 +6335,7 @@ function setup() {
     }
     if (hullTypeEl) hullTypeEl.textContent = hullType;
     if (hullClassEl) hullClassEl.textContent = hullClass;
+    if (hardpointsEl) hardpointsEl.textContent = formatHullHardpointsSummary(hull);
     if (speedEl) speedEl.textContent = `${maxSpeed} px/s`;
     if (thrustEl) thrustEl.textContent = `${totalThrust} kN thrust`;
     if (accelEl) accelEl.textContent = `${accelVal.toFixed(1)} px/s²`;
@@ -6925,6 +6979,11 @@ function setup() {
     window.HULLS_DATA = HULLS_DATA;
     window.ENGINES_DATA = ENGINES_DATA;
     window.WEAPONS_DATA = WEAPONS_DATA;
+    window.HARDPOINT_RATINGS = HARDPOINT_RATINGS;
+    window.WEAPON_MOUNT_TYPES = WEAPON_MOUNT_TYPES;
+    window.canMountWeaponOnHardpoint = canMountWeaponOnHardpointLocal;
+    window.getHardpointSupportedWeaponTypes = getHardpointSupportedWeaponTypesLocal;
+    window.formatHullHardpointsSummary = formatHullHardpointsSummary;
     window.OUTFITS_DATA = OUTFITS_DATA;
     window.getOutfitById = getOutfitByIdLocal;
     window.computeOutfitsStats = computeOutfitsStatsLocal;
