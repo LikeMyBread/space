@@ -2191,10 +2191,35 @@ function getProjectileEffectiveDamage(proj, now) {
   return Math.max(0, baseDmg * fadeFactor - absorbed);
 }
 
-function spawnProjectile(ship, weaponSlot) {
+let _getShipSelectedTargetFn = null;
+
+function getShipSelectedTarget(ship) {
+  if (!ship || !ship.data) return null;
+  if (typeof _getShipSelectedTargetFn === 'function') {
+    return _getShipSelectedTargetFn(ship);
+  }
+  const t = ship.data.combatTarget || null;
+  if (!t || !t.data || t.data.isDestroyed || t.data.isPlanet || t.data.isWormhole) {
+    return null;
+  }
+  return t;
+}
+
+function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
   const weapon = weaponSlot.weapon;
   const hardpoint = weaponSlot.hardpoint;
   const projData = weapon.projectile;
+
+  // Record the target the parent ship had selected at the moment of firing
+  const rawTarget = selectedTargetOverride !== undefined
+    ? selectedTargetOverride
+    : getShipSelectedTarget(ship);
+  const firedTarget = (rawTarget && rawTarget.data && !rawTarget.data.isPlanet && !rawTarget.data.isWormhole)
+    ? rawTarget
+    : null;
+  const firedTargetId = (firedTarget && firedTarget.data && firedTarget.data.id != null)
+    ? firedTarget.data.id
+    : null;
 
   const hullRotation = ship.sprite.rotation;
   const cosHull = Math.cos(hullRotation);
@@ -2299,6 +2324,9 @@ function spawnProjectile(ship, weaponSlot) {
       parentShip: ship,
       ship: ship,
       parent: ship,
+      target: firedTarget,
+      targetShip: firedTarget,
+      targetShipId: firedTargetId,
       originTime,
       baseLifetime,
       lifetime: projectileLifetime,
@@ -2352,6 +2380,9 @@ function spawnProjectile(ship, weaponSlot) {
       parentShip: ship,
       ship: ship,
       parent: ship,
+      target: firedTarget,
+      targetShip: firedTarget,
+      targetShipId: firedTargetId,
       originTime,
       baseLifetime,
       lifetime: projectileLifetime,
@@ -2432,6 +2463,7 @@ function fireShipWeapons(ship, options = {}) {
   const turretsOnly = !!(options && options.turretsOnly);
   const fixedOnly = !!(options && options.fixedOnly);
   const requireTurretInRange = !!(options && options.requireTurretInRange);
+  const targetOverride = (options && options.target !== undefined) ? options.target : undefined;
 
   for (const group of groups) {
     const count = group.slots.length;
@@ -2471,7 +2503,7 @@ function fireShipWeapons(ship, options = {}) {
         slot.lastFired = now;
         group.lastFired = now;
         group.nextIndex = (group.nextIndex + 1) % count;
-        spawnProjectile(ship, slot);
+        spawnProjectile(ship, slot, targetOverride);
       }
     }
   }
@@ -3719,6 +3751,81 @@ function setup() {
 
   _doesShipConsiderHostileFn = doesShipConsiderHostile;
 
+  _getShipSelectedTargetFn = (ship) => {
+    if (!ship || !ship.data) return null;
+    let t = null;
+    if (ship === playerShip) {
+      t = getCurrentTarget();
+    } else {
+      t = ship.data.combatTarget || null;
+    }
+    if (!t || !t.data || t.data.isDestroyed || t.data.isPlanet || t.data.isWormhole) {
+      return null;
+    }
+    return t;
+  };
+
+  function areShipsSameOrAlliedFaction(shipA, shipB) {
+    if (!shipA || !shipB || shipA === shipB || !shipA.data || !shipB.data) return false;
+    const factionA = getShipFactionName(shipA);
+    const factionB = getShipFactionName(shipB);
+
+    if (factionA && factionB) {
+      if (factionA === factionB) return true;
+      const rel = getLiveFactionRelation(factionA, factionB);
+      return !!(rel && rel.status === 'allies');
+    }
+
+    // If one ship is a Neutral-painted player with Member/Hero standing in the other ship's faction
+    if (shipA === playerShip || shipB === playerShip) {
+      const npcFaction = shipA === playerShip ? factionB : factionA;
+      if (npcFaction) {
+        const playerRel = getLiveFactionRelation('Player', npcFaction);
+        if (playerRel && (playerRel.status === 'member' || playerRel.status === 'hero')) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  function canProjectileHitShip(proj, targetShip, allShips) {
+    if (!proj || !targetShip || !targetShip.data || targetShip.data.isDestroyed) return false;
+    if (targetShip.data.id === proj.shipId) return false; // Never hit firing ship
+
+    const parentShip = proj.parentShip || proj.ship || proj.parent
+      || (Array.isArray(allShips) ? allShips.find((s) => s && s.data && s.data.id === proj.shipId) : null);
+
+    if (!parentShip || !parentShip.data) return true;
+    if (parentShip === targetShip) return false;
+
+    // Allow targeted friendly fire if this ship was selected by the parent at firing time
+    if (
+      proj.target === targetShip ||
+      proj.targetShip === targetShip ||
+      (proj.targetShipId != null && targetShip.data.id === proj.targetShipId)
+    ) {
+      return true;
+    }
+
+    // Hostile ships can always be hit regardless of faction
+    if (
+      areShipsHostile(parentShip, targetShip) ||
+      doesShipConsiderHostile(parentShip, targetShip) ||
+      doesShipConsiderHostile(targetShip, parentShip)
+    ) {
+      return true;
+    }
+
+    // Friendly fire avoidance: pass over same-faction and allied-faction ships
+    if (areShipsSameOrAlliedFaction(parentShip, targetShip)) {
+      return false;
+    }
+
+    return true;
+  }
+
   function provokeFactionAndAllies(targetShip, allShipsList) {
     if (!targetShip || !targetShip.data) return;
     targetShip.data.hostileToPlayer = true;
@@ -3935,10 +4042,10 @@ function setup() {
     // Only fire fixed weapons here if there is a valid ballistic intercept solution (or target is point-blank);
     // turreted weapons track target intercept and fire whenever in range regardless of hull alignment.
     if (inRange && (interceptTime > 0 || !interceptTime) && (remainingDiff < 0.85 || Math.abs(angleDiff) < 0.85)) {
-      fireShipWeapons(ship, { fixedOnly: true });
+      fireShipWeapons(ship, { fixedOnly: true, target });
     }
     updateShipTurrets(ship, target);
-    fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true });
+    fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true, target });
     return { aimAngle, angleDiff, inRange, interceptTime, maxRange };
   }
 
@@ -4391,7 +4498,7 @@ function setup() {
             const { aimAngle, inRange: leadInRange, interceptTime } = getLeadSolution(ship, target);
             const aimDiff = Math.abs(normalizeAngle(aimAngle - shipSprite.rotation));
             if (leadInRange && (interceptTime > 0 || !interceptTime) && aimDiff < 0.75) {
-              fireShipWeapons(ship, { fixedOnly: true });
+              fireShipWeapons(ship, { fixedOnly: true, target });
             }
           }
         }
@@ -4590,14 +4697,14 @@ function setup() {
         const { aimAngle, inRange: leadInRange, interceptTime } = getLeadSolution(ship, target, JOUST_ATTACK_RANGE_MULT);
         const aimDiff = Math.abs(normalizeAngle(aimAngle - shipSprite.rotation));
         if (leadInRange && (interceptTime > 0 || !interceptTime) && aimDiff < 0.75) {
-          fireShipWeapons(ship, { fixedOnly: true });
+          fireShipWeapons(ship, { fixedOnly: true, target });
         }
       }
     }
 
     // Track target intercept continuously with any mounted turrets and fire only once in range
     updateShipTurrets(ship, target);
-    fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true });
+    fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true, target });
 
     const clampedSpeed = checkSpeed(shipData.vx, shipData.vy, maxSpeed);
     shipData.vx = clampedSpeed.vx;
@@ -6959,6 +7066,9 @@ function setup() {
     window.hasShipRecoveredEnergy = hasShipRecoveredEnergy;
     window.findNearestHostile = findNearestHostile;
     window.areShipsHostile = areShipsHostile;
+    window.areShipsSameOrAlliedFaction = areShipsSameOrAlliedFaction;
+    window.canProjectileHitShip = canProjectileHitShip;
+    window.getShipSelectedTarget = getShipSelectedTarget;
     window.NEUTRAL_PAINT = NEUTRAL_PAINT;
     window.PLAYER_PROVOCATION_SHIELD_FRACTION = PLAYER_PROVOCATION_SHIELD_FRACTION;
     window.systemHostileFactions = systemHostileFactions;
@@ -8380,7 +8490,7 @@ function setup() {
       for (let sIdx = 0; sIdx < allShips.length; sIdx++) {
         const targetShip = allShips[sIdx];
         if (!targetShip || !targetShip.sprite || !targetShip.data || targetShip.data.isDestroyed) continue;
-        if (targetShip.data.id === proj.shipId) continue; // Do not hit firing ship
+        if (!canProjectileHitShip(proj, targetShip, allShips)) continue; // Avoid self-hits and accidental friendly fire
 
         const distSq = getShortestWrappedDistSq(pObj.x, pObj.y, targetShip.sprite.x, targetShip.sprite.y, wrapOriginX, wrapOriginY);
 
