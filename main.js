@@ -3199,14 +3199,34 @@ function setup() {
     return FACTION_PAINTS.find((p) => p.name.toLowerCase() === lower) || null;
   }
 
+  // Precomputed O(1) lookup map from paint name (canonical & lowercase) to canonical faction name
+  const factionNameByPaintName = new Map();
+  factionNameByPaintName.set('Neutral', null);
+  factionNameByPaintName.set('neutral', null);
+  for (let i = 0; i < FACTION_PAINTS.length; i++) {
+    const p = FACTION_PAINTS[i];
+    if (p && p.name) {
+      factionNameByPaintName.set(p.name, p.name);
+      factionNameByPaintName.set(p.name.toLowerCase(), p.name);
+    }
+  }
+
   function getShipFactionName(ship) {
     if (perfProfilingEnabled) perfState.counters.factionNameLookups++;
     if (!ship || !ship.data) return null;
     const paint = ship.data.paint;
     if (paint) {
-      if (paint.isNeutral || String(paint.name).toLowerCase() === 'neutral') return null;
-      const canonical = FACTION_PAINTS.find((p) => p.name.toLowerCase() === String(paint.name).toLowerCase());
-      return canonical ? canonical.name : paint.name;
+      if (paint.isNeutral) return null;
+      const pName = paint.name;
+      if (pName) {
+        const cached = factionNameByPaintName.get(pName);
+        if (cached !== undefined) return cached;
+        const lower = String(pName).toLowerCase();
+        const cachedLower = factionNameByPaintName.get(lower);
+        const resolved = cachedLower !== undefined ? cachedLower : pName;
+        factionNameByPaintName.set(pName, resolved);
+        return resolved;
+      }
     }
     return ship.data.faction || null;
   }
@@ -8502,6 +8522,140 @@ function setup() {
 
   let fpsTimer = 0;
 
+  // Reusable spatial hash structures for projectile-vs-ship collision broadphase (zero per-frame array/string churn)
+  const collisionGrid = new Map();
+  const collisionBucketPool = [];
+  const collisionSeamShips = [];
+  const COLLISION_CELL_OFFSET = 1048576;
+  const COLLISION_CELL_STRIDE = 2097152;
+
+  function buildShipCollisionGrid(allShips, wrapOriginX, wrapOriginY) {
+    for (const bucket of collisionGrid.values()) {
+      bucket.length = 0;
+      collisionBucketPool.push(bucket);
+    }
+    collisionGrid.clear();
+    collisionSeamShips.length = 0;
+
+    let maxRadius = 20;
+    for (let i = 0; i < allShips.length; i++) {
+      const s = allShips[i];
+      if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
+      const sr = (s.data.hull && s.data.hull.shieldRadius) ? s.data.hull.shieldRadius : 20;
+      if (sr > maxRadius) maxRadius = sr;
+    }
+
+    const cellSize = Math.max(64, maxRadius * 2);
+    const invCellSize = 1 / cellSize;
+    const seamThreshold = Math.max(0, WRAPAROUND_RADIUS - maxRadius - cellSize);
+    const seamThresholdSq = seamThreshold * seamThreshold;
+
+    for (let i = 0; i < allShips.length; i++) {
+      const s = allShips[i];
+      if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
+      const sx = s.sprite.x;
+      const sy = s.sprite.y;
+      const cx = Math.floor(sx * invCellSize);
+      const cy = Math.floor(sy * invCellSize);
+      const key = (cx + COLLISION_CELL_OFFSET) * COLLISION_CELL_STRIDE + (cy + COLLISION_CELL_OFFSET);
+      let bucket = collisionGrid.get(key);
+      if (!bucket) {
+        bucket = collisionBucketPool.length > 0 ? collisionBucketPool.pop() : [];
+        collisionGrid.set(key, bucket);
+      }
+      bucket.push(s);
+
+      // Track any ships near the circular wraparound seam so seam-straddling collisions remain exact
+      const relX = sx - wrapOriginX;
+      const relY = sy - wrapOriginY;
+      if (relX * relX + relY * relY >= seamThresholdSq) {
+        collisionSeamShips.push(s);
+      }
+    }
+
+    return { invCellSize, seamThresholdSq };
+  }
+
+  function resolveProjectileAgainstShip(proj, targetShip, distSq, allShips) {
+    const shieldRadius = (targetShip.data.hull && targetShip.data.hull.shieldRadius) ? targetShip.data.hull.shieldRadius : 20;
+    const hullRadius = (targetShip.data.hull && targetShip.data.hull.hullRadius) ? targetShip.data.hull.hullRadius : 6;
+    const hasShield = targetShip.data.shield > 0;
+    const isPlayerGod = targetShip === playerShip && isGodMode;
+    const maxHitRadius = (hasShield || isPlayerGod) ? shieldRadius : hullRadius;
+
+    // Fast distance rejection BEFORE faction/hostility checks
+    if (distSq > maxHitRadius * maxHitRadius) return 0; // 0 = no collision
+
+    // Avoid self-hits and accidental friendly fire (only checked on actual hitbox overlap!)
+    if (!canProjectileHitShip(proj, targetShip, allShips)) return 0;
+
+    if (isPlayerGod) {
+      targetShip.data.shieldHitTimer = 0.25;
+      handleShipHit(targetShip, proj, allShips);
+      return 2; // 2 = hit and consume projectile
+    }
+
+    if (hasShield) {
+      // Collision with outer shield hitbox: trigger shield impact visual effect
+      targetShip.data.shieldHitTimer = 0.25;
+
+      if (proj.damage <= targetShip.data.shield) {
+        // Shield fully absorbs the projectile damage
+        const appliedDmg = proj.damage;
+        targetShip.data.shield -= appliedDmg;
+        if (targetShip.data.shield <= 0) {
+          targetShip.data.shield = 0;
+          targetShip.data.shieldDownDelay = 1.0;
+        }
+        handleShipHit(targetShip, proj, allShips, appliedDmg);
+        return 2; // consumed
+      } else {
+        // Projectile does more damage than shield can absorb:
+        // Partially block: subtract remaining shield strength from projectile damage
+        const absorbed = targetShip.data.shield;
+        proj.absorbedDamage = (proj.absorbedDamage || 0) + absorbed;
+        proj.damage = Math.max(0, proj.damage - absorbed);
+        targetShip.data.shield = 0;
+        targetShip.data.shieldDownDelay = 1.0;
+
+        // If projectile has also reached inner hull hitbox in the same frame, impact armor
+        if (distSq <= hullRadius * hullRadius) {
+          const hullDmg = proj.damage;
+          targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
+          targetShip.data.armor = targetShip.data.hullHealth;
+          handleShipHit(targetShip, proj, allShips, absorbed + hullDmg);
+          const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
+          if (targetShip.data.hullHealth <= 0) {
+            destroyShip(targetShip);
+          } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
+            targetShip.data.isDisabled = true;
+            targetShip.data.aiState = 'DISABLED';
+          }
+          return 2; // consumed
+        }
+
+        handleShipHit(targetShip, proj, allShips, absorbed);
+        // Otherwise projectile continues flying with remaining damage to potentially impact armor
+        return 1; // 1 = stop checking other ships this frame, do not consume projectile
+      }
+    } else {
+      // Collision with inner hull hitbox: shields are down, absorb damage into hull
+      const hullDmg = proj.damage;
+      targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
+      targetShip.data.armor = targetShip.data.hullHealth;
+      targetShip.data.shieldDownDelay = 1.0;
+      handleShipHit(targetShip, proj, allShips, hullDmg);
+      const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
+      if (targetShip.data.hullHealth <= 0) {
+        destroyShip(targetShip);
+      } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
+        targetShip.data.isDisabled = true;
+        targetShip.data.aiState = 'DISABLED';
+      }
+      return 2; // consumed
+    }
+  }
+
   function gameLoop(delta){
     if (isGamePaused) {
       if (activePauseTab === 'map') {
@@ -8623,11 +8777,16 @@ function setup() {
       perfState.counters.activeProjectilesSum += projectiles.length;
     }
 
-    // Update active projectiles and check collisions against active ships
+    // Update active projectiles and check collisions against active ships using spatial hash grid
     const now = performance.now();
     const allShips = [playerShip, ...ships];
     const wrapOriginX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const wrapOriginY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const gridInfo = projectiles.length > 0 ? buildShipCollisionGrid(allShips, wrapOriginX, wrapOriginY) : null;
+    const hasSeamShips = collisionSeamShips.length > 0;
+    const dtMove = delta * (60 / 1000);
+    const playerVx = playerShip.data.vx;
+    const playerVy = playerShip.data.vy;
 
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const proj = projectiles[i];
@@ -8638,8 +8797,8 @@ function setup() {
       }
 
       const pObj = proj.particle || proj.sprite;
-      pObj.x += (proj.vx - playerShip.data.vx) * delta * (60 / 1000);
-      pObj.y += (proj.vy - playerShip.data.vy) * delta * (60 / 1000);
+      pObj.x += (proj.vx - playerVx) * dtMove;
+      pObj.y += (proj.vy - playerVy) * dtMove;
       wrapPositionAroundOrigin(pObj, wrapOriginX, wrapOriginY);
       pObj.rotation += (proj.rotation || proj.rotationSpeed || 0) * delta;
 
@@ -8648,104 +8807,56 @@ function setup() {
         proj.baseDamage = proj.damage != null ? proj.damage : 1;
       }
       const fadeFactor = getProjectileFadeFactor(proj, now);
-      const effectiveDamage = getProjectileEffectiveDamage(proj, now);
+      const effectiveDamage = Math.max(0, proj.baseDamage * fadeFactor - (proj.absorbedDamage || 0));
       proj.fadeFactor = fadeFactor;
       proj.damage = effectiveDamage;
       pObj.alpha = fadeFactor;
 
-      // Hitbox collision check against active ships using shortest wrapped distance squared formula
-      let hit = false;
-      for (let sIdx = 0; sIdx < allShips.length; sIdx++) {
-        if (profiling) perfState.counters.projectileCollisionChecks++;
-        const targetShip = allShips[sIdx];
-        if (!targetShip || !targetShip.sprite || !targetShip.data || targetShip.data.isDestroyed) continue;
-        if (!canProjectileHitShip(proj, targetShip, allShips)) continue; // Avoid self-hits and accidental friendly fire
+      // Spatial hash broadphase: query the 3x3 neighborhood of grid cells around the projectile
+      const px = pObj.x;
+      const py = pObj.y;
+      const baseCx = Math.floor(px * gridInfo.invCellSize);
+      const baseCy = Math.floor(py * gridInfo.invCellSize);
+      const projShipId = proj.shipId;
 
-        const distSq = getShortestWrappedDistSq(pObj.x, pObj.y, targetShip.sprite.x, targetShip.sprite.y, wrapOriginX, wrapOriginY);
+      let hitOutcome = 0; // 0 = miss, 1 = shield pierced (keep projectile), 2 = consumed
+      for (let ox = -1; ox <= 1 && hitOutcome === 0; ox++) {
+        const colBase = (baseCx + ox + COLLISION_CELL_OFFSET) * COLLISION_CELL_STRIDE;
+        for (let oy = -1; oy <= 1 && hitOutcome === 0; oy++) {
+          const bucket = collisionGrid.get(colBase + (baseCy + oy + COLLISION_CELL_OFFSET));
+          if (!bucket) continue;
+          for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
+            if (profiling) perfState.counters.projectileCollisionChecks++;
+            const targetShip = bucket[bIdx];
+            if (targetShip.data.isDestroyed || targetShip.data.id === projShipId) continue;
 
-        const shieldRadius = (targetShip.data.hull && targetShip.data.hull.shieldRadius) ? targetShip.data.hull.shieldRadius : 20;
-        const hullRadius = (targetShip.data.hull && targetShip.data.hull.hullRadius) ? targetShip.data.hull.hullRadius : 6;
-        const hasShield = targetShip.data.shield > 0;
-
-        if (targetShip === playerShip && isGodMode) {
-          if (distSq <= shieldRadius * shieldRadius) {
-            targetShip.data.shieldHitTimer = 0.25;
-            handleShipHit(targetShip, proj, allShips);
-            hit = true;
-            break;
-          }
-          continue;
-        }
-
-        if (hasShield) {
-          if (distSq <= shieldRadius * shieldRadius) {
-            // Collision with outer shield hitbox: trigger shield impact visual effect
-            targetShip.data.shieldHitTimer = 0.25;
-
-            if (proj.damage <= targetShip.data.shield) {
-              // Shield fully absorbs the projectile damage
-              const appliedDmg = proj.damage;
-              targetShip.data.shield -= appliedDmg;
-              if (targetShip.data.shield <= 0) {
-                targetShip.data.shield = 0;
-                targetShip.data.shieldDownDelay = 1.0;
-              }
-              handleShipHit(targetShip, proj, allShips, appliedDmg);
-              hit = true;
-              break;
-            } else {
-              // Projectile does more damage than shield can absorb:
-              // Partially block: subtract remaining shield strength from projectile damage
-              const absorbed = targetShip.data.shield;
-              proj.absorbedDamage = (proj.absorbedDamage || 0) + absorbed;
-              proj.damage = Math.max(0, proj.damage - absorbed);
-              targetShip.data.shield = 0;
-              targetShip.data.shieldDownDelay = 1.0;
-
-              // If projectile has also reached inner hull hitbox in the same frame, impact armor
-              if (distSq <= hullRadius * hullRadius) {
-                const hullDmg = proj.damage;
-                targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
-                targetShip.data.armor = targetShip.data.hullHealth;
-                handleShipHit(targetShip, proj, allShips, absorbed + hullDmg);
-                const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
-                if (targetShip.data.hullHealth <= 0) {
-                  destroyShip(targetShip);
-                } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
-                  targetShip.data.isDisabled = true;
-                  targetShip.data.aiState = 'DISABLED';
-                }
-                hit = true;
-                break;
-              }
-
-              handleShipHit(targetShip, proj, allShips, absorbed);
-              // Otherwise projectile continues flying with remaining damage to potentially impact armor
-              break;
-            }
-          }
-        } else {
-          if (distSq <= hullRadius * hullRadius) {
-            // Collision with inner hull hitbox: shields are down, absorb damage into hull
-            const hullDmg = proj.damage;
-            targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
-            targetShip.data.armor = targetShip.data.hullHealth;
-            targetShip.data.shieldDownDelay = 1.0;
-            handleShipHit(targetShip, proj, allShips, hullDmg);
-            const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
-            if (targetShip.data.hullHealth <= 0) {
-              destroyShip(targetShip);
-            } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
-              targetShip.data.isDisabled = true;
-              targetShip.data.aiState = 'DISABLED';
-            }
-            hit = true;
-            break;
+            const dx = targetShip.sprite.x - px;
+            const dy = targetShip.sprite.y - py;
+            const distSq = dx * dx + dy * dy;
+            hitOutcome = resolveProjectileAgainstShip(proj, targetShip, distSq, allShips);
+            if (hitOutcome !== 0) break;
           }
         }
       }
 
-      if (hit) {
+      // Wraparound seam fallback: only runs when BOTH a ship and this projectile are near the seam
+      if (hitOutcome === 0 && hasSeamShips) {
+        const pRelX = px - wrapOriginX;
+        const pRelY = py - wrapOriginY;
+        if (pRelX * pRelX + pRelY * pRelY >= gridInfo.seamThresholdSq) {
+          for (let sIdx = 0; sIdx < collisionSeamShips.length; sIdx++) {
+            if (profiling) perfState.counters.projectileCollisionChecks++;
+            const targetShip = collisionSeamShips[sIdx];
+            if (targetShip.data.isDestroyed || targetShip.data.id === projShipId) continue;
+
+            const distSq = getShortestWrappedDistSq(px, py, targetShip.sprite.x, targetShip.sprite.y, wrapOriginX, wrapOriginY);
+            hitOutcome = resolveProjectileAgainstShip(proj, targetShip, distSq, allShips);
+            if (hitOutcome !== 0) break;
+          }
+        }
+      }
+
+      if (hitOutcome === 2) {
         removeProjectile(proj);
         projectiles.splice(i, 1);
       }
