@@ -31,6 +31,7 @@
     rating: HARDPOINT_RATINGS.LIGHT, // Light class weapon
     mountType: WEAPON_MOUNT_TYPES.FIXED, // 'fixed' or 'turret'
     isTurret: false,
+    mass: 50, // kg
     damage: 4,
     img: 'img/weapons/Blaster.png',
     size: 0,
@@ -57,6 +58,7 @@
     name: 'Light Blaster Turret',
     mountType: WEAPON_MOUNT_TYPES.TURRET,
     isTurret: true,
+    mass: 150, // kg
     img: 'img/weapons/Blaster Turret.png',
     attachmentPoint: { x: 9, y: 10 },
     projectileOrigin: { x: 9, y: 1 },

@@ -312,6 +312,8 @@ function runTests() {
   assert.strictEqual(turret.isTurret, true);
   assert.deepStrictEqual(turret.attachmentPoint, { x: 9, y: 10 });
   assert.deepStrictEqual(turret.projectileOrigin, { x: 9, y: 1 });
+  assert.strictEqual(lb.mass, 50, 'Light Blaster mass must be 50 kg');
+  assert.strictEqual(turret.mass, 150, 'Light Blaster Turret mass must be 150 kg');
   assert.strictEqual(turret.damage, lb.damage);
   assert.strictEqual(turret.fireRate, lb.fireRate);
   assert.strictEqual(turret.energyCost, lb.energyCost);
@@ -614,6 +616,19 @@ function runTests() {
     const boatLow = W.buildShip(boatHull, stdEngine, redPaint);
     assert.strictEqual(boatLow.data.weapons.length, 1);
     assert.strictEqual(boatLow.data.weapons[0].weapon.name, 'Light Blaster Turret');
+    assert.strictEqual(W.getShipWeaponsMass(boatLow), 150, 'Boat with Light Blaster Turret must have 150 kg weapon mass');
+    assert.strictEqual(boatLow.data.weaponsMass, 150, 'boatLow.data.weaponsMass must be 150 kg');
+    const avoTurretShip = W.buildShip(avocadoHull, stdEngine, redPaint);
+    assert.strictEqual(W.getShipWeaponsMass(avoTurretShip), 150, 'Avocado with Light Blaster Turret must have 150 kg weapon mass');
+    Math.random = () => 0.9;
+    const avoFixedShip = W.buildShip(avocadoHull, stdEngine, redPaint);
+    assert.strictEqual(W.getShipWeaponsMass(avoFixedShip), 50, 'Avocado with Light Blaster must have 50 kg weapon mass');
+    assert.strictEqual(
+      W.getShipTotalMass(avoTurretShip) - W.getShipTotalMass(avoFixedShip),
+      100,
+      'Light Blaster Turret (150 kg) must add 100 kg more mass than Light Blaster (50 kg)'
+    );
+    Math.random = () => 0.0;
     assert.strictEqual(boatLow.data.turretSprites.length, 1, 'Boat must attach 1 live turret sprite');
     assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.x, 14);
     assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.y, 6);

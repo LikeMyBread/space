@@ -224,7 +224,8 @@ for (const hull of HULLS_DATA) {
 
   // Test with standard thruster
   const stdShip = buildShip(hull, stdEngine, bluePaint);
-  const totalMassStd = hull.mass + stdEngine.mass * engineCount + outfitsMass;
+  const stdWeaponsMass = global.window.getShipWeaponsMass(stdShip);
+  const totalMassStd = hull.mass + stdEngine.mass * engineCount + outfitsMass + stdWeaponsMass;
   const expectedAccelStd = (stdEngine.thrust * engineCount * 1000) / totalMassStd;
   const expectedMaxSpeedStd = expectedAccelStd * ACCEL_LIMIT;
   const expectedDistToStopStd = (expectedMaxSpeedStd * expectedMaxSpeedStd) / (2 * expectedAccelStd);
@@ -245,7 +246,8 @@ for (const hull of HULLS_DATA) {
 
   // Test with turbo thruster
   const turboShip = buildShip(hull, turboEngine, bluePaint);
-  const totalMassTurbo = hull.mass + turboEngine.mass * engineCount + outfitsMass;
+  const turboWeaponsMass = global.window.getShipWeaponsMass(turboShip);
+  const totalMassTurbo = hull.mass + turboEngine.mass * engineCount + outfitsMass + turboWeaponsMass;
   const expectedAccelTurbo = (turboEngine.thrust * engineCount * 1000) / totalMassTurbo;
   const expectedMaxSpeedTurbo = expectedAccelTurbo * ACCEL_LIMIT;
 
@@ -314,7 +316,8 @@ bodySelect.dispatch('change');
 assert.strictEqual(playerShip.data.hull.name, 'Delta');
 
 const deltaOutfitsMass = global.window.computeOutfitsStats(deltaHull.defaultOutfits).mass;
-const expectedDeltaMassNum = deltaHull.mass + playerShip.data.engine.mass + deltaOutfitsMass;
+const deltaWeaponsMass = global.window.getShipWeaponsMass(playerShip);
+const expectedDeltaMassNum = deltaHull.mass + playerShip.data.engine.mass + deltaOutfitsMass + deltaWeaponsMass;
 const expectedDeltaAccel = (playerShip.data.engine.thrust * 1000) / expectedDeltaMassNum;
 const expectedDeltaMaxSpeed = expectedDeltaAccel * ACCEL_LIMIT;
 
@@ -337,7 +340,8 @@ assert.strictEqual(playerShip.data.hull.name, 'Shadow');
 
 const shadowEngineCount = (shadowHull.engine_mounts && shadowHull.engine_mounts.length) || 1;
 const shadowOutfitsMass = global.window.computeOutfitsStats(shadowHull.defaultOutfits).mass;
-const expectedShadowMassNum = shadowHull.mass + playerShip.data.engine.mass * shadowEngineCount + shadowOutfitsMass;
+const shadowWeaponsMass = global.window.getShipWeaponsMass(playerShip);
+const expectedShadowMassNum = shadowHull.mass + playerShip.data.engine.mass * shadowEngineCount + shadowOutfitsMass + shadowWeaponsMass;
 const expectedShadowAccel = (playerShip.data.engine.thrust * shadowEngineCount * 1000) / expectedShadowMassNum;
 const expectedShadowMaxSpeed = expectedShadowAccel * ACCEL_LIMIT;
 

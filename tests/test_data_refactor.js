@@ -127,6 +127,7 @@ assert(WEAPONS_DATA && WEAPONS_DATA.light_blaster, 'WEAPONS_DATA must define lig
 assert.strictEqual(WEAPONS_DATA.light_blaster.rating, HARDPOINT_RATINGS.LIGHT, 'Light blaster must have Light rating');
 assert.strictEqual(WEAPONS_DATA.light_blaster.mountType, WEAPON_MOUNT_TYPES.FIXED, 'Light blaster must be a fixed weapon');
 assert.strictEqual(WEAPONS_DATA.light_blaster.isTurret, false, 'Light blaster isTurret must be false');
+assert.strictEqual(WEAPONS_DATA.light_blaster.mass, 50, 'Light blaster mass must be 50 kg');
 assert.strictEqual(WEAPONS_DATA.light_blaster.damage, 4, 'Light blaster base damage must be 4');
 
 // Verify Light Blaster Turret inherits all Light Blaster properties with turret mount geometry
@@ -137,6 +138,7 @@ assert.strictEqual(turret.name, 'Light Blaster Turret', 'Light Blaster Turret na
 assert.strictEqual(turret.img, 'img/weapons/Blaster Turret.png', 'Light Blaster Turret must use Blaster Turret.png');
 assert.strictEqual(turret.mountType, WEAPON_MOUNT_TYPES.TURRET, 'Light Blaster Turret mountType must be turret');
 assert.strictEqual(turret.isTurret, true, 'Light Blaster Turret isTurret must be true');
+assert.strictEqual(turret.mass, 150, 'Light Blaster Turret mass must be 150 kg');
 assert.deepStrictEqual(turret.attachmentPoint, { x: 9, y: 10 }, 'Light Blaster Turret attachmentPoint must be (9, 10)');
 assert.deepStrictEqual(turret.projectileOrigin, { x: 9, y: 1 }, 'Light Blaster Turret projectileOrigin must be (9, 1)');
 assert.strictEqual(turret.rating, blaster.rating);

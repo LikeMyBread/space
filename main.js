@@ -1150,11 +1150,29 @@ function getShipCargoEntries(ship) {
   return entries;
 }
 
+function getShipWeaponsMass(ship) {
+  if (!ship || !ship.data || !Array.isArray(ship.data.weapons)) return 0;
+  let total = 0;
+  for (let i = 0; i < ship.data.weapons.length; i++) {
+    const slot = ship.data.weapons[i];
+    if (slot && slot.weapon && slot.weapon.mass != null) {
+      total += Number(slot.weapon.mass) || 0;
+    }
+  }
+  return total;
+}
+
 function getShipTotalMass(ship) {
   if (!ship || !ship.data || !ship.data.hull || !ship.data.engine) return 0;
   const mounts = getEngineMounts(ship.data.hull);
   const engineCount = mounts.length || 1;
-  return ship.data.hull.mass + ship.data.engine.mass * engineCount + getShipOutfitsMass(ship) + getShipCargoMass(ship);
+  return (
+    ship.data.hull.mass +
+    ship.data.engine.mass * engineCount +
+    getShipOutfitsMass(ship) +
+    getShipWeaponsMass(ship) +
+    getShipCargoMass(ship)
+  );
 }
 
 function recalculateShipPhysics(ship) {
@@ -1166,8 +1184,9 @@ function recalculateShipPhysics(ship) {
   const totalEngineMass = engine.mass * engineCount;
   const outfitStats = computeOutfitsStatsLocal(ship.data.outfits);
   const outfitsMass = outfitStats.mass;
+  const weaponsMass = getShipWeaponsMass(ship);
   const cargoMass = getShipCargoMass(ship);
-  const totalMass = hull.mass + totalEngineMass + outfitsMass + cargoMass;
+  const totalMass = hull.mass + totalEngineMass + outfitsMass + weaponsMass + cargoMass;
   const totalThrust = engine.thrust * engineCount;
 
   const accel = (totalThrust * 1000) / totalMass; // m/s/s
@@ -1177,6 +1196,7 @@ function recalculateShipPhysics(ship) {
   const stoppingDistance = (maxSpeed * timeToTurnAround) + distanceRequiredToStop;
 
   ship.data.outfitsMass = outfitsMass;
+  ship.data.weaponsMass = weaponsMass;
   ship.data.hasJumpDrive = outfitStats.hasJumpDrive;
   ship.data.maxJumpFuel = outfitStats.maxJumpFuel;
   if (ship.data.jumpFuel != null) {
@@ -1811,7 +1831,14 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
   const totalEngineMass = engineData.mass * engineCount;
   const totalThrust = engineData.thrust * engineCount;
   const outfitsMass = outfitStats.mass;
-  const totalMass = hull.mass + totalEngineMass + outfitsMass;
+  let weaponsMass = 0;
+  for (let i = 0; i < weapons.length; i++) {
+    const slot = weapons[i];
+    if (slot && slot.weapon && slot.weapon.mass != null) {
+      weaponsMass += Number(slot.weapon.mass) || 0;
+    }
+  }
+  const totalMass = hull.mass + totalEngineMass + outfitsMass + weaponsMass;
 
   const accel = (totalThrust * 1000) / totalMass; // m/s/s
   const maxSpeed = accel * ACCEL_LIMIT; // px/s
@@ -1854,6 +1881,7 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     maxJumpFuel: outfitStats.maxJumpFuel,
     outfits,
     outfitsMass,
+    weaponsMass,
     credits: STARTING_CREDITS,
     cargo: {},
     cargoCapacity: (hull && hull.cargoCapacity != null) ? hull.cargoCapacity : 0,
@@ -6466,13 +6494,16 @@ function setup() {
         const range = w.projectile
           ? Math.round((w.projectile.speed || 0) * (w.projectile.lifetime || 0) * SIM_TIME_PER_REAL_SEC)
           : 0;
+        const totalWeaponMass = Math.round((w.mass != null ? (Number(w.mass) || 0) : 0) * entry.count);
         const weaponMetaParts = [`${dmg} dmg`, `${rate}/s`];
         if (costJ > 0) weaponMetaParts.push(`${costJ} J/shot`);
         weaponMetaParts.push(`${range}m range`);
+        if (totalWeaponMass > 0) weaponMetaParts.push(`${totalWeaponMass.toLocaleString()} kg`);
         outfits.push({
           category: 'Weapon',
           name: wName,
           quantity: entry.count,
+          mass: totalWeaponMass,
           meta: weaponMetaParts.join(' • '),
         });
       }
@@ -6567,6 +6598,7 @@ function setup() {
     const hullMass = hull.mass || 0;
     const enginesMass = (engine.mass || 0) * engineCount;
     const outfitsMass = getShipOutfitsMass(playerShip);
+    const weaponsMass = getShipWeaponsMass(playerShip);
     const cargoMass = getShipCargoMass(playerShip);
     const cargoCapacity = getShipCargoCapacity(playerShip);
     const totalMass = getShipTotalMass(playerShip);
@@ -6607,7 +6639,7 @@ function setup() {
     if (reverseEl) reverseEl.textContent = engine.reversible ? 'Reversible' : 'Forward Only';
     if (totalMassEl) totalMassEl.textContent = `${Math.round(totalMass).toLocaleString()} kg`;
     if (massBreakdownEl) {
-      massBreakdownEl.textContent = `Hull ${Math.round(hullMass).toLocaleString()} + Eng ${Math.round(enginesMass).toLocaleString()} + Out ${Math.round(outfitsMass).toLocaleString()} + Cargo ${Math.round(cargoMass).toLocaleString()}`;
+      massBreakdownEl.textContent = `Hull ${Math.round(hullMass).toLocaleString()} + Eng ${Math.round(enginesMass).toLocaleString()} + Wpn ${Math.round(weaponsMass).toLocaleString()} + Out ${Math.round(outfitsMass).toLocaleString()} + Cargo ${Math.round(cargoMass).toLocaleString()}`;
     }
     if (cargoEl) cargoEl.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg`;
     if (fuelEl) {
@@ -7205,6 +7237,7 @@ function setup() {
     window.getShipCargoCapacity = getShipCargoCapacity;
     window.getShipCargoEntries = getShipCargoEntries;
     window.getShipTotalMass = getShipTotalMass;
+    window.getShipWeaponsMass = getShipWeaponsMass;
     window.recalculateShipPhysics = recalculateShipPhysics;
     window.GOODS_DATA = GOODS_DATA;
     window.getGoodById = getGoodByIdLocal;
