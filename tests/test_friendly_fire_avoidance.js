@@ -441,22 +441,53 @@ function runTests() {
   assert(alliedPurple.data.shield < purpleShieldPreTargeted, 'Targeted allied ship must take damage');
   console.log('✓ 4. Targeted friendly fire hits same-faction and allied ships (even if target changes mid-flight)');
 
-  // 5. Non-allied peaceful faction (Green) CAN be hit even when untargeted
+  // 5. Non-hostile peaceful faction (Green) ALSO passes over when untargeted, and hits when targeted
   projectiles.length = 0;
   fakeNow += 2000;
   W.currentTargetId = null;
   peacefulGreen.sprite.position.set(500, 460);
   W.fireShipWeapons(player);
-  const peaceBolt = projectiles[0];
-  peaceBolt.vx = 0;
-  peaceBolt.vy = 0;
-  (peaceBolt.particle || peaceBolt.sprite).x = peacefulGreen.sprite.x;
-  (peaceBolt.particle || peaceBolt.sprite).y = peacefulGreen.sprite.y;
+  const untargetedPeaceBolt = projectiles[0];
+  untargetedPeaceBolt.vx = 0;
+  untargetedPeaceBolt.vy = 0;
+  (untargetedPeaceBolt.particle || untargetedPeaceBolt.sprite).x = peacefulGreen.sprite.x;
+  (untargetedPeaceBolt.particle || untargetedPeaceBolt.sprite).y = peacefulGreen.sprite.y;
   const greenShieldBefore = peacefulGreen.data.shield;
   W.gameLoop(0);
-  assert(!projectiles.includes(peaceBolt), 'Non-allied peaceful ship should still be hittable without targeting');
-  assert(peacefulGreen.data.shield < greenShieldBefore, 'Peaceful non-allied ship should take damage');
-  console.log('✓ 5. Non-allied (peace) faction ships remain hittable normally');
+  assert(projectiles.includes(untargetedPeaceBolt), 'Untargeted bolt must pass over non-hostile peaceful ship');
+  assert.strictEqual(peacefulGreen.data.shield, greenShieldBefore, 'Non-hostile peaceful ship must take 0 damage from untargeted bolt');
+
+  // Targeting the peaceful Green ship allows hitting it
+  projectiles.length = 0;
+  fakeNow += 2000;
+  W.currentTargetId = peacefulGreen.data.id;
+  W.fireShipWeapons(player);
+  const targetedPeaceBolt = projectiles[0];
+  targetedPeaceBolt.vx = 0;
+  targetedPeaceBolt.vy = 0;
+  (targetedPeaceBolt.particle || targetedPeaceBolt.sprite).x = peacefulGreen.sprite.x;
+  (targetedPeaceBolt.particle || targetedPeaceBolt.sprite).y = peacefulGreen.sprite.y;
+  W.gameLoop(0);
+  assert(!projectiles.includes(targetedPeaceBolt), 'Targeted bolt must collide with peaceful ship');
+  assert(peacefulGreen.data.shield < greenShieldBefore, 'Targeted peaceful ship must take damage');
+  console.log('✓ 5. Non-hostile peaceful ships pass over untargeted shots and take hits only when targeted');
+
+  // 5b. Untargeted bolt still hits hostile faction (Blue, at war with Red) even when player has no target selected
+  projectiles.length = 0;
+  fakeNow += 2000;
+  W.currentTargetId = null;
+  W.fireShipWeapons(player);
+  const untargetedWarBolt = projectiles[0];
+  untargetedWarBolt.vx = 0;
+  untargetedWarBolt.vy = 0;
+  assert.strictEqual(untargetedWarBolt.target, null);
+  (untargetedWarBolt.particle || untargetedWarBolt.sprite).x = enemyBlue.sprite.x;
+  (untargetedWarBolt.particle || untargetedWarBolt.sprite).y = enemyBlue.sprite.y;
+  const blueShieldPreUntargeted = enemyBlue.data.shield;
+  W.gameLoop(0);
+  assert(!projectiles.includes(untargetedWarBolt), 'Untargeted bolt must still hit ship of a hostile faction (war)');
+  assert(enemyBlue.data.shield < blueShieldPreUntargeted, 'Hostile faction ship must take damage even when not targeted');
+  console.log('✓ 5b. Untargeted bolts still collide with ships of hostile factions');
 
   // 6. Once a same-faction or allied ship becomes hostile, untargeted projectiles CAN hit it
   projectiles.length = 0;

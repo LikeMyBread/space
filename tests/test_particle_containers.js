@@ -276,6 +276,9 @@ player.data.shield = 100;
 player.data.maxShield = 100;
 player.data.id = 999999;
 latestProj.shipId = 888888;
+latestProj.parentShip = null;
+latestProj.ship = null;
+latestProj.parent = null;
 latestProj.vx = 0;
 latestProj.vy = 0;
 

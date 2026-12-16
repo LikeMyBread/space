@@ -349,7 +349,7 @@ shipA.data.isDisabled = false;
 shipA.data.isDestroyed = false;
 shipA.data.combatTarget = shipB;
 
-// Spawn projectile directly on shipA's position from shipC
+// Spawn projectile directly on shipA's position from shipC (targeting shipA)
 projectiles.push({
   particle: { x: 500, y: 500, rotation: 0 },
   sprite: { x: 500, y: 500, rotation: 0 },
@@ -358,6 +358,9 @@ projectiles.push({
   vy: 0,
   shipId: shipC.data.id,
   parentShip: shipC,
+  target: shipA,
+  targetShip: shipA,
+  targetShipId: shipA.data.id,
   originTime: performance.now(),
   lifetime: 3.5,
   damage: 2,

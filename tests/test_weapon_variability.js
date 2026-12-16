@@ -317,7 +317,7 @@ try {
   targetShip.data.maxArmor = 20;
   global.window.ships.push(targetShip);
 
-  spawnProjectile(shooter, lbSlot);
+  spawnProjectile(shooter, lbSlot, targetShip);
   const liveProj = projectiles[0];
   liveProj.vx = 0;
   liveProj.vy = 0;
@@ -340,7 +340,7 @@ try {
   // Test hull hit at 87.5% lifetime (remaining = 0.109375s -> 1.0 damage = 25% of 4)
   targetShip.data.shield = 0;
   mockNow = 50000;
-  spawnProjectile(shooter, lbSlot);
+  spawnProjectile(shooter, lbSlot, targetShip);
   const hullProj = projectiles[0];
   hullProj.vx = 0;
   hullProj.vy = 0;

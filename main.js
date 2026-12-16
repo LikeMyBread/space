@@ -3800,7 +3800,7 @@ function setup() {
     if (!parentShip || !parentShip.data) return true;
     if (parentShip === targetShip) return false;
 
-    // Allow targeted friendly fire if this ship was selected by the parent at firing time
+    // 1. Targeted by the firing ship at the time of firing
     if (
       proj.target === targetShip ||
       proj.targetShip === targetShip ||
@@ -3809,7 +3809,7 @@ function setup() {
       return true;
     }
 
-    // Hostile ships can always be hit regardless of faction
+    // 2. Explicitly hostile or part of a hostile faction
     if (
       areShipsHostile(parentShip, targetShip) ||
       doesShipConsiderHostile(parentShip, targetShip) ||
@@ -3818,12 +3818,9 @@ function setup() {
       return true;
     }
 
-    // Friendly fire avoidance: pass over same-faction and allied-faction ships
-    if (areShipsSameOrAlliedFaction(parentShip, targetShip)) {
-      return false;
-    }
-
-    return true;
+    // Friendly fire protection: pass over all non-hostile, untargeted ships
+    // (same faction, allied factions, peaceful/neutral factions).
+    return false;
   }
 
   function provokeFactionAndAllies(targetShip, allShipsList) {
