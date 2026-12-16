@@ -90,14 +90,17 @@ assert.strictEqual(shadowHull.engine_mounts.length, 2, 'Shadow must have 2 engin
 assert.strictEqual(boatHull.engine_mounts.length, 2, 'Boat must have 2 engine mounts');
 assert.strictEqual(hammerHull.armor, 100, 'Hammer must have 100 armor');
 assert.strictEqual(boatHull.armor, 40, 'Boat must have 40 armor');
+assert.strictEqual(boatHull.hardpoints.length, 2, 'Boat must have 2 hardpoints');
+assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 12, y: 11 }, 'Boat hardpoint 1 must be at (12, 11)');
+assert.deepStrictEqual(boatHull.hardpoints[1].location, { x: 21, y: 11 }, 'Boat hardpoint 2 must be at (21, 11)');
 for (const hull of HULLS_DATA) {
   assert(typeof hull.hullClass === 'string' && hull.hullClass.trim().length > 0, `Hull ${hull.name} must define a non-empty hullClass`);
   assert(Array.isArray(hull.hardpoints) && hull.hardpoints.length > 0, `Hull ${hull.name} must define hardpoints`);
   for (const hp of hull.hardpoints) {
-    if (hull.name === 'Avocado') {
-      assert.strictEqual(hp.rating, 'Light Turret', 'Avocado hardpoint must be rated "Light Turret"');
-      assert.strictEqual(hp.allowsTurret, true, 'Avocado Light Turret hardpoint must allow turrets');
-      assert.deepStrictEqual(hp.allowedWeaponTypes, ['fixed', 'turret'], 'Avocado hardpoint must accept fixed and turret weapons');
+    if (hull.name === 'Avocado' || hull.name === 'Boat') {
+      assert.strictEqual(hp.rating, 'Light Turret', `${hull.name} hardpoint must be rated "Light Turret"`);
+      assert.strictEqual(hp.allowsTurret, true, `${hull.name} Light Turret hardpoint must allow turrets`);
+      assert.deepStrictEqual(hp.allowedWeaponTypes, ['fixed', 'turret'], `${hull.name} hardpoint must accept fixed and turret weapons`);
     } else {
       assert.strictEqual(hp.rating, 'Light', `${hull.name} hardpoint must be rated "Light"`);
       assert.strictEqual(hp.allowsTurret, false, `${hull.name} Light hardpoint must not allow turrets`);

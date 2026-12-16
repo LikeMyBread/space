@@ -337,12 +337,18 @@ assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Hammer');
 assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Heavy Fighter');
 assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '4× Light');
 
-// Verify Avocado displays Light Turret hardpoint in Ship tab
+// Verify Avocado and Boat display Light Turret hardpoints in Ship tab
 bodySelectEl.value = 'Avocado';
 bodySelectEl.dispatch('change');
 assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Avocado');
 assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Utility');
 assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '1× Light Turret');
+
+bodySelectEl.value = 'Boat';
+bodySelectEl.dispatch('change');
+assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Boat');
+assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Light Freighter');
+assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '2× Light Turret');
 
 // Switch back to Hammer for remaining assertions
 bodySelectEl.value = 'Hammer';

@@ -1409,6 +1409,7 @@ function getEngineMounts(hull) {
 }
 
 const AVOCADO_TURRET_CHANCE = 0.75;
+const BOAT_TURRET_CHANCE = 0.75;
 
 function isTurretWeapon(weapon) {
   return !!(weapon && (weapon.isTurret === true || weapon.mountType === WEAPON_MOUNT_TYPES.TURRET));
@@ -1416,18 +1417,23 @@ function isTurretWeapon(weapon) {
 
 function getDefaultWeaponsForHull(hull) {
   if (!hull || !Array.isArray(hull.hardpoints)) return [];
+  let useTurretForTurretHardpoints = false;
+  if (hull.name === 'Avocado') {
+    useTurretForTurretHardpoints = Math.random() < AVOCADO_TURRET_CHANCE;
+  } else if (hull.name === 'Boat') {
+    useTurretForTurretHardpoints = Math.random() < BOAT_TURRET_CHANCE;
+  }
+
   const result = [];
   for (let i = 0; i < hull.hardpoints.length; i++) {
     const hp = hull.hardpoints[i];
     let chosen = WEAPONS_DATA.light_blaster;
     if (
-      hull.name === 'Avocado' &&
+      useTurretForTurretHardpoints &&
       WEAPONS_DATA.light_blaster_turret &&
       canMountWeaponOnHardpointLocal(WEAPONS_DATA.light_blaster_turret, hp)
     ) {
-      chosen = Math.random() < AVOCADO_TURRET_CHANCE
-        ? WEAPONS_DATA.light_blaster_turret
-        : WEAPONS_DATA.light_blaster;
+      chosen = WEAPONS_DATA.light_blaster_turret;
     }
     if (canMountWeaponOnHardpointLocal(chosen, hp)) {
       result.push({
@@ -6944,6 +6950,7 @@ function setup() {
     window.isTurretWeapon = isTurretWeapon;
     window.getDefaultWeaponsForHull = getDefaultWeaponsForHull;
     window.AVOCADO_TURRET_CHANCE = AVOCADO_TURRET_CHANCE;
+    window.BOAT_TURRET_CHANCE = BOAT_TURRET_CHANCE;
     window.fireShipWeapons = fireShipWeapons;
     window.getShipMinWeaponEnergyCost = getShipMinWeaponEnergyCost;
     window.isShipOutOfWeaponEnergy = isShipOutOfWeaponEnergy;
