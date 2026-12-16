@@ -4044,12 +4044,12 @@ function setup() {
     if (inRange && (interceptTime > 0 || !interceptTime) && (remainingDiff < 0.85 || Math.abs(angleDiff) < 0.85)) {
       fireShipWeapons(ship, { fixedOnly: true, target });
     }
-    updateShipTurrets(ship, target);
+    updateShipTurrets(ship, target, mult);
     fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true, target });
     return { aimAngle, angleDiff, inRange, interceptTime, maxRange };
   }
 
-  function updateShipTurrets(ship, target) {
+  function updateShipTurrets(ship, target, rangeMultiplier = null) {
     if (!ship || !ship.data || !ship.sprite || !Array.isArray(ship.data.weapons)) return;
     const hullRot = ship.sprite.rotation || 0;
     const validTarget = (
@@ -4067,7 +4067,7 @@ function setup() {
       if (!slot || !slot.weapon || !isTurretWeapon(slot.weapon)) continue;
 
       if (validTarget) {
-        const sol = getLeadSolution(ship, validTarget, 1.0, slot.weapon);
+        const sol = getLeadSolution(ship, validTarget, rangeMultiplier, slot.weapon);
         const worldAim = sol.aimAngle;
         const localAim = normalizeAngle(worldAim - hullRot);
         slot.turretWorldRotation = worldAim;
@@ -5028,7 +5028,8 @@ function setup() {
 
   onTabPressed = cycleTarget;
 
-  // The X key selects the nearest hostile ship relative to player
+  // The X key selects the nearest hostile ship relative to player,
+  // or clears targeting to no target if no hostile ships exist.
   function selectNearestHostile() {
     if (!playerShip) return null;
     const allCombatants = [playerShip, ...ships];
@@ -5036,8 +5037,11 @@ function setup() {
     if (nearest && nearest.data) {
       currentTargetId = nearest.data.id;
       hasClearedTarget = false;
+      return nearest;
     }
-    return nearest;
+    currentTargetId = null;
+    hasClearedTarget = true;
+    return null;
   }
   onSelectNearestHostile = selectNearestHostile;
 

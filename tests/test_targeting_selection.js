@@ -434,4 +434,24 @@ global.window.cycleTarget(false);
 assert(global.window.getCurrentTarget() !== null, 'Cycling targets from no-target state must re-acquire a target');
 console.log('✓ Destroying targeted ship switches to nearest hostile, or clears to no target when no hostiles remain');
 
+console.log('6. Testing X key clears target to no target when no hostile ships exist...');
+// Currently targeting closeFriendly (friendly ship, no hostiles left in ships array)
+global.window.currentTargetId = closeFriendly.data.id;
+assert.strictEqual(global.window.getCurrentTarget().data.id, closeFriendly.data.id, 'Should currently target closeFriendly');
+const noHostileKeyRes = dispatchWindowKeydown({ code: 'KeyX', key: 'x', keyCode: 88 });
+assert(noHostileKeyRes.prevented, 'KeyX event should prevent default even when no hostiles exist');
+assert.strictEqual(global.window.currentTargetId, null, 'Pressing X with no hostile ships must set currentTargetId to null');
+assert.strictEqual(global.window.getCurrentTarget(), null, 'Pressing X with no hostile ships must clear targeting to no target (null)');
+global.window.drawTargetView();
+assert.strictEqual(global.window.getCurrentTarget(), null, 'Targeting must remain cleared after drawTargetView()');
+
+// Also verify pressing X when targeting a planet with no hostiles clears to no target
+if (global.window.planets && global.window.planets.length > 0) {
+  global.window.currentTargetId = global.window.planets[0].data.id;
+  assert.strictEqual(global.window.getCurrentTarget().data.id, global.window.planets[0].data.id);
+  dispatchWindowKeydown({ code: 'KeyX', key: 'x', keyCode: 88 });
+  assert.strictEqual(global.window.getCurrentTarget(), null, 'Pressing X while targeting a planet with no hostiles must clear to no target');
+}
+console.log('✓ Pressing X with no hostile ships clears targeting to no target');
+
 console.log('\nALL TARGETING SELECTION TESTS PASSED SUCCESSFULLY! 🎯');
