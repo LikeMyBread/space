@@ -32,6 +32,7 @@
     'img/engines/TurboThruster.png',
     'img/engines/TurboThruster_lit.png',
     'img/weapons/Blaster.png',
+    'img/weapons/Blaster Turret.png',
     'img/weapons/Blaster Bolt.png',
     'img/stars/Star.png',
     'img/planets/Sugar.png',

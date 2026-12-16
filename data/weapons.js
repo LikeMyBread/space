@@ -26,32 +26,46 @@
     TURRET: 'turret',
   };
 
-  const WEAPONS_DATA = {
-    light_blaster: {
-      name: 'Light Blaster',
-      rating: HARDPOINT_RATINGS.LIGHT, // Light class weapon
-      mountType: WEAPON_MOUNT_TYPES.FIXED, // 'fixed' or 'turret'
-      isTurret: false,
+  const light_blaster = {
+    name: 'Light Blaster',
+    rating: HARDPOINT_RATINGS.LIGHT, // Light class weapon
+    mountType: WEAPON_MOUNT_TYPES.FIXED, // 'fixed' or 'turret'
+    isTurret: false,
+    damage: 4,
+    img: 'img/weapons/Blaster.png',
+    size: 0,
+    attachmentPoint: { x: 2, y: 10 }, // down and to the right of top left corner (0-indexed)
+    projectileOrigin: { x: 2, y: 2 }, // relative to weapon top-left
+    fireRate: 2, // shots per second
+    energyCost: 200, // Joules consumed per shot
+    inaccuracy: 2, // degrees (+/- spread around aiming direction)
+    durationVariability: 5, // percent (maximum random shortening applied to projectile lifetime on spawn)
+    fadeStart: 0.5, // fraction of base lifetime remaining below which damage & opacity fade linearly to 0
+    projectile: {
       damage: 4,
-      img: 'img/weapons/Blaster.png',
-      size: 0,
-      attachmentPoint: { x: 2, y: 10 }, // down and to the right of top left corner (0-indexed)
-      projectileOrigin: { x: 2, y: 2 }, // relative to weapon top-left
-      fireRate: 2, // shots per second
-      energyCost: 200, // Joules consumed per shot
-      inaccuracy: 2, // degrees (+/- spread around aiming direction)
-      durationVariability: 5, // percent (maximum random shortening applied to projectile lifetime on spawn)
-      fadeStart: 0.5, // fraction of base lifetime remaining below which damage & opacity fade linearly to 0
-      projectile: {
-        damage: 4,
-        img: 'img/weapons/Blaster Bolt.png',
-        pivot: { x: 1, y: 1 },
-        speed: 100, // px/s
-        rotation: 0.1, // spin speed in rad/tick
-        rotationSpeed: 0.1,
-        lifetime: 0.875, // real seconds (actual range is 315px at speed 100 * 3.6 px/s)
-      },
+      img: 'img/weapons/Blaster Bolt.png',
+      pivot: { x: 1, y: 1 },
+      speed: 100, // px/s
+      rotation: 0.1, // spin speed in rad/tick
+      rotationSpeed: 0.1,
+      lifetime: 0.875, // real seconds (actual range is 315px at speed 100 * 3.6 px/s)
     },
+  };
+
+  const light_blaster_turret = {
+    ...light_blaster,
+    name: 'Light Blaster Turret',
+    mountType: WEAPON_MOUNT_TYPES.TURRET,
+    isTurret: true,
+    img: 'img/weapons/Blaster Turret.png',
+    attachmentPoint: { x: 9, y: 10 },
+    projectileOrigin: { x: 9, y: 1 },
+    projectile: { ...light_blaster.projectile },
+  };
+
+  const WEAPONS_DATA = {
+    light_blaster,
+    light_blaster_turret,
   };
 
   /**

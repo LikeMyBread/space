@@ -1408,11 +1408,91 @@ function getEngineMounts(hull) {
   return [];
 }
 
-// In-memory cache for baked static ship textures: (hull + engine + paintColor + weapons)
+const AVOCADO_TURRET_CHANCE = 0.75;
+
+function isTurretWeapon(weapon) {
+  return !!(weapon && (weapon.isTurret === true || weapon.mountType === WEAPON_MOUNT_TYPES.TURRET));
+}
+
+function getDefaultWeaponsForHull(hull) {
+  if (!hull || !Array.isArray(hull.hardpoints)) return [];
+  const result = [];
+  for (let i = 0; i < hull.hardpoints.length; i++) {
+    const hp = hull.hardpoints[i];
+    let chosen = WEAPONS_DATA.light_blaster;
+    if (
+      hull.name === 'Avocado' &&
+      WEAPONS_DATA.light_blaster_turret &&
+      canMountWeaponOnHardpointLocal(WEAPONS_DATA.light_blaster_turret, hp)
+    ) {
+      chosen = Math.random() < AVOCADO_TURRET_CHANCE
+        ? WEAPONS_DATA.light_blaster_turret
+        : WEAPONS_DATA.light_blaster;
+    }
+    if (canMountWeaponOnHardpointLocal(chosen, hp)) {
+      result.push({
+        weapon: chosen,
+        hardpoint: hp,
+        lastFired: -Infinity,
+        turretLocalRotation: 0,
+        turretWorldRotation: 0,
+        turretInRange: false,
+        turretSprite: null,
+      });
+    }
+  }
+  return result;
+}
+
+function attachTurretSprites(shipContainer, staticSprite, weapons) {
+  const turretSprites = [];
+  if (!shipContainer || !Array.isArray(weapons)) return turretSprites;
+  for (let i = 0; i < weapons.length; i++) {
+    const slot = weapons[i];
+    if (!slot || !slot.weapon || !slot.hardpoint) continue;
+    if (slot.turretLocalRotation == null) slot.turretLocalRotation = 0;
+    if (slot.turretWorldRotation == null) slot.turretWorldRotation = 0;
+    if (slot.turretInRange == null) slot.turretInRange = false;
+    if (!isTurretWeapon(slot.weapon)) {
+      slot.turretSprite = null;
+      continue;
+    }
+    const tex = (typeof PIXI !== 'undefined' && PIXI.Assets && typeof PIXI.Assets.get === 'function')
+      ? PIXI.Assets.get(slot.weapon.img)
+      : null;
+    const sprite = new PIXI.Sprite(tex);
+    if (sprite.pivot && typeof sprite.pivot.set === 'function') {
+      sprite.pivot.set(slot.weapon.attachmentPoint.x, slot.weapon.attachmentPoint.y);
+    }
+    if (sprite.position && typeof sprite.position.set === 'function') {
+      sprite.position.set(slot.hardpoint.location.x, slot.hardpoint.location.y);
+    } else {
+      sprite.x = slot.hardpoint.location.x;
+      sprite.y = slot.hardpoint.location.y;
+    }
+    sprite.rotation = slot.turretLocalRotation || 0;
+    if (!slot.hardpoint.onTop && typeof shipContainer.addChildAt === 'function') {
+      const staticIdx = (staticSprite && typeof shipContainer.getChildIndex === 'function')
+        ? shipContainer.getChildIndex(staticSprite)
+        : 0;
+      shipContainer.addChildAt(sprite, Math.max(0, staticIdx));
+    } else {
+      shipContainer.addChild(sprite);
+    }
+    slot.turretSprite = sprite;
+    turretSprites.push(sprite);
+  }
+  return turretSprites;
+}
+
+// In-memory cache for baked static ship textures: (hull + engine + paintColor + static weapons)
 const bakedTextureCache = new Map();
 
 function getBakedShipTexture(hull, engineData, paintColor, weapons = []) {
-  const weaponKey = weapons
+  const staticWeapons = Array.isArray(weapons)
+    ? weapons.filter((w) => w && w.weapon && w.hardpoint && !isTurretWeapon(w.weapon))
+    : [];
+  const weaponKey = staticWeapons
     .map((w) => `${w.weapon.name}_${w.hardpoint.location.x},${w.hardpoint.location.y}_${w.hardpoint.onTop}`)
     .join(';');
   const cacheKey = `${hull.name}_${engineData.name}_${paintColor.name}_${weaponKey}`;
@@ -1439,7 +1519,7 @@ function getBakedShipTexture(hull, engineData, paintColor, weapons = []) {
     maxY = Math.max(maxY, ey + engineImg.height);
   }
 
-  const weaponDrawList = weapons.map((slot) => {
+  const weaponDrawList = staticWeapons.map((slot) => {
     const wImg = rawImages[slot.weapon.img];
     const wx = slot.hardpoint.location.x - slot.weapon.attachmentPoint.x;
     const wy = slot.hardpoint.location.y - slot.weapon.attachmentPoint.y;
@@ -1675,19 +1755,23 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
   const engineData = engineChoice || randomChoice(ENGINES_DATA);
   const paintColor = paintChoice || randomChoice(FACTION_PAINTS);
 
-  // Default weapon setup: Light Blaster attached to each compatible hardpoint on the hull
-  const rawWeapons = weaponsChoice || hull.hardpoints.map((hp) => ({
-    weapon: WEAPONS_DATA.light_blaster,
-    hardpoint: hp,
-    lastFired: -Infinity,
-  }));
-  const weapons = rawWeapons.filter((slot) => slot && canMountWeaponOnHardpointLocal(slot.weapon, slot.hardpoint));
+  // Default weapon setup: Light Blaster (or 75% Light Blaster Turret / 25% Light Blaster on Avocado)
+  const rawWeapons = weaponsChoice || getDefaultWeaponsForHull(hull);
+  const weapons = rawWeapons
+    .filter((slot) => slot && canMountWeaponOnHardpointLocal(slot.weapon, slot.hardpoint))
+    .map((slot) => {
+      if (slot.lastFired == null) slot.lastFired = -Infinity;
+      if (slot.turretLocalRotation == null) slot.turretLocalRotation = 0;
+      if (slot.turretWorldRotation == null) slot.turretWorldRotation = 0;
+      if (slot.turretInRange == null) slot.turretInRange = false;
+      return slot;
+    });
 
   // Default outfits installed for this hull (Jump Drive, Jump Fuel Cells, Reactor, Shield Generator)
   const outfits = outfitsChoice ? { ...outfitsChoice } : getDefaultOutfitsForHull(hull);
   const outfitStats = computeOutfitsStatsLocal(outfits);
 
-  // Bake static components (body + engine + weapons with custom paint color) into a single image texture
+  // Bake static components (body + engine + fixed weapons with custom paint color) into a single image texture
   const baked = getBakedShipTexture(hull, engineData, paintColor, weapons);
   const staticSprite = new PIXI.Sprite(baked.texture);
   staticSprite.position.set(-baked.offsetX, -baked.offsetY);
@@ -1714,6 +1798,9 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     sprite.visible = false;
     return sprite;
   }) : [];
+
+  // Attach rotatable turret sprites dynamically (not baked statically)
+  const turretSprites = attachTurretSprites(newShip, staticSprite, weapons);
 
   const totalEngineMass = engineData.mass * engineCount;
   const totalThrust = engineData.thrust * engineCount;
@@ -1770,6 +1857,7 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     engine: engineData,
     paint: paintColor,
     weapons,
+    turretSprites,
     staticSprite,
     engineLitSprites,
     engineReverseSprites,
@@ -2102,18 +2190,31 @@ function spawnProjectile(ship, weaponSlot) {
   const hardpoint = weaponSlot.hardpoint;
   const projData = weapon.projectile;
 
-  // Local coordinates of the projectile origin relative to hull (0, 0)
-  const localX = hardpoint.location.x - weapon.attachmentPoint.x + weapon.projectileOrigin.x;
-  const localY = hardpoint.location.y - weapon.attachmentPoint.y + weapon.projectileOrigin.y;
+  const hullRotation = ship.sprite.rotation;
+  const cosHull = Math.cos(hullRotation);
+  const sinHull = Math.sin(hullRotation);
 
-  // Transform local point to world/stage coordinates
-  const rotation = ship.sprite.rotation;
-  const cos = Math.cos(rotation);
-  const sin = Math.sin(rotation);
-  const relX = localX - ship.sprite.pivot.x;
-  const relY = localY - ship.sprite.pivot.y;
-  const spawnX = ship.sprite.x + (relX * cos - relY * sin);
-  const spawnY = ship.sprite.y + (relX * sin + relY * cos);
+  // Hardpoint world coordinates (center of attachment pivot)
+  const hpRelX = hardpoint.location.x - ship.sprite.pivot.x;
+  const hpRelY = hardpoint.location.y - ship.sprite.pivot.y;
+  const hpWorldX = ship.sprite.x + (hpRelX * cosHull - hpRelY * sinHull);
+  const hpWorldY = ship.sprite.y + (hpRelX * sinHull + hpRelY * cosHull);
+
+  // Muzzle offset relative to weapon attachmentPoint
+  const muzzleLocalX = weapon.projectileOrigin.x - weapon.attachmentPoint.x;
+  const muzzleLocalY = weapon.projectileOrigin.y - weapon.attachmentPoint.y;
+
+  // Aiming angle: hull heading for fixed weapons, or hull heading + live turret rotation for turrets
+  const turretLocalRot = isTurretWeapon(weapon)
+    ? (weaponSlot.turretLocalRotation != null
+        ? weaponSlot.turretLocalRotation
+        : (weaponSlot.turretSprite ? (weaponSlot.turretSprite.rotation || 0) : 0))
+    : 0;
+  const aimRotation = hullRotation + turretLocalRot;
+  const cosAim = Math.cos(aimRotation);
+  const sinAim = Math.sin(aimRotation);
+  const spawnX = hpWorldX + (muzzleLocalX * cosAim - muzzleLocalY * sinAim);
+  const spawnY = hpWorldY + (muzzleLocalX * sinAim + muzzleLocalY * cosAim);
 
   // Apply weapon inaccuracy (degrees +/- around aiming direction)
   const inaccuracyDeg = (weapon.inaccuracy != null && Number.isFinite(weapon.inaccuracy) && weapon.inaccuracy > 0)
@@ -2122,7 +2223,7 @@ function spawnProjectile(ship, weaponSlot) {
   const inaccuracyRad = inaccuracyDeg > 0
     ? ((Math.random() * 2 - 1) * inaccuracyDeg * Math.PI) / 180
     : 0;
-  const fireAngle = rotation + inaccuracyRad;
+  const fireAngle = aimRotation + inaccuracyRad;
 
   // Apply duration variability (percent max random shortening applied to projectile lifetime on spawn)
   const rawDurationVar = weapon.durationVariability != null
@@ -2317,14 +2418,22 @@ function hasShipRecoveredEnergy(ship) {
   return currentEnergy > maxEnergy * ENERGY_RETREAT_REENGAGE_FRACTION;
 }
 
-function fireShipWeapons(ship) {
+function fireShipWeapons(ship, options = {}) {
   const now = performance.now();
   const groups = getShipWeaponGroups(ship);
   if (!groups || groups.length === 0) return;
 
+  const turretsOnly = !!(options && options.turretsOnly);
+  const fixedOnly = !!(options && options.fixedOnly);
+  const requireTurretInRange = !!(options && options.requireTurretInRange);
+
   for (const group of groups) {
     const count = group.slots.length;
     if (count === 0) continue;
+
+    const groupIsTurret = isTurretWeapon(group.weapon);
+    if (turretsOnly && !groupIsTurret) continue;
+    if (fixedOnly && groupIsTurret) continue;
 
     const cooldownMs = 1000 / group.weapon.fireRate;
     const staggerInterval = cooldownMs / count;
@@ -2341,6 +2450,9 @@ function fireShipWeapons(ship) {
     // Check if the stagger interval has passed since the group last fired
     if (now - group.lastFired >= staggerInterval) {
       const slot = group.slots[group.nextIndex];
+      if (groupIsTurret && requireTurretInRange && !slot.turretInRange) {
+        continue;
+      }
       // Verify that this individual weapon slot has cooled down
       if (now - slot.lastFired >= cooldownMs) {
         if (energyCost > 0) {
@@ -3710,13 +3822,14 @@ function setup() {
     return base;
   }
 
-  function getLeadSolution(shooter, target, rangeMultiplier = 1.0) {
-    const weapon = (shooter.data.weapons && shooter.data.weapons[0] && shooter.data.weapons[0].weapon)
-      ? shooter.data.weapons[0].weapon
-      : WEAPONS_DATA.light_blaster;
+  function getLeadSolution(shooter, target, rangeMultiplier = null, weaponOverride = null) {
+    const weapon = weaponOverride
+      || ((shooter.data.weapons && shooter.data.weapons[0] && shooter.data.weapons[0].weapon)
+        ? shooter.data.weapons[0].weapon
+        : WEAPONS_DATA.light_blaster);
     const speed = weapon.projectile.speed;
     const lifetime = weapon.projectile.lifetime;
-    const mult = (rangeMultiplier !== 1.0)
+    const mult = (rangeMultiplier != null)
       ? rangeMultiplier
       : (shooter.data && shooter.data.combatStrategy === 'standoff' ? STANDOFF_RANGE_MULT : 1.0);
 
@@ -3813,11 +3926,50 @@ function setup() {
     const remainingDiff = Math.abs(normalizeAngle(aimAngle - ship.sprite.rotation));
 
     // Bias toward firing even if not perfectly aligned (within ~49 degrees / 0.85 rad) to increase hits
-    // Only fire if there is a valid ballistic intercept solution (or target is point-blank)
+    // Only fire fixed weapons here if there is a valid ballistic intercept solution (or target is point-blank);
+    // turreted weapons track and fire independently via updateShipTurrets.
     if (inRange && (interceptTime > 0 || !interceptTime) && (remainingDiff < 0.85 || Math.abs(angleDiff) < 0.85)) {
-      fireShipWeapons(ship);
+      fireShipWeapons(ship, { fixedOnly: true });
     }
     return { aimAngle, angleDiff, inRange, interceptTime, maxRange };
+  }
+
+  function updateShipTurrets(ship, target) {
+    if (!ship || !ship.data || !ship.sprite || !Array.isArray(ship.data.weapons)) return;
+    const hullRot = ship.sprite.rotation || 0;
+    const validTarget = (
+      target &&
+      target !== ship &&
+      target.sprite &&
+      target.data &&
+      !target.data.isDestroyed &&
+      !target.data.isPlanet &&
+      !target.data.isWormhole
+    ) ? target : null;
+
+    for (let i = 0; i < ship.data.weapons.length; i++) {
+      const slot = ship.data.weapons[i];
+      if (!slot || !slot.weapon || !isTurretWeapon(slot.weapon)) continue;
+
+      if (validTarget) {
+        const sol = getLeadSolution(ship, validTarget, 1.0, slot.weapon);
+        const worldAim = sol.aimAngle;
+        const localAim = normalizeAngle(worldAim - hullRot);
+        slot.turretWorldRotation = worldAim;
+        slot.turretLocalRotation = localAim;
+        slot.turretInRange = !!(sol.inRange && (sol.interceptTime > 0 || !sol.interceptTime));
+        if (slot.turretSprite) {
+          slot.turretSprite.rotation = localAim;
+        }
+      } else {
+        slot.turretLocalRotation = 0;
+        slot.turretWorldRotation = hullRot;
+        slot.turretInRange = false;
+        if (slot.turretSprite) {
+          slot.turretSprite.rotation = 0;
+        }
+      }
+    }
   }
 
   function updateNpcCombat(ship, delta, dt, allCombatants) {
@@ -3839,6 +3991,7 @@ function setup() {
     if (shipData.isDisabled) {
       if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
       if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+      updateShipTurrets(ship, null);
 
       const damping = Math.pow(0.95, delta);
       shipData.vx *= damping;
@@ -3934,6 +4087,7 @@ function setup() {
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
           updateShipEngineVisuals(ship);
+          updateShipTurrets(ship, null);
           return;
         } else {
           // Close to leader while still waiting for energy to recharge above 75%:
@@ -3987,6 +4141,7 @@ function setup() {
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
           updateShipEngineVisuals(ship);
+          updateShipTurrets(ship, null);
           return;
         }
       } else {
@@ -4046,6 +4201,7 @@ function setup() {
           shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
           shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
+          updateShipTurrets(ship, null);
           return;
         }
       }
@@ -4072,6 +4228,7 @@ function setup() {
     if (!target || !target.sprite) {
       if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
       if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+      updateShipTurrets(ship, null);
       shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
       shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
       wrapPositionAroundOrigin(shipSprite, originX, originY);
@@ -4221,12 +4378,12 @@ function setup() {
           }
           if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
 
-          // Opportunistic shot if serendipitously aligned while in range
+          // Opportunistic fixed-weapon shot if serendipitously aligned while in range
           if (dist <= weaponRange) {
             const { aimAngle, inRange: leadInRange, interceptTime } = getLeadSolution(ship, target);
             const aimDiff = Math.abs(normalizeAngle(aimAngle - shipSprite.rotation));
             if (leadInRange && (interceptTime > 0 || !interceptTime) && aimDiff < 0.75) {
-              fireShipWeapons(ship);
+              fireShipWeapons(ship, { fixedOnly: true });
             }
           }
         }
@@ -4421,14 +4578,18 @@ function setup() {
           if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
         }
 
-        // Opportunistic shot if serendipitously aligned while extending
+        // Opportunistic fixed-weapon shot if serendipitously aligned while extending
         const { aimAngle, inRange: leadInRange, interceptTime } = getLeadSolution(ship, target, JOUST_ATTACK_RANGE_MULT);
         const aimDiff = Math.abs(normalizeAngle(aimAngle - shipSprite.rotation));
         if (leadInRange && (interceptTime > 0 || !interceptTime) && aimDiff < 0.75) {
-          fireShipWeapons(ship);
+          fireShipWeapons(ship, { fixedOnly: true });
         }
       }
     }
+
+    // Track target intercept continuously with any mounted turrets and fire only once in range
+    updateShipTurrets(ship, target);
+    fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true });
 
     const clampedSpeed = checkSpeed(shipData.vx, shipData.vy, maxSpeed);
     shipData.vx = clampedSpeed.vx;
@@ -4449,13 +4610,7 @@ function setup() {
     if (hull) {
       playerShip.data.hull = hull;
       // Re-assign default weapons to all compatible hardpoints of the new hull
-      playerShip.data.weapons = hull.hardpoints
-        .filter((hp) => canMountWeaponOnHardpointLocal(WEAPONS_DATA.light_blaster, hp))
-        .map((hp) => ({
-          weapon: WEAPONS_DATA.light_blaster,
-          hardpoint: hp,
-          lastFired: -Infinity,
-        }));
+      playerShip.data.weapons = getDefaultWeaponsForHull(hull);
       const newMaxArmor = hull.armor != null ? hull.armor : 10;
       const prevMaxArmor = playerShip.data.maxHullHealth || playerShip.data.maxArmor || 10;
       const prevHealth = playerShip.data.hullHealth != null ? playerShip.data.hullHealth : prevMaxArmor;
@@ -4510,7 +4665,7 @@ function setup() {
     playerShip.data.bakedOffsetX = baked.offsetX;
     playerShip.data.bakedOffsetY = baked.offsetY;
 
-    // Clean up old engine sprites from player container
+    // Clean up old engine and turret sprites from player container
     if (playerShip.data.engineLitSprites) {
       for (const s of playerShip.data.engineLitSprites) {
         playerShip.sprite.removeChild(s);
@@ -4518,6 +4673,11 @@ function setup() {
     }
     if (playerShip.data.engineReverseSprites) {
       for (const s of playerShip.data.engineReverseSprites) {
+        playerShip.sprite.removeChild(s);
+      }
+    }
+    if (playerShip.data.turretSprites) {
+      for (const s of playerShip.data.turretSprites) {
         playerShip.sprite.removeChild(s);
       }
     }
@@ -4552,6 +4712,13 @@ function setup() {
       playerShip.data.engineReverseSprite = null;
     }
     playerShip.data.engineReverseSprites = newRevSprites;
+
+    // Re-attach dynamic turret sprites for any turreted weapons
+    playerShip.data.turretSprites = attachTurretSprites(
+      playerShip.sprite,
+      playerShip.data.staticSprite,
+      playerShip.data.weapons
+    );
 
     updatePlayerStatusUI();
     if (activePauseTab === 'ship') {
@@ -5704,25 +5871,7 @@ function setup() {
     }
 
     const previewCanvas = document.getElementById('hail-ship-preview-canvas');
-    if (previewCanvas && typeof previewCanvas.getContext === 'function') {
-      const pctx = previewCanvas.getContext('2d');
-      if (pctx) {
-        const pw = previewCanvas.width || 56;
-        const ph = previewCanvas.height || 56;
-        pctx.clearRect(0, 0, pw, ph);
-        if (ship.data.bakedCanvas && typeof pctx.drawImage === 'function') {
-          const bw = ship.data.bakedCanvas.width || 30;
-          const bh = ship.data.bakedCanvas.height || 30;
-          const scale = Math.min((pw - 10) / Math.max(1, bw), (ph - 10) / Math.max(1, bh), 2);
-          const dw = bw * scale;
-          const dh = bh * scale;
-          pctx.save();
-          if ('imageSmoothingEnabled' in pctx) pctx.imageSmoothingEnabled = false;
-          pctx.drawImage(ship.data.bakedCanvas, (pw - dw) / 2, (ph - dh) / 2, dw, dh);
-          pctx.restore();
-        }
-      }
-    }
+    drawShipPreviewOnCanvas(previewCanvas, ship, 56, 56, 10);
 
     const modal = document.getElementById('hail-modal');
     if (modal) {
@@ -6351,25 +6500,7 @@ function setup() {
 
     // Render crisp preview of the player's ship onto #pause-ship-preview-canvas
     const previewCanvas = document.getElementById('pause-ship-preview-canvas');
-    if (previewCanvas && typeof previewCanvas.getContext === 'function') {
-      const pctx = previewCanvas.getContext('2d');
-      if (pctx) {
-        const pw = previewCanvas.width || 64;
-        const ph = previewCanvas.height || 64;
-        pctx.clearRect(0, 0, pw, ph);
-        if (data.bakedCanvas && typeof pctx.drawImage === 'function') {
-          const bw = data.bakedCanvas.width || 30;
-          const bh = data.bakedCanvas.height || 30;
-          const scale = Math.min((pw - 12) / Math.max(1, bw), (ph - 12) / Math.max(1, bh), 2);
-          const dw = bw * scale;
-          const dh = bh * scale;
-          pctx.save();
-          if ('imageSmoothingEnabled' in pctx) pctx.imageSmoothingEnabled = false;
-          pctx.drawImage(data.bakedCanvas, (pw - dw) / 2, (ph - dh) / 2, dw, dh);
-          pctx.restore();
-        }
-      }
-    }
+    drawShipPreviewOnCanvas(previewCanvas, playerShip, 64, 64, 12);
 
     // Render Installed Outfits list
     const outfitsListEl = document.getElementById('pause-ship-outfits-list');
@@ -6809,6 +6940,10 @@ function setup() {
     window.gameLoop = gameLoop;
     window.getLeadSolution = getLeadSolution;
     window.aimAndShoot = aimAndShoot;
+    window.updateShipTurrets = updateShipTurrets;
+    window.isTurretWeapon = isTurretWeapon;
+    window.getDefaultWeaponsForHull = getDefaultWeaponsForHull;
+    window.AVOCADO_TURRET_CHANCE = AVOCADO_TURRET_CHANCE;
     window.fireShipWeapons = fireShipWeapons;
     window.getShipMinWeaponEnergyCost = getShipMinWeaponEnergyCost;
     window.isShipOutOfWeaponEnergy = isShipOutOfWeaponEnergy;
@@ -7340,6 +7475,75 @@ function setup() {
     radarCtx.lineWidth = 1;
   }
 
+  function drawShipTurretsOnCtx(ctx, shipObj, onTopFilter, overrideRotation = null) {
+    if (!ctx || !shipObj || !shipObj.data || !shipObj.data.hull || !Array.isArray(shipObj.data.weapons)) return;
+    const hull = shipObj.data.hull;
+    for (let i = 0; i < shipObj.data.weapons.length; i++) {
+      const slot = shipObj.data.weapons[i];
+      if (!slot || !slot.weapon || !slot.hardpoint || !isTurretWeapon(slot.weapon)) continue;
+      const isOnTop = !!slot.hardpoint.onTop;
+      if (onTopFilter !== null && isOnTop !== onTopFilter) continue;
+      const wImg = rawImages[slot.weapon.img];
+      if (!wImg) continue;
+      const localX = slot.hardpoint.location.x - hull.pivot.x;
+      const localY = slot.hardpoint.location.y - hull.pivot.y;
+      const turretRot = overrideRotation != null
+        ? overrideRotation
+        : (slot.turretLocalRotation != null
+            ? slot.turretLocalRotation
+            : (slot.turretSprite ? (slot.turretSprite.rotation || 0) : 0));
+      ctx.save();
+      ctx.translate(localX, localY);
+      ctx.rotate(turretRot);
+      ctx.drawImage(wImg, -slot.weapon.attachmentPoint.x, -slot.weapon.attachmentPoint.y);
+      ctx.restore();
+    }
+  }
+
+  function drawShipPreviewOnCanvas(previewCanvas, shipObj, defaultW, defaultH, padding) {
+    if (!previewCanvas || typeof previewCanvas.getContext !== 'function' || !shipObj || !shipObj.data) return;
+    const pctx = previewCanvas.getContext('2d');
+    if (!pctx) return;
+    const pw = previewCanvas.width || defaultW;
+    const ph = previewCanvas.height || defaultH;
+    pctx.clearRect(0, 0, pw, ph);
+    const data = shipObj.data;
+    if (!data.bakedCanvas || typeof pctx.drawImage !== 'function') return;
+
+    const bw = data.bakedCanvas.width || 30;
+    const bh = data.bakedCanvas.height || 30;
+    const scale = Math.min((pw - padding) / Math.max(1, bw), (ph - padding) / Math.max(1, bh), 2);
+    const dw = bw * scale;
+    const dh = bh * scale;
+    const originX = (pw - dw) / 2;
+    const originY = (ph - dh) / 2;
+    const hull = data.hull;
+    const bakedOffsetX = data.bakedOffsetX || 0;
+    const bakedOffsetY = data.bakedOffsetY || 0;
+
+    pctx.save();
+    if ('imageSmoothingEnabled' in pctx) pctx.imageSmoothingEnabled = false;
+    if (
+      hull &&
+      hull.pivot &&
+      typeof pctx.translate === 'function' &&
+      typeof pctx.scale === 'function' &&
+      typeof pctx.rotate === 'function'
+    ) {
+      pctx.translate(
+        originX + (bakedOffsetX + hull.pivot.x) * scale,
+        originY + (bakedOffsetY + hull.pivot.y) * scale
+      );
+      pctx.scale(scale, scale);
+      drawShipTurretsOnCtx(pctx, shipObj, false, 0);
+      pctx.drawImage(data.bakedCanvas, -(hull.pivot.x + bakedOffsetX), -(hull.pivot.y + bakedOffsetY));
+      drawShipTurretsOnCtx(pctx, shipObj, true, 0);
+    } else {
+      pctx.drawImage(data.bakedCanvas, originX, originY, dw, dh);
+    }
+    pctx.restore();
+  }
+
   function drawShipOnTargetCtx(ctx, shipObj, screenX, screenY, zoom) {
     if (!ctx || !shipObj || !shipObj.data || !shipObj.sprite || shipObj.data.isDestroyed) return false;
     const hull = shipObj.data.hull;
@@ -7354,6 +7558,9 @@ function setup() {
     ctx.translate(screenX, screenY);
     ctx.scale(zoom, zoom);
     ctx.rotate(shipObj.sprite.rotation || 0);
+
+    // Draw under-hull turret weapons (onTop === false)
+    drawShipTurretsOnCtx(ctx, shipObj, false);
 
     // Draw baked static ship
     ctx.drawImage(
@@ -7413,6 +7620,9 @@ function setup() {
         }
       }
     }
+
+    // Draw on-top turret weapons (onTop === true)
+    drawShipTurretsOnCtx(ctx, shipObj, true);
 
     // Draw shield impact circle if active
     if (shipObj.data.shieldHitTimer > 0) {
@@ -8065,6 +8275,7 @@ function setup() {
     if (playerShip.data.isDisabled || playerShip.data.isDestroyed) {
       if (playerShip.data.engineLitSprite) playerShip.data.engineLitSprite.visible = false;
       if (playerShip.data.engineReverseSprite) playerShip.data.engineReverseSprite.visible = false;
+      updateShipTurrets(playerShip, null);
 
       // Violate Newtonian physics: slowly drift to a stop
       const damping = Math.pow(0.95, delta);
@@ -8109,6 +8320,9 @@ function setup() {
       } else if (playerShip.data.engine.reversible && playerShip.data.engineReverseSprite && playerShip.data.engineReverseSprite.visible) {
         playerShip.data.engineReverseSprite.visible = false;
       }
+
+      // Rotate any mounted turrets to intercept the player's currently targeted ship
+      updateShipTurrets(playerShip, getCurrentTarget());
 
       // Fire weapons when spacebar is engaged
       if (isFiring()) {
@@ -8266,6 +8480,7 @@ function setup() {
         // Disabled ships turn off thrusters and cannot maneuver
         if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
         if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+        updateShipTurrets(ship, null);
 
         // Violate Newtonian physics: slowly drift to a stop
         const damping = Math.pow(0.95, delta);
@@ -8311,6 +8526,7 @@ function setup() {
         shipData.aiState = 'APPROACH';
         shipData.strategySubState = null;
       }
+      updateShipTurrets(ship, null);
 
       // Fleet formation: find designated non-hostile leader of this color (lowest ID)
       let leader = shipData.formationLeader;
@@ -8698,6 +8914,11 @@ function setup() {
       if (wrapped) {
         assignStarDepthAndBrightness(star);
       }
+    }
+
+    // Refresh player turret visuals after all ships have moved for this frame
+    if (playerShip && playerShip.data && !playerShip.data.isDisabled && !playerShip.data.isDestroyed) {
+      updateShipTurrets(playerShip, getCurrentTarget());
     }
 
     // Render active shield hit circles, hitboxes, pivots, and targeting brackets AFTER all ships have moved for this frame

@@ -298,7 +298,14 @@ assert(outfitsListEl.children.length >= 4, 'Installed outfits must include engin
 const outfitNames = outfitsListEl.children.map((row) => row.getAttribute('data-outfit'));
 const expectedEngineName = initialEngine.name === 'turbo_thruster' ? 'Turbo Thruster' : 'Standard Thruster';
 assert(outfitNames.includes(expectedEngineName), 'Outfits list must display installed engine');
-assert(outfitNames.includes('Light Blaster'), 'Outfits list must display installed weapons');
+const expectedInitialWeaponName = playerShip.data.weapons[0] && playerShip.data.weapons[0].weapon
+  ? playerShip.data.weapons[0].weapon.name
+  : 'Light Blaster';
+assert(
+  outfitNames.includes(expectedInitialWeaponName) &&
+    (expectedInitialWeaponName === 'Light Blaster' || expectedInitialWeaponName === 'Light Blaster Turret'),
+  'Outfits list must display installed weapons'
+);
 assert(
   outfitNames.includes('Small Reactor') || outfitNames.includes('Medium Reactor'),
   'Outfits list must display installed Reactor'

@@ -127,18 +127,37 @@ assert.strictEqual(WEAPONS_DATA.light_blaster.mountType, WEAPON_MOUNT_TYPES.FIXE
 assert.strictEqual(WEAPONS_DATA.light_blaster.isTurret, false, 'Light blaster isTurret must be false');
 assert.strictEqual(WEAPONS_DATA.light_blaster.damage, 4, 'Light blaster base damage must be 4');
 
+// Verify Light Blaster Turret inherits all Light Blaster properties with turret mount geometry
+assert(WEAPONS_DATA.light_blaster_turret, 'WEAPONS_DATA must define light_blaster_turret');
+const turret = WEAPONS_DATA.light_blaster_turret;
+const blaster = WEAPONS_DATA.light_blaster;
+assert.strictEqual(turret.name, 'Light Blaster Turret', 'Light Blaster Turret name must match');
+assert.strictEqual(turret.img, 'img/weapons/Blaster Turret.png', 'Light Blaster Turret must use Blaster Turret.png');
+assert.strictEqual(turret.mountType, WEAPON_MOUNT_TYPES.TURRET, 'Light Blaster Turret mountType must be turret');
+assert.strictEqual(turret.isTurret, true, 'Light Blaster Turret isTurret must be true');
+assert.deepStrictEqual(turret.attachmentPoint, { x: 9, y: 10 }, 'Light Blaster Turret attachmentPoint must be (9, 10)');
+assert.deepStrictEqual(turret.projectileOrigin, { x: 9, y: 1 }, 'Light Blaster Turret projectileOrigin must be (9, 1)');
+assert.strictEqual(turret.rating, blaster.rating);
+assert.strictEqual(turret.damage, blaster.damage);
+assert.strictEqual(turret.size, blaster.size);
+assert.strictEqual(turret.fireRate, blaster.fireRate);
+assert.strictEqual(turret.energyCost, blaster.energyCost);
+assert.strictEqual(turret.inaccuracy, blaster.inaccuracy);
+assert.strictEqual(turret.durationVariability, blaster.durationVariability);
+assert.strictEqual(turret.fadeStart, blaster.fadeStart);
+assert.deepStrictEqual(turret.projectile, blaster.projectile);
+
 // Verify hardpoint compatibility rules
 const lightHp = HULLS_DATA.find((h) => h.name === 'Anvil').hardpoints[0];
 const lightTurretHp = HULLS_DATA.find((h) => h.name === 'Avocado').hardpoints[0];
-const mockLightTurretWeapon = { name: 'Light Blaster Turret', rating: 'Light', mountType: 'turret', isTurret: true, size: 0 };
 const mockMediumFixedWeapon = { name: 'Medium Blaster', rating: 'Medium', mountType: 'fixed', isTurret: false, size: 1 };
 
 assert.strictEqual(canMountWeaponOnHardpoint(WEAPONS_DATA.light_blaster, lightHp), true, 'Light hardpoint must accept Light fixed weapon');
-assert.strictEqual(canMountWeaponOnHardpoint(mockLightTurretWeapon, lightHp), false, 'Light hardpoint must REJECT Light turreted weapon');
+assert.strictEqual(canMountWeaponOnHardpoint(WEAPONS_DATA.light_blaster_turret, lightHp), false, 'Light hardpoint must REJECT Light turreted weapon');
 assert.strictEqual(canMountWeaponOnHardpoint(mockMediumFixedWeapon, lightHp), false, 'Light hardpoint must REJECT Medium weapon');
 
 assert.strictEqual(canMountWeaponOnHardpoint(WEAPONS_DATA.light_blaster, lightTurretHp), true, 'Light Turret hardpoint must accept Light fixed weapon');
-assert.strictEqual(canMountWeaponOnHardpoint(mockLightTurretWeapon, lightTurretHp), true, 'Light Turret hardpoint must accept Light turreted weapon');
+assert.strictEqual(canMountWeaponOnHardpoint(WEAPONS_DATA.light_blaster_turret, lightTurretHp), true, 'Light Turret hardpoint must accept Light turreted weapon');
 assert.strictEqual(canMountWeaponOnHardpoint(mockMediumFixedWeapon, lightTurretHp), false, 'Light Turret hardpoint must REJECT Medium weapon');
 
 assert.deepStrictEqual(getHardpointSupportedWeaponTypes(lightHp), ['Light Fixed']);
