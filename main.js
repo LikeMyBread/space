@@ -1908,10 +1908,24 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     isEnergyRetreating: false,
     playerDamageDealt: 0,
     hostileToPlayer: false,
-    formationLeader: null,
+    formationLeaderId: null,
+    isFleetLeader: false,
     formationSlot: null,
     formationOffset: { x: 0, y: FORMATION_DISTANCE },
   };
+
+  let _formationLeader = null;
+  Object.defineProperty(newData, 'formationLeader', {
+    get() { return _formationLeader; },
+    set(val) {
+      _formationLeader = val || null;
+      newData.formationLeaderId = (_formationLeader && _formationLeader.data && _formationLeader.data.id != null)
+        ? _formationLeader.data.id
+        : null;
+    },
+    configurable: true,
+    enumerable: true,
+  });
 
   let _turnDir = null;
   Object.defineProperty(newData, 'turnDirection', {
@@ -2027,9 +2041,83 @@ function formFleet(leader, followerShips, spacing = FORMATION_DISTANCE) {
     const ship = activeFollowers[i];
     const slot = orderedSlots[i];
     ship.data.formationLeader = leader;
+    ship.data.isFleetLeader = false;
     ship.data.formationSlot = slot;
     ship.data.formationOffset = { x: slot.x, y: slot.y };
   }
+}
+
+/**
+ * Resolves a ship's stored leader by formationLeaderId in O(1) when valid,
+ * only falling back to a full getFleetLeader scan if the stored leader is
+ * missing (e.g. destroyed, disabled, or became hostile) or not yet assigned.
+ */
+function resolveStoredFleetLeader(ship, allShipsList, shipByIdMap) {
+  if (!ship || !ship.data) return null;
+  const shipData = ship.data;
+  const myColor = shipData.paint ? shipData.paint.name : null;
+
+  const leaderId = shipData.formationLeaderId;
+  if (leaderId != null) {
+    let leader = null;
+    if (shipByIdMap) {
+      leader = shipByIdMap.get(leaderId) || null;
+    } else if (shipData.formationLeader && shipData.formationLeader.data && shipData.formationLeader.data.id === leaderId) {
+      leader = shipData.formationLeader;
+    } else if (Array.isArray(allShipsList)) {
+      for (let i = 0; i < allShipsList.length; i++) {
+        const s = allShipsList[i];
+        if (s && s.data && s.data.id === leaderId) {
+          leader = s;
+          break;
+        }
+      }
+    }
+
+    const isValid = !!(
+      leader &&
+      leader !== ship &&
+      leader.data &&
+      !leader.data.isDestroyed &&
+      !leader.data.isDisabled &&
+      leader.data.paint &&
+      leader.data.paint.name === myColor &&
+      !isLeaderHostileToShip(ship, leader)
+    );
+    if (isValid) {
+      if (shipData.formationLeader !== leader) {
+        shipData.formationLeader = leader;
+      }
+      return leader;
+    }
+
+    // Stored leader was not found (destroyed/disabled/hostile/changed faction): elect a new leader
+    const newLeader = getFleetLeader(ship, allShipsList);
+    if (newLeader && newLeader !== ship) {
+      shipData.formationLeader = newLeader;
+      shipData.isFleetLeader = false;
+      return newLeader;
+    }
+    shipData.formationLeader = null;
+    shipData.isFleetLeader = true;
+    return null;
+  }
+
+  // Already designated as its own fleet leader: no separate leader to retreat to
+  if (shipData.isFleetLeader) {
+    return null;
+  }
+
+  // Unassigned ship (never organized yet): resolve once and store the result
+  const elected = getFleetLeader(ship, allShipsList);
+  if (elected && elected !== ship) {
+    shipData.formationLeader = elected;
+    shipData.isFleetLeader = false;
+    return elected;
+  }
+  shipData.formationLeader = null;
+  shipData.isFleetLeader = true;
+  return null;
 }
 
 function getShipMaxWeaponRange(ship, target) {
@@ -4197,7 +4285,7 @@ function setup() {
     }
   }
 
-  function updateNpcCombat(ship, delta, dt, allCombatants) {
+  function updateNpcCombat(ship, delta, dt, allCombatants, shipByIdMap = null) {
     if (!ship || !ship.data || !ship.sprite || ship.data.isDestroyed) return;
     const shipData = ship.data;
     const shipSprite = ship.sprite;
@@ -4254,14 +4342,10 @@ function setup() {
       shipData.retreatShieldsRecovered = true;
     }
 
-    const leader = getFleetLeader(ship, allCombatants);
-    if (shipData.formationLeader && isLeaderHostileToShip(ship, shipData.formationLeader)) {
-      shipData.formationLeader = (leader && leader !== ship) ? leader : null;
-    }
-    const hasSeparateLeader = leader && leader !== ship && !leader.data.isDestroyed && !leader.data.isDisabled && !isLeaderHostileToShip(ship, leader);
-
-    // Retreating state: turn to retreat toward lead ship, or flee hostiles if leader
+    // Retreating state: resolve stored leader by ID (only rescanning via getFleetLeader if not found/invalid)
     if (shipData.isRetreating) {
+      const leader = resolveStoredFleetLeader(ship, allCombatants, shipByIdMap);
+      const hasSeparateLeader = !!(leader && leader !== ship);
       const energyRecovered = !shipData.isEnergyRetreating || hasShipRecoveredEnergy(ship);
       const needsShieldRecovery = !!shipData.isShieldRetreating || !shipData.isEnergyRetreating;
       const shieldsRecovered = !needsShieldRecovery || (shipData.shield >= maxShield - 0.01);
@@ -7344,6 +7428,7 @@ function setup() {
     window.buildShip = buildShip;
     window.organizeFleets = organizeFleets;
     window.getFleetLeader = getFleetLeader;
+    window.resolveStoredFleetLeader = resolveStoredFleetLeader;
     window.getShipMaxWeaponRange = getShipMaxWeaponRange;
     window.DEFAULT_MAX_SHIELD = DEFAULT_MAX_SHIELD;
     window.DEFAULT_SHIELD_REGEN_RATE = DEFAULT_SHIELD_REGEN_RATE;
@@ -8526,6 +8611,7 @@ function setup() {
   const collisionGrid = new Map();
   const collisionBucketPool = [];
   const collisionSeamShips = [];
+  const activeShipsById = new Map();
   const COLLISION_CELL_OFFSET = 1048576;
   const COLLISION_CELL_STRIDE = 2097152;
 
@@ -8868,6 +8954,15 @@ function setup() {
       tMark = tNow;
     }
 
+    // Build O(1) active ship lookup map by ID for stored leader resolution this frame
+    activeShipsById.clear();
+    for (let i = 0; i < allShips.length; i++) {
+      const s = allShips[i];
+      if (s && s.data && !s.data.isDestroyed) {
+        activeShipsById.set(s.data.id, s);
+      }
+    }
+
     for (let i = ships.length - 1; i >= 0; i--) {
       const ship = ships[i];
       if (!ship || !ship.sprite || !ship.data || ship.data.isDestroyed) continue;
@@ -8922,7 +9017,7 @@ function setup() {
         if (!shipData.combatStrategy) {
           shipData.combatStrategy = getRandomCombatStrategy();
         }
-        updateNpcCombat(ship, delta, delta * (60 / 1000), allShips);
+        updateNpcCombat(ship, delta, delta * (60 / 1000), allShips, activeShipsById);
         continue;
       }
 
@@ -8933,12 +9028,8 @@ function setup() {
       }
       updateShipTurrets(ship, null);
 
-      // Fleet formation: find designated non-hostile leader of this color (lowest ID)
-      let leader = shipData.formationLeader;
-      if (!leader || leader.data.isDestroyed || leader.data.isDisabled || isLeaderHostileToShip(ship, leader)) {
-        leader = getFleetLeader(ship, allShips);
-        shipData.formationLeader = (leader && leader !== ship) ? leader : null;
-      }
+      // Fleet formation: resolve stored leader by ID in O(1), only rescanning if missing/invalid
+      const leader = resolveStoredFleetLeader(ship, allShips, activeShipsById);
 
       // If this ship is the fleet leader (or lone ship), it leads and does not follow in formation
       if (!leader || leader === ship) {

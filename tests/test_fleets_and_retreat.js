@@ -644,6 +644,66 @@ function runTests() {
     console.log("✓ Fleet leadership strictly excludes hostile ships across getFleetLeader, organizeFleets, formFleet, provocation, diplomacy, and retreat");
   }
 
+  console.log("\n=== 10. Stored formationLeaderId Caching & Lazy Re-Election on Retreat ===");
+  {
+    const setPerfProfiling = global.window.setPerfProfiling;
+    const resetPerfStats = global.window.resetPerfStats;
+    const getPerfStats = global.window.getPerfStats;
+    const redLead = buildShip(null, null, redPaint);
+    const redWing1 = buildShip(null, null, redPaint);
+    const redWing2 = buildShip(null, null, redPaint);
+    const blueFoe = buildShip(null, null, bluePaint);
+    const squad = [redLead, redWing1, redWing2, blueFoe];
+    organizeFleets(squad);
+
+    // Verify leader IDs are stored
+    assert.strictEqual(redLead.data.formationLeaderId, null, 'Fleet leader must store formationLeaderId = null');
+    assert.strictEqual(redWing1.data.formationLeaderId, redLead.data.id, 'Follower 1 must store leader ID');
+    assert.strictEqual(redWing2.data.formationLeaderId, redLead.data.id, 'Follower 2 must store leader ID');
+
+    redLead.sprite.position.set(100, 100);
+    redWing1.sprite.position.set(600, 100);
+    redWing2.sprite.position.set(1800, 100);
+    blueFoe.sprite.position.set(1900, 100);
+    redWing2.data.combatTarget = blueFoe;
+    redWing2.data.combatStrategy = 'standoff';
+
+    const byId = new Map(squad.map((s) => [s.data.id, s]));
+
+    // Normal combat (not retreating): ZERO getFleetLeader calls
+    resetPerfStats();
+    setPerfProfiling(true);
+    redWing2.data.isRetreating = false;
+    redWing2.data.shield = redWing2.data.maxShield;
+    redWing2.data.energy = redWing2.data.maxEnergy;
+    updateNpcCombat(redWing2, 1, 1 / 60, squad, byId);
+    assert.strictEqual(getPerfStats().countersTotal.fleetLeaderCalls, 0, 'Non-retreating combat ship must NOT call getFleetLeader');
+
+    // Retreating while stored leader is alive: resolved by ID in O(1) with ZERO getFleetLeader calls
+    redWing2.data.shield = 1; // trigger low-shield retreat
+    updateNpcCombat(redWing2, 1, 1 / 60, squad, byId);
+    assert.strictEqual(redWing2.data.isRetreating, true);
+    assert.strictEqual(redWing2.data.strategySubState, 'TO LEADER');
+    assert.strictEqual(redWing2.data.formationLeaderId, redLead.data.id, 'Retreating ship must keep stored leader ID while leader is alive');
+    assert.strictEqual(getPerfStats().countersTotal.fleetLeaderCalls, 0, 'Retreating with alive stored leader must NOT rescan via getFleetLeader');
+
+    // Stored leader is destroyed (removed from active map): retreating ship re-elects redWing1 and updates formationLeaderId!
+    redLead.data.isDestroyed = true;
+    byId.delete(redLead.data.id);
+    updateNpcCombat(redWing2, 1, 1 / 60, squad, byId);
+    assert.strictEqual(redWing2.data.formationLeaderId, redWing1.data.id, 'Retreating ship must update formationLeaderId to new leader when old leader is destroyed');
+    assert.strictEqual(redWing2.data.formationLeader, redWing1, 'formationLeader reference must update to redWing1');
+    assert.strictEqual(getPerfStats().countersTotal.fleetLeaderCalls, 1, 'Exactly one getFleetLeader call should occur on leader loss');
+
+    // Next retreat frame with new leader alive: back to ZERO getFleetLeader calls
+    updateNpcCombat(redWing2, 1, 1 / 60, squad, byId);
+    assert.strictEqual(getPerfStats().countersTotal.fleetLeaderCalls, 1, 'Subsequent retreat frames with new leader must stay O(1) without rescanning');
+
+    setPerfProfiling(false);
+    resetPerfStats();
+    console.log("✓ Stored formationLeaderId resolves in O(1) with zero scans in combat/retreat and re-elects cleanly on leader destruction");
+  }
+
   console.log("\nALL FLEETS & RETREAT TESTS PASSED SUCCESSFULLY! 🚀🛡️");
 }
 
