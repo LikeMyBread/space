@@ -190,7 +190,7 @@ assert.strictEqual(HULLS_DATA.length, 10, 'Expected 10 hulls');
 const expectedHullRadii = {
   Anvil: 7,
   Avocado: 7,
-  Boat: 8,
+  Boat: 10,
   Crab: 7,
   Delta: 6,
   Hammer: 8,

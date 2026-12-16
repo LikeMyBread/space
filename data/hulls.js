@@ -98,7 +98,7 @@
       ],
       engine_mount: { x: 9, y: 30 },
       img: 'img/ships/Boat.png',
-      hullRadius: 8,
+      hullRadius: 10,
       shieldRadius: 20,
       hardpoints: [
         {

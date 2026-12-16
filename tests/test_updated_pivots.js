@@ -264,7 +264,7 @@ function runTests() {
   const expectedPivots = {
     Anvil: { x: 15.5, y: 16.5, hullRadius: 7 },
     Avocado: { x: 15.5, y: 20, hullRadius: 7 },
-    Boat: { x: 14, y: 16, hullRadius: 8 },
+    Boat: { x: 14, y: 16, hullRadius: 10 },
     Crab: { x: 16.5, y: 18, hullRadius: 7 },
     Delta: { x: 15.5, y: 18, hullRadius: 6 },
     Hammer: { x: 16.5, y: 15, hullRadius: 8 },

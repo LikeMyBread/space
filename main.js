@@ -3933,10 +3933,12 @@ function setup() {
 
     // Bias toward firing even if not perfectly aligned (within ~49 degrees / 0.85 rad) to increase hits
     // Only fire fixed weapons here if there is a valid ballistic intercept solution (or target is point-blank);
-    // turreted weapons track and fire independently via updateShipTurrets.
+    // turreted weapons track target intercept and fire whenever in range regardless of hull alignment.
     if (inRange && (interceptTime > 0 || !interceptTime) && (remainingDiff < 0.85 || Math.abs(angleDiff) < 0.85)) {
       fireShipWeapons(ship, { fixedOnly: true });
     }
+    updateShipTurrets(ship, target);
+    fireShipWeapons(ship, { turretsOnly: true, requireTurretInRange: true });
     return { aimAngle, angleDiff, inRange, interceptTime, maxRange };
   }
 
