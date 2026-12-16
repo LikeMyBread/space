@@ -1409,7 +1409,7 @@ function getEngineMounts(hull) {
 }
 
 const AVOCADO_TURRET_CHANCE = 0.75;
-const BOAT_TURRET_CHANCE = 0.75;
+const BOAT_TURRET_CHANCE = 1.0;
 
 function isTurretWeapon(weapon) {
   return !!(weapon && (weapon.isTurret === true || weapon.mountType === WEAPON_MOUNT_TYPES.TURRET));

@@ -599,76 +599,48 @@ function runTests() {
   assert(!player.sprite.children.includes(playerTurretSlot.turretSprite), 'Old turretSprite must be removed from player container on hull change');
   console.log('✓ 7. Switching hull away from Avocado cleanly removes old turret sprite');
 
-  // 8. Verify Boat has two Light Turret hardpoints at (12,11) and (21,11) with 75% paired turrets / 25% paired fixed Light Blasters
+  // 8. Verify Boat has one Light Turret hardpoint at (16.5, 9) with 100% Light Blaster Turret generation
   const boatHull = W.HULLS_DATA.find((h) => h.name === 'Boat');
   assert(boatHull, 'Boat hull must exist');
-  assert.strictEqual(boatHull.hardpoints.length, 2, 'Boat must have 2 hardpoints');
+  assert.strictEqual(boatHull.hardpoints.length, 1, 'Boat must have 1 hardpoint');
   assert.strictEqual(boatHull.hardpoints[0].rating, 'Light Turret');
-  assert.strictEqual(boatHull.hardpoints[1].rating, 'Light Turret');
   assert.strictEqual(boatHull.hardpoints[0].allowsTurret, true);
-  assert.strictEqual(boatHull.hardpoints[1].allowsTurret, true);
-  assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 12, y: 11 }, 'Boat hardpoint 1 must be at (12, 11)');
-  assert.deepStrictEqual(boatHull.hardpoints[1].location, { x: 21, y: 11 }, 'Boat hardpoint 2 must be at (21, 11)');
+  assert.deepStrictEqual(boatHull.hardpoints[0].allowedWeaponTypes, ['fixed', 'turret']);
+  assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 16.5, y: 9 }, 'Boat hardpoint must be at (16.5, 9)');
+  assert.strictEqual(W.BOAT_TURRET_CHANCE, 1.0, 'BOAT_TURRET_CHANCE must be 1.0 (100%)');
 
   try {
     Math.random = () => 0.0;
-    const boatTurretLow = W.buildShip(boatHull, stdEngine, redPaint);
-    assert.strictEqual(boatTurretLow.data.weapons.length, 2);
-    assert.strictEqual(boatTurretLow.data.weapons[0].weapon.name, 'Light Blaster Turret');
-    assert.strictEqual(boatTurretLow.data.weapons[1].weapon.name, 'Light Blaster Turret');
-    assert.strictEqual(boatTurretLow.data.turretSprites.length, 2, 'Turret Boat must attach 2 live turret sprites');
-    assert.strictEqual(boatTurretLow.data.weapons[0].turretSprite.position.x, 12);
-    assert.strictEqual(boatTurretLow.data.weapons[0].turretSprite.position.y, 11);
-    assert.strictEqual(boatTurretLow.data.weapons[1].turretSprite.position.x, 21);
-    assert.strictEqual(boatTurretLow.data.weapons[1].turretSprite.position.y, 11);
-    assert.strictEqual(boatTurretLow.data.weapons[0].turretSprite.pivot.x, 9);
-    assert.strictEqual(boatTurretLow.data.weapons[0].turretSprite.pivot.y, 10);
-    assert.strictEqual(boatTurretLow.data.weapons[1].turretSprite.pivot.x, 9);
-    assert.strictEqual(boatTurretLow.data.weapons[1].turretSprite.pivot.y, 10);
+    const boatLow = W.buildShip(boatHull, stdEngine, redPaint);
+    assert.strictEqual(boatLow.data.weapons.length, 1);
+    assert.strictEqual(boatLow.data.weapons[0].weapon.name, 'Light Blaster Turret');
+    assert.strictEqual(boatLow.data.turretSprites.length, 1, 'Boat must attach 1 live turret sprite');
+    assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.x, 16.5);
+    assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.y, 9);
+    assert.strictEqual(boatLow.data.weapons[0].turretSprite.pivot.x, 9);
+    assert.strictEqual(boatLow.data.weapons[0].turretSprite.pivot.y, 10);
 
-    // Verify both Boat turrets track target simultaneously
-    boatTurretLow.sprite.position.set(400, 400);
-    boatTurretLow.sprite.rotation = 0;
-    W.updateShipTurrets(boatTurretLow, targetNpc);
-    assert(boatTurretLow.data.weapons[0].turretLocalRotation > 0, 'Boat turret 1 must rotate toward target');
-    assert.strictEqual(
-      boatTurretLow.data.weapons[1].turretLocalRotation,
-      boatTurretLow.data.weapons[0].turretLocalRotation,
-      'Both Boat turrets must track target intercept'
-    );
+    // Verify Boat turret tracks target
+    boatLow.sprite.position.set(400, 400);
+    boatLow.sprite.rotation = 0;
+    W.updateShipTurrets(boatLow, targetNpc);
+    assert(boatLow.data.weapons[0].turretLocalRotation > 0, 'Boat turret must rotate toward target');
 
-    Math.random = () => 0.7499;
-    const boatTurretBelow = W.buildShip(boatHull, stdEngine, redPaint);
-    assert(boatTurretBelow.data.weapons.every((s) => s.weapon.name === 'Light Blaster Turret'), 'Boat at random=0.7499 must have 2 Light Blaster Turrets');
-
-    Math.random = () => 0.75;
-    const boatFixedAt = W.buildShip(boatHull, stdEngine, redPaint);
-    assert.strictEqual(boatFixedAt.data.weapons.length, 2);
-    assert(boatFixedAt.data.weapons.every((s) => s.weapon.name === 'Light Blaster'), 'Boat at random=0.75 must have 2 fixed Light Blasters');
-    assert.strictEqual(boatFixedAt.data.turretSprites.length, 0, 'Fixed-weapon Boat must attach 0 turret sprites');
+    Math.random = () => 0.999999;
+    const boatHigh = W.buildShip(boatHull, stdEngine, redPaint);
+    assert.strictEqual(boatHigh.data.weapons.length, 1);
+    assert.strictEqual(boatHigh.data.weapons[0].weapon.name, 'Light Blaster Turret', 'Boat must generate with Light Blaster Turret 100% of the time');
+    assert.strictEqual(boatHigh.data.turretSprites.length, 1);
   } finally {
     Math.random = origRandom;
   }
 
-  let boatBothTurrets = 0;
-  let boatBothFixed = 0;
-  let boatMixed = 0;
-  for (let i = 0; i < SAMPLES; i++) {
+  for (let i = 0; i < 500; i++) {
     const bw = W.getDefaultWeaponsForHull(boatHull);
-    assert.strictEqual(bw.length, 2);
-    const w0 = bw[0].weapon;
-    const w1 = bw[1].weapon;
-    if (w0 === turret && w1 === turret) boatBothTurrets++;
-    else if (w0 === lb && w1 === lb) boatBothFixed++;
-    else boatMixed++;
+    assert.strictEqual(bw.length, 1);
+    assert.strictEqual(bw[0].weapon, turret, 'Every Boat spawn must mount a Light Blaster Turret');
   }
-  assert.strictEqual(boatMixed, 0, 'Boat must NEVER generate mismatched turret/fixed weapons across its two hardpoints');
-  const boatTurretRatio = boatBothTurrets / SAMPLES;
-  assert(
-    boatTurretRatio >= 0.70 && boatTurretRatio <= 0.80,
-    `Expected Boat paired turret ratio near 0.75, got ${boatTurretRatio.toFixed(4)} (${boatBothTurrets}/${SAMPLES})`
-  );
-  console.log(`✓ 8. Boat has 2 Light Turret hardpoints at (12,11) & (21,11) and generates paired turrets ~75% / paired blasters ~25% (observed ${(boatTurretRatio * 100).toFixed(1)}%, 0 mixed)`);
+  console.log('✓ 8. Boat has 1 Light Turret hardpoint at (16.5, 9) and generates with a Light Blaster Turret 100% of the time');
 
   console.log('\nALL LIGHT BLASTER TURRET TESTS PASSED!');
 }

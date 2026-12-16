@@ -90,9 +90,8 @@ assert.strictEqual(shadowHull.engine_mounts.length, 2, 'Shadow must have 2 engin
 assert.strictEqual(boatHull.engine_mounts.length, 2, 'Boat must have 2 engine mounts');
 assert.strictEqual(hammerHull.armor, 100, 'Hammer must have 100 armor');
 assert.strictEqual(boatHull.armor, 40, 'Boat must have 40 armor');
-assert.strictEqual(boatHull.hardpoints.length, 2, 'Boat must have 2 hardpoints');
-assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 12, y: 11 }, 'Boat hardpoint 1 must be at (12, 11)');
-assert.deepStrictEqual(boatHull.hardpoints[1].location, { x: 21, y: 11 }, 'Boat hardpoint 2 must be at (21, 11)');
+assert.strictEqual(boatHull.hardpoints.length, 1, 'Boat must have 1 hardpoint');
+assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 16.5, y: 9 }, 'Boat hardpoint must be at (16.5, 9)');
 for (const hull of HULLS_DATA) {
   assert(typeof hull.hullClass === 'string' && hull.hullClass.trim().length > 0, `Hull ${hull.name} must define a non-empty hullClass`);
   assert(Array.isArray(hull.hardpoints) && hull.hardpoints.length > 0, `Hull ${hull.name} must define hardpoints`);

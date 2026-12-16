@@ -348,7 +348,7 @@ bodySelectEl.value = 'Boat';
 bodySelectEl.dispatch('change');
 assert.strictEqual(domMap.get('pause-ship-hull-type').textContent, 'Boat');
 assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, 'Light Freighter');
-assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '2× Light Turret');
+assert.strictEqual(domMap.get('pause-ship-hardpoints').textContent, '1× Light Turret');
 
 // Switch back to Hammer for remaining assertions
 bodySelectEl.value = 'Hammer';
