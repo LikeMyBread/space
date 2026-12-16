@@ -2072,10 +2072,67 @@ function getShipMaxWeaponRange(ship, target) {
   return baseRange + targetHitboxRadius;
 }
 
+let perfProfilingEnabled = false;
+function perfNow() {
+  return typeof globalThis !== 'undefined' && typeof globalThis.__realPerfNow === 'function'
+    ? globalThis.__realPerfNow()
+    : (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+}
+
+const PERF_PHASE_NAMES = [
+  'playerUpdate',
+  'shieldsRegen',
+  'projectiles',
+  'npcUpdate',
+  'cullingAndStellar',
+  'overlayGraphics',
+  'radar',
+  'targetView',
+  'statusUI',
+  'totalFrame',
+];
+
+function createEmptyPerfState() {
+  const phases = {};
+  for (let i = 0; i < PERF_PHASE_NAMES.length; i++) {
+    phases[PERF_PHASE_NAMES[i]] = { totalMs: 0, maxMs: 0 };
+  }
+  return {
+    frames: 0,
+    phases,
+    counters: {
+      projectileCollisionChecks: 0,
+      canHitChecks: 0,
+      fleetLeaderCalls: 0,
+      fleetLeaderScans: 0,
+      nearestHostileCalls: 0,
+      nearestHostileScans: 0,
+      hostilityChecks: 0,
+      factionNameLookups: 0,
+      shieldCirclesDrawn: 0,
+      visibleShipsSum: 0,
+      activeProjectilesSum: 0,
+    },
+  };
+}
+
+let perfState = createEmptyPerfState();
+
+function recordPerfPhase(name, ms) {
+  const entry = perfState.phases[name];
+  if (!entry) return;
+  entry.totalMs += ms;
+  if (ms > entry.maxMs) entry.maxMs = ms;
+}
+
 function getFleetLeader(ship, allShipsList) {
   if (!ship || !ship.data || !ship.data.paint) return null;
   const myColor = ship.data.paint.name;
   const list = allShipsList || (typeof window !== 'undefined' && window.ships && window.playerShip ? [window.playerShip, ...window.ships] : []);
+  if (perfProfilingEnabled) {
+    perfState.counters.fleetLeaderCalls++;
+    perfState.counters.fleetLeaderScans += list.length;
+  }
   let best = null;
   for (let i = 0; i < list.length; i++) {
     const s = list[i];
@@ -3143,6 +3200,7 @@ function setup() {
   }
 
   function getShipFactionName(ship) {
+    if (perfProfilingEnabled) perfState.counters.factionNameLookups++;
     if (!ship || !ship.data) return null;
     const paint = ship.data.paint;
     if (paint) {
@@ -3390,6 +3448,7 @@ function setup() {
 
         const alpha = Math.min(1, s.data.shieldHitTimer / 0.25);
         if (alpha > 0) {
+          if (perfProfilingEnabled) perfState.counters.shieldCirclesDrawn++;
           shieldGraphics.circle(s.sprite.x, s.sprite.y, r);
           shieldGraphics.fill({ color: 0x38bdf8, alpha: 0.22 * alpha });
           shieldGraphics.stroke({ width: 2, color: 0x38bdf8, alpha: 0.85 * alpha });
@@ -3706,6 +3765,7 @@ function setup() {
   }
 
   function areShipsHostile(shipA, shipB) {
+    if (perfProfilingEnabled) perfState.counters.hostilityChecks++;
     if (!shipA || !shipB || shipA === shipB || !shipA.data || !shipB.data) return false;
     if (shipA.data.isDestroyed || shipB.data.isDestroyed) return false;
     if (shipB === playerShip && isGodMode) return false;
@@ -3819,6 +3879,7 @@ function setup() {
   }
 
   function canProjectileHitShip(proj, targetShip, allShips) {
+    if (perfProfilingEnabled) perfState.counters.canHitChecks++;
     if (!proj || !targetShip || !targetShip.data || targetShip.data.isDestroyed) return false;
     if (targetShip.data.id === proj.shipId) return false; // Never hit firing ship
 
@@ -3911,6 +3972,10 @@ function setup() {
 
   function findNearestHostile(ship, allCombatants, includeDisabled = true) {
     if (!ship || !ship.data) return null;
+    if (perfProfilingEnabled) {
+      perfState.counters.nearestHostileCalls++;
+      perfState.counters.nearestHostileScans += allCombatants ? allCombatants.length : 0;
+    }
     const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
     let nearestTarget = null;
@@ -7086,6 +7151,58 @@ function setup() {
     window.RADAR_RINGS = RADAR_RINGS;
     window.RADAR_MAX_DIST = RADAR_MAX_DIST;
     window.gameLoop = gameLoop;
+    window.setPerfProfiling = (enabled) => {
+      perfProfilingEnabled = !!enabled;
+      return perfProfilingEnabled;
+    };
+    window.resetPerfStats = () => {
+      perfState = createEmptyPerfState();
+    };
+    window.getPerfStats = () => {
+      const frames = perfState.frames;
+      const denom = Math.max(1, frames);
+      const totalAvgMs = perfState.phases.totalFrame.totalMs / denom;
+      const phases = {};
+      for (let i = 0; i < PERF_PHASE_NAMES.length; i++) {
+        const key = PERF_PHASE_NAMES[i];
+        const p = perfState.phases[key];
+        const avgMs = p.totalMs / denom;
+        phases[key] = {
+          totalMs: p.totalMs,
+          avgMs,
+          maxMs: p.maxMs,
+          pctOfFrame: totalAvgMs > 0 ? (avgMs / totalAvgMs) * 100 : 0,
+        };
+      }
+      const perFrameCounters = {};
+      for (const [k, v] of Object.entries(perfState.counters)) {
+        perFrameCounters[k] = v / denom;
+      }
+      let currentVisibleShips = 0;
+      let visibleShipChildSprites = 0;
+      for (let i = 0; i < ships.length; i++) {
+        const s = ships[i];
+        if (s && s.sprite && s.data && !s.data.isDestroyed && s.sprite.visible) {
+          currentVisibleShips++;
+          visibleShipChildSprites += Array.isArray(s.sprite.children) ? s.sprite.children.length : 1;
+        }
+      }
+      return {
+        enabled: perfProfilingEnabled,
+        frames,
+        phases,
+        countersTotal: { ...perfState.counters },
+        countersPerFrame: perFrameCounters,
+        scene: {
+          totalNpcShips: ships.length,
+          currentVisibleShips,
+          visibleShipChildSprites,
+          activeProjectiles: projectiles.length,
+          stageChildren: (app && app.stage && Array.isArray(app.stage.children)) ? app.stage.children.length : 0,
+          bakedTextureCacheSize: bakedTextureCache.size,
+        },
+      };
+    };
     window.getLeadSolution = getLeadSolution;
     window.aimAndShoot = aimAndShoot;
     window.updateShipTurrets = updateShipTurrets;
@@ -8394,6 +8511,10 @@ function setup() {
     }
     if (isLanded || isHailing) return;
 
+    const profiling = perfProfilingEnabled;
+    const tFrameStart = profiling ? perfNow() : 0;
+    let tMark = tFrameStart;
+
     fpsTimer += delta;
     if (fpsTimer >= 15) {
       fpsTimer = 0;
@@ -8486,8 +8607,21 @@ function setup() {
     // Update active projectiles
     const dtSec = delta / 60;
 
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('playerUpdate', tNow - tMark);
+      tMark = tNow;
+    }
+
     // Regenerate shields for all active ships at their shield regen rate (hulls do not regenerate)
     regenerateShields(dtSec);
+
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('shieldsRegen', tNow - tMark);
+      tMark = tNow;
+      perfState.counters.activeProjectilesSum += projectiles.length;
+    }
 
     // Update active projectiles and check collisions against active ships
     const now = performance.now();
@@ -8522,6 +8656,7 @@ function setup() {
       // Hitbox collision check against active ships using shortest wrapped distance squared formula
       let hit = false;
       for (let sIdx = 0; sIdx < allShips.length; sIdx++) {
+        if (profiling) perfState.counters.projectileCollisionChecks++;
         const targetShip = allShips[sIdx];
         if (!targetShip || !targetShip.sprite || !targetShip.data || targetShip.data.isDestroyed) continue;
         if (!canProjectileHitShip(proj, targetShip, allShips)) continue; // Avoid self-hits and accidental friendly fire
@@ -8614,6 +8749,12 @@ function setup() {
         removeProjectile(proj);
         projectiles.splice(i, 1);
       }
+    }
+
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('projectiles', tNow - tMark);
+      tMark = tNow;
     }
 
     for (let i = ships.length - 1; i >= 0; i--) {
@@ -8908,6 +9049,12 @@ function setup() {
       updateShipEngineVisuals(ship);
     }
 
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('npcUpdate', tNow - tMark);
+      tMark = tNow;
+    }
+
     // Viewport / Frustum Culling:
     // Toggle ship.sprite.visible so PixiJS skips container transforms and draw calls
     // for all offscreen ships. All simulation, physics, AI, weapons, collisions,
@@ -8925,6 +9072,7 @@ function setup() {
         sy >= viewBounds.minY - CULL_MARGIN &&
         sy <= viewBounds.maxY + CULL_MARGIN
       );
+      if (profiling && s.sprite.visible) perfState.counters.visibleShipsSum++;
     }
 
     // Grouped stellar movement & simultaneous wraparound when systemCenter exceeds WRAPAROUND_RADIUS_SQ
@@ -9074,20 +9222,51 @@ function setup() {
       updateShipTurrets(playerShip, getCurrentTarget());
     }
 
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('cullingAndStellar', tNow - tMark);
+      tMark = tNow;
+    }
+
     // Render active shield hit circles, hitboxes, pivots, and targeting brackets AFTER all ships have moved for this frame
     updateShieldEffects(dtSec);
     updateHitboxGraphics();
     updatePivotGraphics();
     updateTargetBracket();
 
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('overlayGraphics', tNow - tMark);
+      tMark = tNow;
+    }
+
     // Render tactical radar screen
     drawRadar(delta);
+
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('radar', tNow - tMark);
+      tMark = tNow;
+    }
 
     // Render live target view
     drawTargetView();
 
+    if (profiling) {
+      const tNow = perfNow();
+      recordPerfPhase('targetView', tNow - tMark);
+      tMark = tNow;
+    }
+
     // Update player ship status readout
     updatePlayerStatusUI();
+
+    if (profiling) {
+      const tEnd = perfNow();
+      recordPerfPhase('statusUI', tEnd - tMark);
+      recordPerfPhase('totalFrame', tEnd - tFrameStart);
+      perfState.frames++;
+    }
   }
 
   app.ticker.add((ticker) => {
