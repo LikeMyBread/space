@@ -599,14 +599,14 @@ function runTests() {
   assert(!player.sprite.children.includes(playerTurretSlot.turretSprite), 'Old turretSprite must be removed from player container on hull change');
   console.log('✓ 7. Switching hull away from Avocado cleanly removes old turret sprite');
 
-  // 8. Verify Boat has one Light Turret hardpoint at (16.5, 9) with 100% Light Blaster Turret generation
+  // 8. Verify Boat has one Light Turret hardpoint at (14, 6) with 100% Light Blaster Turret generation
   const boatHull = W.HULLS_DATA.find((h) => h.name === 'Boat');
   assert(boatHull, 'Boat hull must exist');
   assert.strictEqual(boatHull.hardpoints.length, 1, 'Boat must have 1 hardpoint');
   assert.strictEqual(boatHull.hardpoints[0].rating, 'Light Turret');
   assert.strictEqual(boatHull.hardpoints[0].allowsTurret, true);
   assert.deepStrictEqual(boatHull.hardpoints[0].allowedWeaponTypes, ['fixed', 'turret']);
-  assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 16.5, y: 9 }, 'Boat hardpoint must be at (16.5, 9)');
+  assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 14, y: 6 }, 'Boat hardpoint must be at (14, 6)');
   assert.strictEqual(W.BOAT_TURRET_CHANCE, 1.0, 'BOAT_TURRET_CHANCE must be 1.0 (100%)');
 
   try {
@@ -615,8 +615,8 @@ function runTests() {
     assert.strictEqual(boatLow.data.weapons.length, 1);
     assert.strictEqual(boatLow.data.weapons[0].weapon.name, 'Light Blaster Turret');
     assert.strictEqual(boatLow.data.turretSprites.length, 1, 'Boat must attach 1 live turret sprite');
-    assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.x, 16.5);
-    assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.y, 9);
+    assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.x, 14);
+    assert.strictEqual(boatLow.data.weapons[0].turretSprite.position.y, 6);
     assert.strictEqual(boatLow.data.weapons[0].turretSprite.pivot.x, 9);
     assert.strictEqual(boatLow.data.weapons[0].turretSprite.pivot.y, 10);
 
@@ -640,7 +640,7 @@ function runTests() {
     assert.strictEqual(bw.length, 1);
     assert.strictEqual(bw[0].weapon, turret, 'Every Boat spawn must mount a Light Blaster Turret');
   }
-  console.log('✓ 8. Boat has 1 Light Turret hardpoint at (16.5, 9) and generates with a Light Blaster Turret 100% of the time');
+  console.log('✓ 8. Boat has 1 Light Turret hardpoint at (14, 6) and generates with a Light Blaster Turret 100% of the time');
 
   console.log('\nALL LIGHT BLASTER TURRET TESTS PASSED!');
 }

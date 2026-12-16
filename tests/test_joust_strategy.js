@@ -216,7 +216,7 @@ const runCode = new Function(`
 `);
 
 const exported = runCode();
-const { setup, buildShip, ENGINES_DATA, projectiles } = exported;
+const { setup, buildShip, HULLS_DATA, ENGINES_DATA, projectiles } = exported;
 
 setup();
 const updateNpcCombat = global.window.updateNpcCombat;
@@ -229,8 +229,10 @@ assert.strictEqual(getStrategyDisplayName('joust', 'EXTENDING'), 'JOUSTING: EXTE
 console.log('✓ getStrategyDisplayName formats JOUSTING correctly');
 
 console.log('--- 2. Testing Jousting Approaching Target -> ATTACK RUN ---');
-// Build jouster and opponent
-const jouster = buildShip();
+// Build jouster and opponent using Anvil fighter hulls (fixed Light Blaster, maxSpeed > 80)
+const anvilHull = HULLS_DATA.find((h) => h.name === 'Anvil');
+const stdEngine = ENGINES_DATA.find((e) => e.name === 'thruster');
+const jouster = buildShip(anvilHull, stdEngine);
 jouster.data.combatStrategy = 'joust';
 jouster.data.paint = { name: 'blue', hex: '#3b82f6' };
 jouster.sprite.position.set(500, 500);
@@ -238,7 +240,7 @@ jouster.sprite.rotation = 0; // facing north
 jouster.data.vx = 0;
 jouster.data.vy = -jouster.data.maxSpeed; // charging north at max speed
 
-const opponent = buildShip();
+const opponent = buildShip(anvilHull, stdEngine);
 opponent.data.paint = { name: 'red', hex: '#ef4444' };
 opponent.sprite.position.set(500, 300); // 200px north (ahead, approaching)
 opponent.data.vx = 0;

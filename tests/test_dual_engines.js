@@ -206,9 +206,9 @@ console.log('✓ Shadow engine mounts verified at (13, 27) and (18, 27)');
 assert(boatHull, 'Boat hull must exist in HULLS_DATA');
 assert(Array.isArray(boatHull.engine_mounts), 'Boat must have engine_mounts array');
 assert.strictEqual(boatHull.engine_mounts.length, 2, 'Boat must have exactly two engine mounts');
-assert.deepStrictEqual(boatHull.engine_mounts[0], { x: 10, y: 25 }, 'Boat engine mount 1 must be at (10, 25)');
-assert.deepStrictEqual(boatHull.engine_mounts[1], { x: 23, y: 25 }, 'Boat engine mount 2 must be at (23, 25)');
-console.log('✓ Boat engine mounts verified at (10, 25) and (23, 25)');
+assert.deepStrictEqual(boatHull.engine_mounts[0], { x: 9, y: 30 }, 'Boat engine mount 1 must be at (9, 30)');
+assert.deepStrictEqual(boatHull.engine_mounts[1], { x: 19, y: 30 }, 'Boat engine mount 2 must be at (19, 30)');
+console.log('✓ Boat engine mounts verified at (9, 30) and (19, 30)');
 
 // Verify single-engine hulls
 const singleEngineHulls = HULLS_DATA.filter((h) => h.name !== 'Shadow' && h.name !== 'Boat');
@@ -380,7 +380,7 @@ console.log('✓ Non-reversible turbo thruster burns outside engine but does not
 
 console.log('\n--- 4. Testing Boat Hull Turning Visuals ---');
 const testBoat = buildShip(boatHull, stdEngine, bluePaint);
-// Sprites: index 0 is at x:10 (left, 10 < 17.5), index 1 is at x:23 (right, 23 > 17.5)
+// Sprites: index 0 is at x:9 (left, 9 < 14), index 1 is at x:19 (right, 19 > 14)
 const boatLeftLit = testBoat.data.engineLitSprites[0];
 const boatRightLit = testBoat.data.engineLitSprites[1];
 const boatLeftRev = testBoat.data.engineReverseSprites[0];
