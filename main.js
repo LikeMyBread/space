@@ -4782,56 +4782,167 @@ function setup() {
     }
   }
 
+  function completeInSystemMerchantForDay(ship, completionDay) {
+    if (!ship || !ship.data || ship.data.isDestroyed || ship.data.isDisabled || ship.data.isPlayer) return false;
+    if (!isMerchantShip(ship)) return false;
+    // Do not interrupt merchants currently engaged in active combat or combat retreat
+    if (ship.data.isRetreating) return false;
+    if (ship.data.combatTarget && ship.data.combatTarget.data && !ship.data.combatTarget.data.isDestroyed) return false;
+
+    if (!ship.data.tradeState) ship.data.tradeState = createInitialTradeState();
+    const ts = ship.data.tradeState;
+
+    const finishLandingAtPlanet = (planetName) => {
+      const planetData = getPlanetDataInSystem(currentSystemId, planetName);
+      if (!planetData) return false;
+      executeNpcPlanetTrade(ship.data, planetData, currentSystemId, ship);
+      ts.activity = 'LANDED';
+      ts.landAnimProgress = 1;
+      ts.landedPlanetName = planetData.name;
+      ts.pausedUntilDay = completionDay + 1;
+      ts.pendingAction = 'TAKE_OFF';
+      ts.pendingJumpFromSystemId = null;
+
+      const rec = serializeLiveNpcToRecord(ship, currentSystemId);
+      rec.systemId = currentSystemId;
+      rec.worldX = planetData.x || 0;
+      rec.worldY = planetData.y || 0;
+      rec.vx = 0;
+      rec.vy = 0;
+      galaxyNpcRegistry.set(rec.id, rec);
+      removeShipFromActiveSpace(ship);
+      return true;
+    };
+
+    if (ts.activity === 'LANDING') {
+      return finishLandingAtPlanet(ts.landedPlanetName);
+    }
+
+    if (!ts.plan) {
+      ts.plan = planMerchantRoute(ship.data, currentSystemId);
+    }
+    const plan = ts.plan;
+
+    // Heading to a wormhole: let the merchant reach the edge and jump through
+    if (plan && plan.targetSystemId && plan.targetSystemId !== currentSystemId && plan.nextHopSystemId) {
+      const curSys = getSystemByIdLocal(currentSystemId);
+      const validConn = !!(curSys && Array.isArray(curSys.connections) && curSys.connections.includes(plan.nextHopSystemId));
+      const canJump = hasShipJumpDrive(ship) && ((ship.data.jumpFuel || 0) >= WORMHOLE_FUEL_COST);
+      if (validConn && canJump) {
+        const destSysId = plan.nextHopSystemId;
+        ship.data.jumpFuel = Math.max(0, (ship.data.jumpFuel || 0) - WORMHOLE_FUEL_COST);
+        ts.activity = 'JUMPING';
+        ts.landAnimProgress = 0;
+        ts.landedPlanetName = null;
+        ts.pausedUntilDay = completionDay + 1;
+        ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+        ts.pendingJumpFromSystemId = currentSystemId;
+
+        const rec = serializeLiveNpcToRecord(ship, destSysId);
+        rec.systemId = destSysId;
+        rec.worldX = 0;
+        rec.worldY = 0;
+        rec.vx = 0;
+        rec.vy = 0;
+        galaxyNpcRegistry.set(rec.id, rec);
+        removeShipFromActiveSpace(ship);
+        return true;
+      }
+      // Out of fuel or invalid connection: replan locally and land
+      ts.plan = planMerchantRoute(ship.data, currentSystemId);
+    }
+
+    // Heading to a local planet: let the merchant complete its approach, land, and trade
+    const targetName = ts.plan && ts.plan.targetSystemId === currentSystemId ? ts.plan.targetPlanetName : null;
+    return finishLandingAtPlanet(targetName);
+  }
+
   function onGalacticDayAdvanced(deltaDays, newDayCount) {
     // 1. Replenish shared live planet market stock across the galaxy
     replenishAllPlanetMarkets(deltaDays);
 
-    // 2. Wake up paused NPCs in the player's current system whose day wait has elapsed
-    let wokeAny = false;
-    for (const rec of galaxyNpcRegistry.values()) {
-      if (!rec || rec.isDestroyed || rec.systemId !== currentSystemId) continue;
-      const ts = rec.tradeState;
-      if (!ts) continue;
-      if ((ts.activity === 'LANDED' || ts.activity === 'REPAIRING') && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
-        ts.activity = 'TAKING_OFF';
-        ts.landAnimProgress = 0;
-        ts.pausedUntilDay = null;
-        ts.pendingAction = null;
-        if (materializeRecordToLiveShip(rec)) {
-          wokeAny = true;
-        }
-      } else if (ts.activity === 'JUMPING' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
-        ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
-        if (materializeRecordToLiveShip(rec)) {
-          wokeAny = true;
-        }
+    const steps = Math.max(1, Math.trunc(deltaDays || 1));
+    const firstStepDay = newDayCount - (steps - 1);
+
+    // 2. Allow active in-system merchant ships to finish what they were doing
+    // (reaching their target wormhole or landing/trading at their target planet)
+    // so they never get stuck when the player rapidly cycles days.
+    let completedInSystem = false;
+    for (let i = ships.length - 1; i >= 0; i--) {
+      const ship = ships[i];
+      if (completeInSystemMerchantForDay(ship, firstStepDay)) {
+        completedInSystem = true;
       }
     }
-    if (wokeAny) {
-      keepOverlayLayersOnTop();
+    if (completedInSystem) {
+      collisionGridBuiltFrame = -1;
       updateShipCount();
     }
 
-    // 3. Advance off-screen persistent NPCs by deltaDays (abstract 1-day steps for merchants and completing repairs)
-    const steps = Math.max(1, Math.trunc(deltaDays || 1));
+    // 3. Advance galaxy day-by-day across all persistent NPCs (both off-screen and in-system)
+    let wokeAny = false;
     for (let step = 0; step < steps; step++) {
       const stepDay = newDayCount - (steps - 1 - step);
+      const isFinalDay = (step === steps - 1);
+
       for (const rec of galaxyNpcRegistry.values()) {
         if (!rec || rec.isDestroyed || rec.isDisabled) continue;
-        if (rec.systemId === currentSystemId) continue;
-        if (rec.npcRole === 'merchant') {
-          simulateOffscreenMerchantDay(rec, stepDay);
-        } else if (
-          rec.tradeState &&
-          rec.tradeState.activity === 'REPAIRING' &&
-          (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
-        ) {
-          rec.tradeState.activity = 'IN_FLIGHT';
-          rec.tradeState.pausedUntilDay = null;
-          rec.tradeState.pendingAction = null;
-          rec.tradeState.landedPlanetName = null;
+
+        if (rec.systemId === currentSystemId) {
+          if (!isFinalDay) {
+            // Intermediate day of a multi-day skip: advance abstractly without churning PIXI sprites
+            if (rec.npcRole === 'merchant') {
+              simulateOffscreenMerchantDay(rec, stepDay);
+            } else if (
+              rec.tradeState &&
+              rec.tradeState.activity === 'REPAIRING' &&
+              (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
+            ) {
+              rec.tradeState.activity = 'IN_FLIGHT';
+              rec.tradeState.pausedUntilDay = null;
+              rec.tradeState.pendingAction = null;
+              rec.tradeState.landedPlanetName = null;
+            }
+          } else {
+            // Final day: materialize paused NPCs in the player's current system whose day wait elapsed
+            const ts = rec.tradeState;
+            if (!ts) continue;
+            if ((ts.activity === 'LANDED' || ts.activity === 'REPAIRING') && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+              ts.activity = 'TAKING_OFF';
+              ts.landAnimProgress = 0;
+              ts.pausedUntilDay = null;
+              ts.pendingAction = null;
+              if (materializeRecordToLiveShip(rec)) {
+                wokeAny = true;
+              }
+            } else if (ts.activity === 'JUMPING' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+              ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+              if (materializeRecordToLiveShip(rec)) {
+                wokeAny = true;
+              }
+            }
+          }
+        } else {
+          // Off-screen system: advance 1 abstract day step
+          if (rec.npcRole === 'merchant') {
+            simulateOffscreenMerchantDay(rec, stepDay);
+          } else if (
+            rec.tradeState &&
+            rec.tradeState.activity === 'REPAIRING' &&
+            (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
+          ) {
+            rec.tradeState.activity = 'IN_FLIGHT';
+            rec.tradeState.pausedUntilDay = null;
+            rec.tradeState.pendingAction = null;
+            rec.tradeState.landedPlanetName = null;
+          }
         }
       }
+    }
+
+    if (wokeAny) {
+      keepOverlayLayersOnTop();
+      updateShipCount();
     }
 
     // Refresh trade UI if player happens to be viewing a planet market

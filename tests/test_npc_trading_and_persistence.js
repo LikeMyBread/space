@@ -494,9 +494,11 @@ global.requestAnimationFrame = () => {};
 
   // 10. Verify combat takes priority over trading for merchant ships
   const orangePaint = paintsMod.FACTION_PAINTS.find((p) => p.name === 'Orange');
+  W.spawnNpcShips(1, { hull: crabHull, paint: bluePaint });
+  const combatTestMerchant = W.ships[W.ships.length - 1];
   W.spawnNpcShips(1, { hull: anvilHull, paint: orangePaint });
   W.gameLoop(1);
-  assert.strictEqual(arrivedMerchant.data.aiState, 'COMBAT', 'Merchant must enter COMBAT when a hostile faction ship is present');
+  assert.strictEqual(combatTestMerchant.data.aiState, 'COMBAT', 'Merchant must enter COMBAT when a hostile faction ship is present');
   console.log('✓ Combat takes priority over trading when hostiles are present');
 
   // 11. Regression test: targeting a ship near another ship entering a wormhole with >32 ships & active projectiles
@@ -543,6 +545,84 @@ global.requestAnimationFrame = () => {};
   assert.strictEqual(jumpingNeighbor.sprite, null, 'Exited ship sprite must be nulled after destroy()');
   assert.strictEqual(W.ships.includes(jumpingNeighbor), false, 'Exited ship must be removed from active space');
   console.log('✓ Regression test passed: nearby wormhole entry with >32 ships & active projectiles does not crash Target Monitor');
+
+  // 12. Verify in-system merchants finish what they were doing when the player advances time by a day
+  // (e.g., repeatedly landing and taking off before a merchant finishes crossing to a wormhole or planet)
+  W.loadSystem('spice');
+  W.ships.length = 0;
+  const spiceWh = W.wormholes[0];
+  const spiceNeighborId = spiceWh.data.targetSystemId;
+  const spiceNeighborSys = systemsMod.SYSTEMS_DATA.find((s) => s.id === spiceNeighborId);
+  const spiceSugar = W.planets.find((p) => p && p.data && p.data.name === 'Sugar');
+  const spicePepper = W.planets.find((p) => p && p.data && p.data.name === 'Pepper');
+
+  // Merchant A: far from wormhole, heading out-of-system via spiceWh
+  W.spawnNpcShips(1, { hull: crabHull, paint: bluePaint });
+  const whMerchant = W.ships[W.ships.length - 1];
+  const whMerchantId = whMerchant.data.id;
+  whMerchant.sprite.position.set(spiceSugar.sprite.x, spiceSugar.sprite.y); // ~10,000m away from wormhole!
+  whMerchant.data.jumpFuel = 4;
+  whMerchant.data.credits = 15000;
+  whMerchant.data.tradeState.activity = 'IN_FLIGHT';
+  whMerchant.data.tradeState.plan = {
+    action: 'BUY',
+    targetSystemId: spiceNeighborId,
+    destSystemName: spiceNeighborSys.name,
+    targetPlanetName: spiceNeighborSys.planets[0].name,
+    nextHopSystemId: spiceNeighborId,
+  };
+
+  // Merchant B: far from Pepper, heading to Pepper to buy/trade
+  W.spawnNpcShips(1, { hull: crabHull, paint: bluePaint });
+  const planetMerchant = W.ships[W.ships.length - 1];
+  const planetMerchantId = planetMerchant.data.id;
+  planetMerchant.sprite.position.set(spiceSugar.sprite.x, spiceSugar.sprite.y);
+  planetMerchant.data.credits = 15000;
+  planetMerchant.data.cargo = {};
+  planetMerchant.data.tradeState.activity = 'IN_FLIGHT';
+  planetMerchant.data.tradeState.plan = {
+    action: 'BUY',
+    targetSystemId: 'spice',
+    destSystemName: 'Spice',
+    targetPlanetName: 'Pepper',
+    nextHopSystemId: null,
+  };
+
+  // Player lands on Sugar and immediately takes off (+1 day)
+  const dayStart = W.getGalacticDayCount();
+  W.landOnPlanet(spiceSugar);
+  W.departPlanet();
+  assert.strictEqual(W.getGalacticDayCount(), dayStart + 1);
+
+  // Merchant A must have completed its flight to the wormhole and jumped to spiceNeighborId
+  assert.strictEqual(W.ships.some((s) => s.data.id === whMerchantId), false, 'Wormhole-bound merchant must leave Spice when day advances');
+  const whRecAfterDay1 = W.galaxyNpcRegistry.get(whMerchantId);
+  assert.strictEqual(whRecAfterDay1.systemId, spiceNeighborId, 'Wormhole-bound merchant must move to destination system');
+  assert.strictEqual(whRecAfterDay1.jumpFuel, 3, 'Wormhole-bound merchant must spend 1 jump fuel');
+  assert.strictEqual(whRecAfterDay1.tradeState.activity, 'JUMPING');
+  assert.strictEqual(whRecAfterDay1.tradeState.pausedUntilDay, dayStart + 2);
+
+  // Merchant B must have completed its flight to Pepper, traded, and docked until next day
+  assert.strictEqual(W.ships.some((s) => s.data.id === planetMerchantId), false, 'Planet-bound merchant must complete landing when day advances');
+  const planetRecAfterDay1 = W.galaxyNpcRegistry.get(planetMerchantId);
+  assert.strictEqual(planetRecAfterDay1.tradeState.activity, 'LANDED');
+  assert.strictEqual(planetRecAfterDay1.tradeState.landedPlanetName, 'Pepper');
+  assert.strictEqual(planetRecAfterDay1.tradeState.pausedUntilDay, dayStart + 2);
+
+  // Player lands on Sugar and immediately takes off AGAIN (+1 day -> dayStart + 2)
+  W.landOnPlanet(spiceSugar);
+  W.departPlanet();
+  assert.strictEqual(W.getGalacticDayCount(), dayStart + 2);
+
+  // Merchant A (off-screen in neighbor system) must now have emerged & landed/traded there
+  const whRecAfterDay2 = W.galaxyNpcRegistry.get(whMerchantId);
+  assert.strictEqual(whRecAfterDay2.tradeState.activity, 'LANDED', 'Jumped merchant must emerge & land in neighbor system on next day');
+
+  // Merchant B (in Spice) must now wake up into TAKING_OFF from Pepper!
+  const awakePlanetMerchant = W.ships.find((s) => s.data.id === planetMerchantId);
+  assert(awakePlanetMerchant, 'Docked merchant on Pepper must launch on dayStart + 2');
+  assert.strictEqual(awakePlanetMerchant.data.tradeState.activity, 'TAKING_OFF');
+  console.log('✓ In-system merchants finish reaching wormholes/planets when player advances time by a day (never get stuck)');
 
   console.log('\nALL NPC TRADING & PERSISTENCE TESTS PASSED!');
   process.exit(0);
