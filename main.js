@@ -1812,6 +1812,7 @@ function getBakedShipTexture(hull, engineData, paintColor, weapons = []) {
 }
 
 function updateShipEngineVisuals(ship, thrustingState, reversingState) {
+  if (activeSimCtx && activeSimCtx.headless) return;
   if (!ship || !ship.data || !ship.data.engineLitSprites) return;
   const data = ship.data;
   const hull = data.hull;
@@ -2506,6 +2507,20 @@ let starContainer = null;
 let projectileContainerUnder = null;
 let projectileContainerOver = null;
 
+// Active offscreen headless simulation context (null during normal onscreen gameLoop).
+// When set, combat/navigation/projectile/shield helpers read time, camera, wrap origin,
+// planets, wormholes, and active entity arrays from this context so offscreen battles
+// execute the exact same 60 Hz rules and mechanics as onscreen fights without graphics.
+let activeSimCtx = null;
+
+function getSimNow() {
+  return activeSimCtx ? activeSimCtx.simTimeMs : performance.now();
+}
+
+function getSimProjectiles() {
+  return activeSimCtx ? activeSimCtx.projectiles : projectiles;
+}
+
 function removeProjectile(proj) {
   if (!proj) return;
   if (proj.container && proj.particle) {
@@ -2663,7 +2678,7 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
   const baseLifetime = projData.lifetime;
   const fadeDuration = fadeStart > 0 && baseLifetime > 0 ? fadeStart * baseLifetime : 0;
   const baseDamage = projData.damage !== undefined ? projData.damage : 1;
-  const originTime = performance.now();
+  const originTime = getSimNow();
   const initialFadeFactor = fadeDuration > 0 && projectileLifetime < fadeDuration
     ? Math.max(0, Math.min(1, projectileLifetime / fadeDuration))
     : 1;
@@ -2676,6 +2691,40 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
   const vy = ship.data.vy + muzzleSpeed * dirY;
 
   const spinSpeed = projData.rotation !== undefined ? projData.rotation : (projData.rotationSpeed !== undefined ? projData.rotationSpeed : 0.1);
+
+  if (activeSimCtx && activeSimCtx.headless) {
+    const headlessSprite = { x: spawnX, y: spawnY, rotation: fireAngle, alpha: initialFadeFactor };
+    activeSimCtx.projectiles.push({
+      sprite: headlessSprite,
+      particle: headlessSprite,
+      container: null,
+      img: projData.img,
+      pivot: projData.pivot || { x: 1, y: 1 },
+      onTop: !!hardpoint.onTop,
+      vx,
+      vy,
+      rotation: spinSpeed,
+      rotationSpeed: spinSpeed,
+      shipId: ship.data.id,
+      parentShip: ship,
+      ship: ship,
+      parent: ship,
+      target: firedTarget,
+      targetShip: firedTarget,
+      targetShipId: firedTargetId,
+      originTime,
+      baseLifetime,
+      lifetime: projectileLifetime,
+      fadeStart,
+      fadeDuration,
+      fadeFactor: initialFadeFactor,
+      baseDamage,
+      absorbedDamage: 0,
+      damage: baseDamage * initialFadeFactor,
+    });
+    return;
+  }
+
   const texture = (typeof PIXI !== 'undefined' && PIXI.Assets && typeof PIXI.Assets.get === 'function') ? PIXI.Assets.get(projData.img) : null;
   const hasParticleSupport = typeof PIXI !== 'undefined' && typeof PIXI.ParticleContainer === 'function' && typeof PIXI.Particle === 'function';
   const targetContainer = hardpoint.onTop ? projectileContainerOver : projectileContainerUnder;
@@ -2845,7 +2894,7 @@ function hasShipRecoveredEnergy(ship) {
 }
 
 function fireShipWeapons(ship, options = {}) {
-  const now = performance.now();
+  const now = getSimNow();
   const groups = getShipWeaponGroups(ship);
   if (!groups || groups.length === 0) return;
 
@@ -3756,8 +3805,55 @@ function setup() {
   const pivotGraphics = new PIXI.Graphics();
   app.stage.addChild(pivotGraphics);
 
-  function regenerateShields(dtSec) {
-    const allShips = [playerShip, ...ships];
+  function getSimOriginX() {
+    if (activeSimCtx) return activeSimCtx.wrapOriginX;
+    return playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+  }
+
+  function getSimOriginY() {
+    if (activeSimCtx) return activeSimCtx.wrapOriginY;
+    return playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+  }
+
+  function getSimCameraVx() {
+    if (activeSimCtx) return activeSimCtx.cameraVx;
+    return playerShip && playerShip.data ? (playerShip.data.vx || 0) : 0;
+  }
+
+  function getSimCameraVy() {
+    if (activeSimCtx) return activeSimCtx.cameraVy;
+    return playerShip && playerShip.data ? (playerShip.data.vy || 0) : 0;
+  }
+
+  function getSimSystemId() {
+    return activeSimCtx ? activeSimCtx.systemId : currentSystemId;
+  }
+
+  function getSimDayCount() {
+    return activeSimCtx ? activeSimCtx.dayCount : galacticDayCount;
+  }
+
+  function getSimPlanets() {
+    return activeSimCtx ? activeSimCtx.planets : planets;
+  }
+
+  function getSimWormholes() {
+    return activeSimCtx ? activeSimCtx.wormholes : wormholes;
+  }
+
+  function markShipDisabled(ship, dayCountOverride = null) {
+    if (!ship || !ship.data) return;
+    const wasDisabled = !!ship.data.isDisabled;
+    ship.data.isDisabled = true;
+    ship.data.aiState = 'DISABLED';
+    if (!wasDisabled || ship.data.disabledSinceDay == null) {
+      ship.data.disabledSinceDay = dayCountOverride != null ? dayCountOverride : getSimDayCount();
+    }
+    ensureBoardingCreditFloor(ship);
+  }
+
+  function regenerateShields(dtSec, shipsListOverride = null) {
+    const allShips = shipsListOverride || [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.data || s.data.isDestroyed || s.data.isDisabled) continue;
@@ -4454,8 +4550,9 @@ function setup() {
         })
       : [];
 
-    const worldX = ship.sprite ? (ship.sprite.x - systemCenter.x) : 0;
-    const worldY = ship.sprite ? (ship.sprite.y - systemCenter.y) : 0;
+    const sysCenter = activeSimCtx ? activeSimCtx.systemCenter : systemCenter;
+    const worldX = ship.sprite ? (ship.sprite.x - sysCenter.x) : 0;
+    const worldY = ship.sprite ? (ship.sprite.y - sysCenter.y) : 0;
 
     return {
       id: d.id,
@@ -4485,7 +4582,9 @@ function setup() {
       maxEnergy: d.maxEnergy,
       energyGeneration: d.energyGeneration,
       isDisabled: !!d.isDisabled,
+      disabledSinceDay: d.isDisabled ? (d.disabledSinceDay != null ? d.disabledSinceDay : getSimDayCount()) : null,
       isDestroyed: !!d.isDestroyed,
+      isRetreating: !!d.isRetreating,
       combatStrategy: d.combatStrategy || null,
       hasFixedStrategy: !!d.hasFixedStrategy,
       hostileToPlayer: !!d.hostileToPlayer,
@@ -4601,6 +4700,10 @@ function setup() {
     npc.data.shield = record.shield != null ? record.shield : npc.data.shield;
     npc.data.energy = record.energy != null ? record.energy : npc.data.energy;
     npc.data.isDisabled = !!record.isDisabled;
+    npc.data.disabledSinceDay = record.isDisabled
+      ? (record.disabledSinceDay != null ? record.disabledSinceDay : galacticDayCount)
+      : null;
+    npc.data.isRetreating = !!record.isRetreating;
     npc.data.combatStrategy = record.combatStrategy || null;
     npc.data.hasFixedStrategy = !!record.hasFixedStrategy;
     npc.data.hostileToPlayer = !!record.hostileToPlayer;
@@ -4719,7 +4822,849 @@ function setup() {
     updateShipCount();
   }
 
-  function simulateOffscreenMerchantDay(record, currentDay, isFinalDay = false) {
+  const OFFSCREEN_BATTLE_MAX_SECONDS = 300; // 5 minutes of simulated 60 Hz combat per day
+  const OFFSCREEN_BATTLE_MAX_TICKS = OFFSCREEN_BATTLE_MAX_SECONDS * 60; // 18,000 ticks at 60 Hz
+  const DISABLED_RECOVERY_TIMEOUT_DAYS = 3; // Disabled ships wait up to 3 days for friendly rescue before recovery
+  const lastOffscreenBattleReports = [];
+
+  function getRecordFactionName(rec) {
+    if (!rec || !rec.paintName) return null;
+    const cached = factionNameByPaintName.get(rec.paintName);
+    if (cached !== undefined) return cached;
+    const lower = String(rec.paintName).toLowerCase();
+    const cachedLower = factionNameByPaintName.get(lower);
+    return cachedLower !== undefined ? cachedLower : null;
+  }
+
+  function areFactionsAtWar(factionA, factionB) {
+    if (!factionA || !factionB || factionA === factionB) return false;
+    const rel = getLiveFactionRelation(factionA, factionB);
+    return !!(rel && rel.status === 'war');
+  }
+
+  function areFactionsSameOrAllied(factionA, factionB) {
+    if (!factionA || !factionB) return false;
+    if (factionA === factionB) return true;
+    const rel = getLiveFactionRelation(factionA, factionB);
+    return !!(rel && rel.status === 'allies');
+  }
+
+  function getRecordMaxSpeed(rec) {
+    if (!rec) return 0;
+    const hull = HULLS_DATA.find((h) => h.name === rec.hullName) || HULLS_DATA[0];
+    const engine = ENGINES_DATA.find((e) => e.name === rec.engineName) || ENGINES_DATA[0];
+    if (!hull || !engine) return 0;
+    const mounts = getEngineMounts(hull);
+    const engineCount = mounts.length || 1;
+    const totalEngineMass = engine.mass * engineCount;
+    const outfitStats = computeOutfitsStatsLocal(rec.outfits);
+    let weaponsMass = 0;
+    if (Array.isArray(rec.weapons)) {
+      for (let i = 0; i < rec.weapons.length; i++) {
+        const wRec = rec.weapons[i];
+        const wSpec = wRec && WEAPONS_DATA[wRec.weaponId];
+        if (wSpec && wSpec.mass != null) {
+          weaponsMass += Number(wSpec.mass) || 0;
+        }
+      }
+    }
+    const cargoMass = getCargoMassFromMap(rec.cargo);
+    const totalMass = Math.max(1, hull.mass + totalEngineMass + outfitStats.mass + weaponsMass + cargoMass);
+    const totalThrust = engine.thrust * engineCount;
+    const accel = (totalThrust * 1000) / totalMass;
+    return accel * ACCEL_LIMIT;
+  }
+
+  function isRecordActiveInSpaceForDay(rec, stepDay) {
+    if (!rec || rec.isDestroyed) return false;
+    const ts = rec.tradeState;
+    if (!ts) return true;
+    if (ts.activity === 'REPAIRING' || ts.activity === 'LANDED' || ts.activity === 'JUMPING') {
+      return ts.pausedUntilDay == null || stepDay >= ts.pausedUntilDay;
+    }
+    return true;
+  }
+
+  function canRecordPlunderTarget(pirateRec, disabledRec) {
+    if (!pirateRec || !disabledRec || !disabledRec.isDisabled || disabledRec.isDestroyed) return false;
+    const credits = Math.max(0, Math.floor(Number(disabledRec.credits) || 0));
+    const protectedFloor = disabledRec.boardingProtectedCredits != null
+      ? disabledRec.boardingProtectedCredits
+      : Math.round(credits * (1 - BOARDING_CREDIT_SEIZE_FRACTION));
+    if (Math.max(0, credits - protectedFloor) > 0) return true;
+
+    const freeFuel = Math.max(0, Math.floor(Number(pirateRec.maxJumpFuel) || 0) - Math.floor(Number(pirateRec.jumpFuel) || 0));
+    const availFuel = Math.max(0, Math.floor(Number(disabledRec.jumpFuel) || 0));
+    if (Math.min(freeFuel, availFuel) > 0) return true;
+
+    const freeMass = Math.max(0, (pirateRec.cargoCapacity || 0) - getCargoMassFromMap(pirateRec.cargo));
+    if (freeMass > 0 && disabledRec.cargo) {
+      for (const goodId of Object.keys(disabledRec.cargo)) {
+        const entry = disabledRec.cargo[goodId];
+        if (!entry || entry.quantity <= 0) continue;
+        const unitMass = entry.unitMass != null ? entry.unitMass : ((getGoodByIdLocal(goodId) || {}).mass || 1);
+        if (unitMass <= freeMass) return true;
+      }
+    }
+    return false;
+  }
+
+  function hasHostileConflictInSystemRecords(activeRecords) {
+    if (!Array.isArray(activeRecords) || activeRecords.length < 2) return false;
+    for (let i = 0; i < activeRecords.length; i++) {
+      const a = activeRecords[i];
+      if (!a || a.isDestroyed) continue;
+      const fA = getRecordFactionName(a);
+      if (!fA) continue;
+      for (let j = i + 1; j < activeRecords.length; j++) {
+        const b = activeRecords[j];
+        if (!b || b.isDestroyed) continue;
+        const fB = getRecordFactionName(b);
+        if (!fB || !areFactionsAtWar(fA, fB)) continue;
+        if (!a.isDisabled && !b.isDisabled) return true;
+        if (!a.isDisabled && b.isDisabled && (!PIRATE_FACTIONS.has(fA) || canRecordPlunderTarget(a, b))) {
+          return true;
+        }
+        if (!b.isDisabled && a.isDisabled && (!PIRATE_FACTIONS.has(fB) || canRecordPlunderTarget(b, a))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function buildHeadlessSystemCelestials(systemId) {
+    const sys = getSystemByIdLocal(systemId);
+    const simPlanets = [];
+    const simWormholes = [];
+    if (!sys) return { simPlanets, simWormholes };
+
+    if (Array.isArray(sys.planets)) {
+      for (let i = 0; i < sys.planets.length; i++) {
+        const pDef = sys.planets[i];
+        simPlanets.push({
+          data: pDef,
+          sprite: { x: pDef.x || 0, y: pDef.y || 0 },
+        });
+      }
+    }
+
+    if (Array.isArray(sys.connections)) {
+      for (let i = 0; i < sys.connections.length; i++) {
+        const targetId = sys.connections[i];
+        const targetSys = getSystemByIdLocal(targetId);
+        if (!targetSys) continue;
+        const pos = computeWormholePositionLocal(sys, targetSys);
+        simWormholes.push({
+          data: {
+            targetSystemId: targetId,
+            targetSystemName: targetSys.name,
+            radius: WORMHOLE_RADIUS,
+            isWormhole: true,
+          },
+          sprite: { x: pos.x, y: pos.y },
+        });
+      }
+    }
+
+    return { simPlanets, simWormholes };
+  }
+
+  function createHeadlessShipFromRecord(record, simPlanets, simWormholes, systemId, stepDay) {
+    if (!record || record.isDestroyed) return null;
+    const hull = HULLS_DATA.find((h) => h.name === record.hullName) || HULLS_DATA[0];
+    const engine = ENGINES_DATA.find((e) => e.name === record.engineName) || ENGINES_DATA[0];
+    const paint = FACTION_PAINTS.find((p) => p.name === record.paintName)
+      || (record.paintName === 'Neutral' ? NEUTRAL_PAINT : FACTION_PAINTS[0]);
+
+    const hps = Array.isArray(hull.hardpoints) ? hull.hardpoints : [];
+    const weapons = [];
+    if (Array.isArray(record.weapons)) {
+      for (let i = 0; i < record.weapons.length; i++) {
+        const wRec = record.weapons[i];
+        const wSpec = WEAPONS_DATA[wRec.weaponId] || WEAPONS_DATA.light_blaster;
+        const hp = (wRec.hardpointIndex >= 0 && hps[wRec.hardpointIndex]) ? hps[wRec.hardpointIndex] : hps[i];
+        if (wSpec && hp && canMountWeaponOnHardpointLocal(wSpec, hp)) {
+          weapons.push({
+            weapon: wSpec,
+            hardpoint: hp,
+            lastFired: -Infinity,
+            turretLocalRotation: 0,
+            turretWorldRotation: 0,
+            turretInRange: false,
+            turretSprite: null,
+          });
+        }
+      }
+    }
+
+    const outfits = record.outfits ? { ...record.outfits } : getDefaultOutfitsForHull(hull);
+    const outfitStats = computeOutfitsStatsLocal(outfits);
+    const baseArmor = record.maxHullHealth != null ? record.maxHullHealth : ((hull && hull.armor != null) ? hull.armor : 10);
+
+    const sprite = {
+      x: 0,
+      y: 0,
+      rotation: record.rotation || 0,
+      pivot: { x: hull && hull.pivot ? hull.pivot.x : 0, y: hull && hull.pivot ? hull.pivot.y : 0 },
+      scale: {
+        x: 1,
+        y: 1,
+        set(sx, sy) {
+          this.x = sx;
+          this.y = sy != null ? sy : sx;
+        },
+      },
+      position: {
+        set(px, py) {
+          sprite.x = px;
+          sprite.y = py;
+        },
+      },
+      visible: true,
+      destroyed: false,
+    };
+
+    const ship = {
+      sprite,
+      data: {
+        id: record.id,
+        shipName: record.shipName,
+        isPlayer: false,
+        npcRole: record.npcRole || (isMerchantHull(hull) ? 'merchant' : 'escort'),
+        hull,
+        engine,
+        paint,
+        weapons,
+        outfits,
+        credits: record.credits != null ? record.credits : STARTING_CREDITS,
+        boardingProtectedCredits: record.boardingProtectedCredits != null ? record.boardingProtectedCredits : null,
+        cargo: cloneCargoMap(record.cargo),
+        cargoCapacity: record.cargoCapacity != null ? record.cargoCapacity : (hull && hull.cargoCapacity) || 0,
+        cargoMass: getCargoMassFromMap(record.cargo),
+        hasJumpDrive: outfitStats.hasJumpDrive,
+        jumpFuel: record.jumpFuel != null ? record.jumpFuel : outfitStats.maxJumpFuel,
+        maxJumpFuel: outfitStats.maxJumpFuel,
+        hullHealth: record.hullHealth != null ? record.hullHealth : baseArmor,
+        armor: record.hullHealth != null ? record.hullHealth : baseArmor,
+        maxHullHealth: baseArmor,
+        maxArmor: baseArmor,
+        shield: record.shield != null ? record.shield : outfitStats.maxShield,
+        maxShield: outfitStats.maxShield,
+        shieldRegenRate: outfitStats.shieldRegenRate,
+        shieldEnergyCost: outfitStats.shieldEnergyCost,
+        shieldDownDelay: 0,
+        shieldHitTimer: 0,
+        energy: record.energy != null ? record.energy : outfitStats.maxEnergy,
+        maxEnergy: outfitStats.maxEnergy,
+        energyGeneration: outfitStats.energyGeneration,
+        vx: record.vx || 0,
+        vy: record.vy || 0,
+        isDisabled: !!record.isDisabled,
+        disabledSinceDay: record.isDisabled
+          ? (record.disabledSinceDay != null ? record.disabledSinceDay : stepDay)
+          : null,
+        isDestroyed: false,
+        isRetreating: !!record.isRetreating,
+        isShieldRetreating: false,
+        isEnergyRetreating: false,
+        retreatShieldsRecovered: false,
+        justRendezvoused: false,
+        combatStrategy: record.combatStrategy || null,
+        hasFixedStrategy: !!record.hasFixedStrategy,
+        combatTarget: null,
+        plunderTarget: null,
+        repairTarget: null,
+        lastAttacker: null,
+        hostileToPlayer: !!record.hostileToPlayer,
+        playerDamageDealt: record.playerDamageDealt || 0,
+        aiState: 'APPROACH',
+        strategySubState: null,
+        formationLeader: null,
+        formationLeaderId: null,
+        formationOffset: null,
+        engineLitSprite: null,
+        engineReverseSprite: null,
+        engineLitSprites: null,
+        engineReverseSprites: null,
+        tradeState: createInitialTradeState(record.tradeState ? {
+          ...record.tradeState,
+          plan: record.tradeState.plan ? { ...record.tradeState.plan } : null,
+        } : null),
+      },
+    };
+
+    recalculateShipPhysics(ship);
+
+    const ts = ship.data.tradeState;
+    let spentDayOnTransitOrLaunch = false;
+
+    if (ts.activity === 'REPAIRING') {
+      spentDayOnTransitOrLaunch = true;
+      const pl = simPlanets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || simPlanets[0];
+      if (isMerchantShip(ship) && pl && pl.data) {
+        executeNpcPlanetTrade(ship.data, pl.data, systemId, ship);
+      }
+      ts.activity = 'TAKING_OFF';
+      ts.landAnimProgress = 0;
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      sprite.position.set(pl ? pl.sprite.x : 0, pl ? pl.sprite.y : 0);
+      ship.data.vx = 0;
+      ship.data.vy = 0;
+      ship.data.aiState = 'TAKING_OFF';
+    } else if (ts.activity === 'LANDED') {
+      spentDayOnTransitOrLaunch = true;
+      const pl = simPlanets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || simPlanets[0];
+      ts.activity = 'TAKING_OFF';
+      ts.landAnimProgress = 0;
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      sprite.position.set(pl ? pl.sprite.x : 0, pl ? pl.sprite.y : 0);
+      ship.data.vx = 0;
+      ship.data.vy = 0;
+      ship.data.aiState = 'TAKING_OFF';
+    } else if (ts.activity === 'JUMPING') {
+      spentDayOnTransitOrLaunch = true;
+      const returnWh = simWormholes.find((w) => w && w.data && w.data.targetSystemId === ts.pendingJumpFromSystemId) || simWormholes[0];
+      const baseWx = returnWh && returnWh.sprite ? returnWh.sprite.x : (record.worldX || 0);
+      const baseWy = returnWh && returnWh.sprite ? returnWh.sprite.y : (record.worldY || 0);
+      const emergeAngle = Math.random() * Math.PI * 2;
+      const emergeDist = 18 + Math.random() * 24;
+      sprite.position.set(baseWx + Math.cos(emergeAngle) * emergeDist, baseWy + Math.sin(emergeAngle) * emergeDist);
+      orientShipForWormholeExit(ship, -baseWx, -baseWy);
+      ts.activity = 'IN_FLIGHT';
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      ts.pendingJumpFromSystemId = null;
+      ship.data.aiState = 'APPROACH';
+    } else {
+      sprite.position.set(record.worldX || 0, record.worldY || 0);
+      sprite.rotation = record.rotation || 0;
+      ship.data.vx = record.vx || 0;
+      ship.data.vy = record.vy || 0;
+      wrapPositionAroundOrigin(sprite, 0, 0);
+      ship.data.aiState = ship.data.isDisabled ? 'DISABLED' : 'APPROACH';
+    }
+
+    ship.data._spentDayOnTransitOrLaunch = spentDayOnTransitOrLaunch;
+
+    if (isMerchantShip(ship) && !ts.plan) {
+      ts.plan = planMerchantRoute(ship.data, systemId, ts.landedPlanetName);
+    }
+
+    return ship;
+  }
+
+  function scheduleNpcRecordRecovery(rec, recoveryDay, explicitRepairDays = null) {
+    if (!rec || rec.isDestroyed) return null;
+    const { simPlanets, simWormholes } = buildHeadlessSystemCelestials(rec.systemId);
+    const tempShip = createHeadlessShipFromRecord(rec, simPlanets, simWormholes, rec.systemId, recoveryDay);
+    if (!tempShip) return null;
+
+    const prevCtx = activeSimCtx;
+    activeSimCtx = {
+      headless: true,
+      systemId: rec.systemId,
+      dayCount: recoveryDay,
+      simTimeMs: 0,
+      cameraVx: 0,
+      cameraVy: 0,
+      wrapOriginX: 0,
+      wrapOriginY: 0,
+      systemCenter: { x: 0, y: 0 },
+      ships: [tempShip],
+      projectiles: [],
+      planets: simPlanets,
+      wormholes: simWormholes,
+      activeShipsById: new Map(),
+      activeShipsByFaction: new Map(),
+      factionHostileIndex: new Map(),
+      collisionGrid: new Map(),
+      collisionSeamShips: [],
+    };
+    try {
+      const nearest = findNearestShipyardPlanet(tempShip, rec.systemId);
+      return scheduleNpcRecovery(tempShip, nearest, explicitRepairDays, recoveryDay);
+    } finally {
+      activeSimCtx = prevCtx;
+    }
+  }
+
+  function resolveDisabledShipsInSystem(systemRecords, stepDay, allowFriendlyRescue = true) {
+    let rescuedCount = 0;
+    let recoveredCount = 0;
+    if (!Array.isArray(systemRecords) || systemRecords.length === 0) {
+      return { rescuedCount, recoveredCount };
+    }
+
+    const activeFriendlyHelpers = allowFriendlyRescue
+      ? systemRecords.filter((r) => r && !r.isDestroyed && !r.isDisabled && isRecordActiveInSpaceForDay(r, stepDay))
+      : [];
+
+    for (let i = 0; i < systemRecords.length; i++) {
+      const rec = systemRecords[i];
+      if (!rec || rec.isDestroyed || !rec.isDisabled) continue;
+      if (rec.disabledSinceDay == null) {
+        rec.disabledSinceDay = stepDay;
+      }
+
+      if (allowFriendlyRescue && activeFriendlyHelpers.length > 0) {
+        const disabledFaction = getRecordFactionName(rec);
+        const helper = activeFriendlyHelpers.find((h) => {
+          if (h.id === rec.id) return false;
+          const hFaction = getRecordFactionName(h);
+          return areFactionsSameOrAllied(hFaction, disabledFaction);
+        });
+        if (helper) {
+          const maxA = rec.maxHullHealth || 10;
+          const minOperational = Math.max(1, Math.floor(maxA * DISABLED_ARMOR_THRESHOLD) + 1);
+          rec.hullHealth = Math.max(rec.hullHealth || 0, minOperational);
+          rec.isDisabled = false;
+          rec.disabledSinceDay = null;
+          if (rec.tradeState && rec.tradeState.activity === 'DISABLED') {
+            rec.tradeState.activity = 'IN_FLIGHT';
+          }
+          rescuedCount++;
+          continue;
+        }
+      }
+
+      // If disabled for 3 or more days without friendly rescue, trigger ship recovery as if destroyed
+      if (stepDay - rec.disabledSinceDay >= DISABLED_RECOVERY_TIMEOUT_DAYS) {
+        scheduleNpcRecordRecovery(rec, stepDay);
+        recoveredCount++;
+      }
+    }
+
+    return { rescuedCount, recoveredCount };
+  }
+
+  function simulateOffscreenSystemBattle(systemId, activeRecords, stepDay, isFinalDay = false, options = {}) {
+    const maxTicks = options && options.maxTicks != null ? Math.max(1, Math.floor(options.maxTicks)) : OFFSCREEN_BATTLE_MAX_TICKS;
+    const { simPlanets, simWormholes } = buildHeadlessSystemCelestials(systemId);
+
+    const simShips = [];
+    for (let i = 0; i < activeRecords.length; i++) {
+      const s = createHeadlessShipFromRecord(activeRecords[i], simPlanets, simWormholes, systemId, stepDay);
+      if (s) simShips.push(s);
+    }
+
+    const ctx = {
+      headless: true,
+      systemId,
+      dayCount: stepDay,
+      simTimeMs: 0,
+      cameraVx: 0,
+      cameraVy: 0,
+      wrapOriginX: 0,
+      wrapOriginY: 0,
+      systemCenter: { x: 0, y: 0 },
+      ships: simShips,
+      projectiles: [],
+      planets: simPlanets,
+      wormholes: simWormholes,
+      activeShipsById: new Map(),
+      activeShipsByFaction: new Map(),
+      factionHostileIndex: new Map(),
+      collisionGrid: new Map(),
+      collisionSeamShips: [],
+      destroyedCount: 0,
+      escapedCount: 0,
+      plunderCount: 0,
+    };
+
+    const initialShipCount = simShips.length;
+    let ticksElapsed = 0;
+    let timedOut = true;
+
+    const prevSimCtx = activeSimCtx;
+    activeSimCtx = ctx;
+
+    try {
+      organizeFleets(ctx.ships);
+      const delta = 1;
+      const dtSec = delta / 60;
+      const dtMove = delta * (60 / 1000);
+      const tickMs = (delta * 1000) / 60;
+
+      for (let tick = 0; tick < maxTicks; tick++) {
+        ticksElapsed = tick + 1;
+        ctx.simTimeMs += tickMs;
+
+        // 1. Regenerate shields and reactor capacitors
+        regenerateShields(dtSec, ctx.ships);
+
+        // 2. Step projectiles and check spatial-hash collisions
+        const now = ctx.simTimeMs;
+        const gridInfo = ctx.projectiles.length > 0 ? buildShipCollisionGrid(ctx.ships, 0, 0) : null;
+        const hasSeamShips = ctx.collisionSeamShips.length > 0;
+
+        for (let i = ctx.projectiles.length - 1; i >= 0; i--) {
+          const proj = ctx.projectiles[i];
+          if (!proj) continue;
+          if ((now - proj.originTime) / 1000 >= proj.lifetime) {
+            ctx.projectiles.splice(i, 1);
+            continue;
+          }
+
+          const pObj = proj.particle || proj.sprite;
+          pObj.x += proj.vx * dtMove;
+          pObj.y += proj.vy * dtMove;
+          wrapPositionAroundOrigin(pObj, 0, 0);
+          pObj.rotation += (proj.rotation || proj.rotationSpeed || 0) * delta;
+
+          if (proj.baseDamage == null) {
+            proj.baseDamage = proj.damage != null ? proj.damage : 1;
+          }
+          const fadeFactor = getProjectileFadeFactor(proj, now);
+          const effectiveDamage = Math.max(0, proj.baseDamage * fadeFactor - (proj.absorbedDamage || 0));
+          proj.fadeFactor = fadeFactor;
+          proj.damage = effectiveDamage;
+          pObj.alpha = fadeFactor;
+
+          const px = pObj.x;
+          const py = pObj.y;
+          const baseCx = Math.floor(px * gridInfo.invCellSize);
+          const baseCy = Math.floor(py * gridInfo.invCellSize);
+          const projShipId = proj.shipId;
+
+          let hitOutcome = 0;
+          for (let ox = -1; ox <= 1 && hitOutcome === 0; ox++) {
+            const colBase = (baseCx + ox + COLLISION_CELL_OFFSET) * COLLISION_CELL_STRIDE;
+            for (let oy = -1; oy <= 1 && hitOutcome === 0; oy++) {
+              const bucket = ctx.collisionGrid.get(colBase + (baseCy + oy + COLLISION_CELL_OFFSET));
+              if (!bucket) continue;
+              for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
+                const targetShip = bucket[bIdx];
+                if (targetShip.data.isDestroyed || targetShip.data.id === projShipId) continue;
+                const dx = targetShip.sprite.x - px;
+                const dy = targetShip.sprite.y - py;
+                const distSq = dx * dx + dy * dy;
+                hitOutcome = resolveProjectileAgainstShip(proj, targetShip, distSq, ctx.ships);
+                if (hitOutcome !== 0) break;
+              }
+            }
+          }
+
+          if (hitOutcome === 0 && hasSeamShips) {
+            if (px * px + py * py >= gridInfo.seamThresholdSq) {
+              for (let sIdx = 0; sIdx < ctx.collisionSeamShips.length; sIdx++) {
+                const targetShip = ctx.collisionSeamShips[sIdx];
+                if (targetShip.data.isDestroyed || targetShip.data.id === projShipId) continue;
+                const distSq = getShortestWrappedDistSq(px, py, targetShip.sprite.x, targetShip.sprite.y, 0, 0);
+                hitOutcome = resolveProjectileAgainstShip(proj, targetShip, distSq, ctx.ships);
+                if (hitOutcome !== 0) break;
+              }
+            }
+          }
+
+          if (hitOutcome === 2) {
+            if (ctx.projectiles[i] === proj) {
+              ctx.projectiles.splice(i, 1);
+            }
+          }
+        }
+
+        // 3. Rebuild O(1) ID lookup & per-faction hostile buckets (same logic as gameLoop, without player)
+        ctx.activeShipsById.clear();
+        for (const arr of ctx.activeShipsByFaction.values()) {
+          arr.length = 0;
+          factionBucketPool.push(arr);
+        }
+        ctx.activeShipsByFaction.clear();
+        ctx.factionHostileIndex.clear();
+
+        for (let i = 0; i < ctx.ships.length; i++) {
+          const s = ctx.ships[i];
+          if (!s || !s.data || s.data.isDestroyed) continue;
+          ctx.activeShipsById.set(s.data.id, s);
+          if (!isShipDockingTransition(s)) {
+            const fname = getShipFactionName(s);
+            if (fname) {
+              let arr = ctx.activeShipsByFaction.get(fname);
+              if (!arr) {
+                arr = factionBucketPool.length > 0 ? factionBucketPool.pop() : [];
+                ctx.activeShipsByFaction.set(fname, arr);
+              }
+              arr.push(s);
+            }
+          }
+        }
+
+        const presentFactions = Array.from(ctx.activeShipsByFaction.keys());
+        for (let fi = 0; fi < presentFactions.length; fi++) {
+          const factionA = presentFactions[fi];
+          const hostileNpcArrays = [];
+          for (let fj = 0; fj < presentFactions.length; fj++) {
+            if (fi === fj) continue;
+            const factionB = presentFactions[fj];
+            const rel = getLiveFactionRelation(factionA, factionB);
+            if (rel && rel.status === 'war') {
+              hostileNpcArrays.push(ctx.activeShipsByFaction.get(factionB));
+            }
+          }
+          ctx.factionHostileIndex.set(factionA, {
+            hostileNpcArrays,
+            factionHostileToPlayer: false,
+            hasAnyFactionHostile: hostileNpcArrays.length > 0,
+          });
+        }
+
+        // 4. Step each ship (exact same priority order as onscreen gameLoop)
+        const pendingSpaceRemovals = [];
+        let hasActiveDocking = false;
+        let hasActiveConflictOrPlunder = false;
+
+        for (let i = ctx.ships.length - 1; i >= 0; i--) {
+          const ship = ctx.ships[i];
+          if (!ship || !ship.sprite || !ship.data || ship.data.isDestroyed) continue;
+          const shipSprite = ship.sprite;
+          const shipData = ship.data;
+
+          if (isShipDockingTransition(ship)) {
+            hasActiveDocking = true;
+            updateMerchantDockingTransition(ship, delta, pendingSpaceRemovals);
+            continue;
+          }
+
+          const maxA = shipData.maxHullHealth || shipData.maxArmor || 10;
+          if (shipData.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
+            markShipDisabled(ship, stepDay);
+          }
+
+          if (shipData.isDisabled) {
+            updateShipTurrets(ship, null);
+            const damping = Math.pow(0.95, delta);
+            shipData.vx *= damping;
+            shipData.vy *= damping;
+            if (shipData.vx * shipData.vx + shipData.vy * shipData.vy < 0.01) {
+              shipData.vx = 0;
+              shipData.vy = 0;
+            }
+            shipSprite.x += shipData.vx * dtMove;
+            shipSprite.y += shipData.vy * dtMove;
+            wrapPositionAroundOrigin(shipSprite, 0, 0);
+            continue;
+          }
+
+          const shipFaction = getShipFactionName(ship);
+          const factionEntry = shipFaction ? (ctx.factionHostileIndex.get(shipFaction) || null) : null;
+          const isPirate = isPirateShip(ship);
+          let activeTarget = shipData.combatTarget;
+          if (
+            activeTarget &&
+            (
+              !activeTarget.sprite ||
+              activeTarget.sprite.destroyed ||
+              !activeTarget.data ||
+              activeTarget.data.isDestroyed ||
+              !areShipsHostile(ship, activeTarget) ||
+              (isPirate && activeTarget.data.isDisabled)
+            )
+          ) {
+            activeTarget = null;
+            shipData.combatTarget = null;
+          }
+          if (!activeTarget && !shipData.isRetreating && shipHasPotentialHostiles(ship, factionEntry)) {
+            activeTarget = findNearestHostile(ship, ctx.ships, !isPirate, factionEntry);
+            if (activeTarget) {
+              shipData.combatTarget = activeTarget;
+            }
+          }
+
+          if (shipData.isRetreating || activeTarget) {
+            // Check whether any hostile actually remains for retreating ships; if all hostiles are gone, exit retreat
+            if (shipData.isRetreating && !activeTarget) {
+              const anyHostileLeft = shipHasPotentialHostiles(ship, factionEntry)
+                ? findNearestHostile(ship, ctx.ships, !isPirate, factionEntry)
+                : null;
+              if (!anyHostileLeft) {
+                shipData.isRetreating = false;
+                shipData.isShieldRetreating = false;
+                shipData.isEnergyRetreating = false;
+                shipData.retreatShieldsRecovered = false;
+              }
+            }
+            if (shipData.isRetreating || activeTarget) {
+              hasActiveConflictOrPlunder = true;
+              shipData.aiState = shipData.isRetreating ? 'RETREAT' : 'COMBAT';
+              shipData.plunderTarget = null;
+              if (!shipData.combatStrategy) {
+                shipData.combatStrategy = getRandomCombatStrategy();
+              }
+              updateNpcCombat(ship, delta, dtMove, ctx.ships, ctx.activeShipsById, factionEntry, pendingSpaceRemovals);
+              continue;
+            }
+          }
+
+          // No active combat targets: handle pirate plundering, merchant trade flight, or coasting
+          if (shipData.aiState === 'COMBAT') {
+            shipData.aiState = 'APPROACH';
+            shipData.strategySubState = null;
+          }
+          updateShipTurrets(ship, null);
+
+          if (isPirate && shipHasPotentialHostiles(ship, factionEntry)) {
+            let pTarget = shipData.plunderTarget;
+            if (
+              pTarget &&
+              (
+                !pTarget.sprite ||
+                pTarget.sprite.destroyed ||
+                !pTarget.data ||
+                pTarget.data.isDestroyed ||
+                !pTarget.data.isDisabled ||
+                !areShipsHostile(ship, pTarget) ||
+                !canShipPlunderTarget(ship, pTarget)
+              )
+            ) {
+              pTarget = null;
+              shipData.plunderTarget = null;
+            }
+            if (!pTarget) {
+              pTarget = findNearestPlunderableHostile(ship, ctx.ships, factionEntry);
+              if (pTarget) shipData.plunderTarget = pTarget;
+            }
+            if (pTarget) {
+              hasActiveConflictOrPlunder = true;
+              const myR = (shipData.hull && shipData.hull.hullRadius) || 7;
+              const targetR = (pTarget.data.hull && pTarget.data.hull.hullRadius) || 7;
+              const overlapR = myR + targetR;
+              const preVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, pTarget.sprite.x, pTarget.sprite.y, 0, 0);
+              const preRelSpeed = Math.hypot((shipData.vx || 0) - (pTarget.data.vx || 0), (shipData.vy || 0) - (pTarget.data.vy || 0));
+              if (preVec.distSq <= overlapR * overlapR && preRelSpeed < LANDING_SPEED_LIMIT) {
+                executeNpcPiratePlunder(ship, pTarget);
+                ctx.plunderCount++;
+                shipData.aiState = 'APPROACH';
+              } else {
+                const nav = steerNpcTowardPoint(ship, pTarget.sprite.x, pTarget.sprite.y, true, overlapR, delta, dtMove, 0, 0);
+                shipData.aiState = 'PLUNDER';
+                const postRelSpeed = Math.hypot((shipData.vx || 0) - (pTarget.data.vx || 0), (shipData.vy || 0) - (pTarget.data.vy || 0));
+                if (nav.dist <= overlapR && postRelSpeed < LANDING_SPEED_LIMIT) {
+                  executeNpcPiratePlunder(ship, pTarget);
+                  ctx.plunderCount++;
+                  shipData.aiState = 'APPROACH';
+                }
+              }
+              continue;
+            }
+          }
+
+          if (isMerchantShip(ship)) {
+            updateMerchantNpc(ship, delta, dtMove, 0, 0, pendingSpaceRemovals);
+            continue;
+          }
+
+          // Surviving non-merchant combat ship after fight: coast safely
+          const speedCheck = checkSpeed(shipData.vx, shipData.vy, shipData.maxSpeed);
+          shipData.vx = speedCheck.vx;
+          shipData.vy = speedCheck.vy;
+          shipSprite.x += shipData.vx * dtMove;
+          shipSprite.y += shipData.vy * dtMove;
+          wrapPositionAroundOrigin(shipSprite, 0, 0);
+        }
+
+        if (pendingSpaceRemovals.length > 0) {
+          for (let r = 0; r < pendingSpaceRemovals.length; r++) {
+            const rem = pendingSpaceRemovals[r];
+            if (rem && rem.sprite) rem.sprite.destroyed = true;
+            if (rem && rem.data) {
+              rem.data.inActiveSpace = false;
+              if (rem.data.id != null) ctx.activeShipsById.delete(rem.data.id);
+            }
+            const idx = ctx.ships.indexOf(rem);
+            if (idx !== -1) {
+              ctx.ships.splice(idx, 1);
+              ctx.escapedCount++;
+            }
+          }
+        }
+
+        // Early-exit when all projectiles have expired, no docking animation is active, and no active combat or pirate plundering remains
+        if (ctx.projectiles.length === 0 && !hasActiveDocking && !hasActiveConflictOrPlunder) {
+          timedOut = false;
+          break;
+        }
+      }
+
+      // Serialize all surviving ships remaining in space back into galaxyNpcRegistry
+      const survivingRecords = [];
+      const survivingMerchantMeta = [];
+      for (let i = 0; i < ctx.ships.length; i++) {
+        const s = ctx.ships[i];
+        if (!s || !s.data || s.data.isDestroyed) continue;
+        const rec = serializeLiveNpcToRecord(s, systemId);
+        rec.worldX = s.sprite ? s.sprite.x : 0;
+        rec.worldY = s.sprite ? s.sprite.y : 0;
+        rec.vx = s.data.vx || 0;
+        rec.vy = s.data.vy || 0;
+        rec.rotation = s.sprite ? (s.sprite.rotation || 0) : 0;
+        rec.tradeState.activity = 'IN_FLIGHT';
+        rec.tradeState.pausedUntilDay = null;
+        rec.tradeState.pendingAction = null;
+        rec.tradeState.pendingJumpFromSystemId = null;
+        if (!timedOut) {
+          rec.isRetreating = false;
+        }
+        galaxyNpcRegistry.set(rec.id, rec);
+        survivingRecords.push(rec);
+        if (!rec.isDisabled && rec.npcRole === 'merchant') {
+          survivingMerchantMeta.push({ rec, spentDay: !!s.data._spentDayOnTransitOrLaunch });
+        }
+      }
+
+      // Clean up temporary context before running post-battle rescue / peaceful trade completion
+      activeSimCtx = prevSimCtx;
+
+      // Resolve disabled ships: if combat ended cleanly, friendly survivors repair disabled friendlies;
+      // otherwise (if battle timed out at 5 minutes), ships keep fighting tomorrow, though 3-day timeout still ticks.
+      const disabledOutcome = resolveDisabledShipsInSystem(survivingRecords, stepDay, !timedOut);
+
+      // If the battle finished cleanly, allow surviving non-disabled merchants still in space to finish their day's trade in speed order
+      if (!timedOut) {
+        // Include any freshly rescued merchants as well
+        const peacefulMerchants = [];
+        const seenIds = new Set();
+        for (let i = 0; i < survivingMerchantMeta.length; i++) {
+          peacefulMerchants.push(survivingMerchantMeta[i]);
+          seenIds.add(survivingMerchantMeta[i].rec.id);
+        }
+        for (let i = 0; i < survivingRecords.length; i++) {
+          const r = survivingRecords[i];
+          if (!r.isDestroyed && !r.isDisabled && r.npcRole === 'merchant' && !seenIds.has(r.id)) {
+            peacefulMerchants.push({ rec: r, spentDay: true });
+            seenIds.add(r.id);
+          }
+        }
+        peacefulMerchants.sort((a, b) => getRecordMaxSpeed(b.rec) - getRecordMaxSpeed(a.rec));
+        for (let i = 0; i < peacefulMerchants.length; i++) {
+          simulateOffscreenMerchantDay(peacefulMerchants[i].rec, stepDay, isFinalDay, peacefulMerchants[i].spentDay);
+        }
+      }
+
+      const disabledCount = survivingRecords.filter((r) => r && !r.isDestroyed && r.isDisabled).length;
+      return {
+        systemId,
+        day: stepDay,
+        ticksElapsed,
+        simSeconds: ticksElapsed / 60,
+        timedOut,
+        initialShipCount,
+        survivorCount: survivingRecords.length,
+        destroyedCount: ctx.destroyedCount,
+        disabledCount,
+        escapedCount: ctx.escapedCount,
+        plunderCount: ctx.plunderCount,
+        rescuedCount: disabledOutcome.rescuedCount,
+        disabledRecoveredCount: disabledOutcome.recoveredCount,
+      };
+    } finally {
+      activeSimCtx = prevSimCtx;
+    }
+  }
+
+  function simulateOffscreenMerchantDay(record, currentDay, isFinalDay = false, alreadySpentDay = false) {
     if (!record || record.isDestroyed || record.isDisabled || record.npcRole !== 'merchant') return;
     if (!record.tradeState) record.tradeState = createInitialTradeState();
     const ts = record.tradeState;
@@ -4832,11 +5777,15 @@ function setup() {
     }
 
     // Default: IN_FLIGHT off-screen -> arrive at target planet or jump through wormhole.
-    // Reaching & entering a wormhole while already IN_FLIGHT takes 0 days; exiting in the destination system takes THIS day (currentDay),
-    // matching the player's own 1-day wormhole cadence so an NPC heading for the same wormhole emerges alongside the player!
+    // Reaching & entering a wormhole while already IN_FLIGHT takes 0 days; exiting in the destination system takes THIS day (currentDay)
+    // unless alreadySpentDay is true (e.g. merchant took off/emerged earlier today in a contested system).
     if (plan && plan.targetSystemId && plan.targetSystemId !== record.systemId && plan.nextHopSystemId) {
       const destSysId = plan.nextHopSystemId;
-      if (performOffscreenWormholeJump(destSysId, currentDay)) {
+      const jumpExitDay = alreadySpentDay ? (currentDay + 1) : currentDay;
+      if (performOffscreenWormholeJump(destSysId, jumpExitDay)) {
+        if (alreadySpentDay) {
+          return;
+        }
         // If emerging into the player's current system on the final day, leave as JUMPING (pausedUntilDay === currentDay)
         // so onGalacticDayAdvanced immediately materializes it emerging from the return wormhole alongside the player!
         if (isFinalDay && destSysId === currentSystemId) {
@@ -4943,9 +5892,66 @@ function setup() {
     return finishLandingAtPlanet(targetName);
   }
 
+  function simulateOffscreenSystemsForDay(stepDay, isFinalDay, includeCurrentSystem = false) {
+    // Snapshot and group all persistent NPC records by their current star system
+    const systemsMap = new Map();
+    for (const rec of galaxyNpcRegistry.values()) {
+      if (!rec || rec.isDestroyed) continue;
+      if (!includeCurrentSystem && rec.systemId === currentSystemId) continue;
+      let list = systemsMap.get(rec.systemId);
+      if (!list) {
+        list = [];
+        systemsMap.set(rec.systemId, list);
+      }
+      list.push(rec);
+    }
+
+    for (const [sysId, sysRecords] of systemsMap.entries()) {
+      const activeRecords = [];
+      for (let i = 0; i < sysRecords.length; i++) {
+        if (isRecordActiveInSpaceForDay(sysRecords[i], stepDay)) {
+          activeRecords.push(sysRecords[i]);
+        }
+      }
+      if (activeRecords.length === 0) continue;
+
+      if (hasHostileConflictInSystemRecords(activeRecords)) {
+        // Contested system: run full-fidelity 60 Hz headless battle simulation (up to 5 min)
+        const report = simulateOffscreenSystemBattle(sysId, activeRecords, stepDay, isFinalDay);
+        lastOffscreenBattleReports.push(report);
+      } else {
+        // Peaceful system: wake finished repairs, handle disabled-ship friendly rescue / 3-day timeout,
+        // and resolve merchants in descending order of ship speed without simulating exact flight paths.
+        for (let i = 0; i < activeRecords.length; i++) {
+          const rec = activeRecords[i];
+          if (
+            rec.npcRole !== 'merchant' &&
+            rec.tradeState &&
+            rec.tradeState.activity === 'REPAIRING' &&
+            (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
+          ) {
+            rec.tradeState.activity = 'IN_FLIGHT';
+            rec.tradeState.pausedUntilDay = null;
+            rec.tradeState.pendingAction = null;
+            rec.tradeState.landedPlanetName = null;
+          }
+        }
+
+        resolveDisabledShipsInSystem(activeRecords, stepDay, true);
+
+        const peacefulMerchants = activeRecords.filter((rec) => rec && !rec.isDestroyed && !rec.isDisabled && rec.npcRole === 'merchant');
+        peacefulMerchants.sort((a, b) => getRecordMaxSpeed(b) - getRecordMaxSpeed(a));
+        for (let i = 0; i < peacefulMerchants.length; i++) {
+          simulateOffscreenMerchantDay(peacefulMerchants[i], stepDay, isFinalDay);
+        }
+      }
+    }
+  }
+
   function onGalacticDayAdvanced(deltaDays, newDayCount) {
     // 1. Replenish shared live planet market stock across the galaxy
     replenishAllPlanetMarkets(deltaDays);
+    lastOffscreenBattleReports.length = 0;
 
     const steps = Math.max(1, Math.trunc(deltaDays || 1));
     const firstStepDay = newDayCount - (steps - 1);
@@ -4965,6 +5971,26 @@ function setup() {
       updateShipCount();
     }
 
+    // 2b. Check disabled live NPCs in the player's current system for the 3-day recovery timeout
+    let recoveredLiveDisabled = false;
+    for (let i = ships.length - 1; i >= 0; i--) {
+      const ship = ships[i];
+      if (!ship || !ship.data || ship.data.isDestroyed || ship.data.isPlayer || !ship.data.isDisabled) continue;
+      if (ship.data.disabledSinceDay == null) {
+        ship.data.disabledSinceDay = firstStepDay - 1;
+      }
+      if (newDayCount - ship.data.disabledSinceDay >= DISABLED_RECOVERY_TIMEOUT_DAYS) {
+        const nearest = findNearestShipyardPlanet(ship, currentSystemId);
+        scheduleNpcRecovery(ship, nearest, null, newDayCount);
+        removeShipFromActiveSpace(ship);
+        recoveredLiveDisabled = true;
+      }
+    }
+    if (recoveredLiveDisabled) {
+      collisionGridBuiltFrame = -1;
+      updateShipCount();
+    }
+
     // 3. Advance galaxy day-by-day across all persistent NPCs (both off-screen and in-system)
     let wokeAny = false;
     for (let step = 0; step < steps; step++) {
@@ -4972,46 +5998,23 @@ function setup() {
       const isFinalDay = (step === steps - 1);
 
       if (!isFinalDay) {
-        // Intermediate day of a multi-day skip: advance every persistent NPC abstractly without PIXI sprite churn
-        for (const rec of galaxyNpcRegistry.values()) {
-          if (!rec || rec.isDestroyed || rec.isDisabled) continue;
-          if (rec.npcRole === 'merchant') {
-            simulateOffscreenMerchantDay(rec, stepDay, false);
-          } else if (
-            rec.tradeState &&
-            rec.tradeState.activity === 'REPAIRING' &&
-            (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
-          ) {
-            rec.tradeState.activity = 'IN_FLIGHT';
-            rec.tradeState.pausedUntilDay = null;
-            rec.tradeState.pendingAction = null;
-            rec.tradeState.landedPlanetName = null;
-          }
-        }
+        // Intermediate day of a multi-day skip: advance every system offscreen (peaceful fast-path or 60 Hz headless battle)
+        simulateOffscreenSystemsForDay(stepDay, false, true);
       } else {
-        // Final day — Pass A: advance off-screen NPCs first so any IN_FLIGHT merchant jumping INTO currentSystemId
+        // Final day — Pass A: advance all off-screen systems first so any IN_FLIGHT merchant jumping INTO currentSystemId
         // arrives with activity='JUMPING' and pausedUntilDay===newDayCount, ready to emerge alongside the player in Pass B!
-        for (const rec of galaxyNpcRegistry.values()) {
-          if (!rec || rec.isDestroyed || rec.isDisabled) continue;
-          if (rec.systemId === currentSystemId) continue;
-          if (rec.npcRole === 'merchant') {
-            simulateOffscreenMerchantDay(rec, stepDay, true);
-          } else if (
-            rec.tradeState &&
-            rec.tradeState.activity === 'REPAIRING' &&
-            (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
-          ) {
-            rec.tradeState.activity = 'IN_FLIGHT';
-            rec.tradeState.pausedUntilDay = null;
-            rec.tradeState.pendingAction = null;
-            rec.tradeState.landedPlanetName = null;
-          }
-        }
+        simulateOffscreenSystemsForDay(stepDay, true, false);
 
         // Final day — Pass B: materialize paused/arriving NPCs in the player's current system whose day wait elapsed
         for (const rec of galaxyNpcRegistry.values()) {
-          if (!rec || rec.isDestroyed || rec.isDisabled) continue;
+          if (!rec || rec.isDestroyed) continue;
           if (rec.systemId !== currentSystemId) continue;
+          if (rec.isDisabled) {
+            if (rec.disabledSinceDay != null && newDayCount - rec.disabledSinceDay >= DISABLED_RECOVERY_TIMEOUT_DAYS) {
+              scheduleNpcRecordRecovery(rec, newDayCount);
+            }
+            continue;
+          }
           const ts = rec.tradeState;
           if (!ts) continue;
           if ((ts.activity === 'LANDED' || ts.activity === 'REPAIRING') && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
@@ -5174,8 +6177,10 @@ function setup() {
     shipData.vx = speedCheck.vx;
     shipData.vy = speedCheck.vy;
 
-    shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-    shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+    const camVx = getSimCameraVx();
+    const camVy = getSimCameraVy();
+    shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+    shipSprite.y -= (camVy - shipData.vy) * dt || 0;
     wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
     updateShipEngineVisuals(ship);
 
@@ -5183,13 +6188,14 @@ function setup() {
   }
 
   function getPlanetScreenPos(planetObj) {
-    if (!planetObj) return { x: systemCenter.x, y: systemCenter.y };
+    const sysCenter = activeSimCtx ? activeSimCtx.systemCenter : systemCenter;
+    if (!planetObj) return { x: sysCenter.x, y: sysCenter.y };
     const x = planetObj.sprite && planetObj.sprite.x != null
       ? planetObj.sprite.x
-      : (planetObj.particle ? planetObj.particle.x : systemCenter.x);
+      : (planetObj.particle ? planetObj.particle.x : sysCenter.x);
     const y = planetObj.sprite && planetObj.sprite.y != null
       ? planetObj.sprite.y
-      : (planetObj.particle ? planetObj.particle.y : systemCenter.y);
+      : (planetObj.particle ? planetObj.particle.y : sysCenter.y);
     return { x, y };
   }
 
@@ -5205,7 +6211,10 @@ function setup() {
     shipData.vx = 0;
     shipData.vy = 0;
 
-    const planetObj = planets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || planets[0];
+    const simPlanets = getSimPlanets();
+    const simSystemId = getSimSystemId();
+    const simDayCount = getSimDayCount();
+    const planetObj = simPlanets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || simPlanets[0];
     const pPos = getPlanetScreenPos(planetObj);
     const realDtSec = (delta || 1) / 60;
 
@@ -5222,15 +6231,20 @@ function setup() {
       if (ts.landAnimProgress >= 1) {
         // Complete landing: trade & refuel on planet, then dock until next galactic day
         if (planetObj && planetObj.data) {
-          executeNpcPlanetTrade(shipData, planetObj.data, currentSystemId, ship);
+          executeNpcPlanetTrade(shipData, planetObj.data, simSystemId, ship);
         }
+        shipData.isRetreating = false;
+        shipData.isShieldRetreating = false;
+        shipData.isEnergyRetreating = false;
+        shipData.retreatShieldsRecovered = false;
+        shipData.combatTarget = null;
         ts.activity = 'LANDED';
         ts.landAnimProgress = 1;
-        ts.pausedUntilDay = galacticDayCount + 1;
+        ts.pausedUntilDay = simDayCount + 1;
         ts.pendingAction = 'TAKE_OFF';
         ts.pendingJumpFromSystemId = null;
 
-        const rec = serializeLiveNpcToRecord(ship, currentSystemId);
+        const rec = serializeLiveNpcToRecord(ship, simSystemId);
         rec.worldX = planetObj && planetObj.data ? (planetObj.data.x || 0) : 0;
         rec.worldY = planetObj && planetObj.data ? (planetObj.data.y || 0) : 0;
         rec.vx = 0;
@@ -5260,7 +6274,7 @@ function setup() {
         ts.landAnimProgress = 0;
         ts.landedPlanetName = null;
         if (isMerchantShip(ship) && !ts.plan) {
-          ts.plan = planMerchantRoute(shipData, currentSystemId);
+          ts.plan = planMerchantRoute(shipData, simSystemId);
         }
         shipData.aiState = 'APPROACH';
       }
@@ -5275,6 +6289,10 @@ function setup() {
     const shipSprite = ship.sprite;
     if (!shipData.tradeState) shipData.tradeState = createInitialTradeState();
     const ts = shipData.tradeState;
+    const simSystemId = getSimSystemId();
+    const simDayCount = getSimDayCount();
+    const simPlanets = getSimPlanets();
+    const simWormholes = getSimWormholes();
 
     if (ts.activity === 'LANDING' || ts.activity === 'TAKING_OFF') {
       updateMerchantDockingTransition(ship, delta, pendingSpaceRemovals);
@@ -5282,22 +6300,22 @@ function setup() {
     }
 
     if (!ts.plan) {
-      ts.plan = planMerchantRoute(shipData, currentSystemId);
+      ts.plan = planMerchantRoute(shipData, simSystemId);
     }
     const plan = ts.plan;
     if (!plan) {
       // Drift harmlessly if no planets/wormholes exist
       if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
       if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
-      shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-      shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+      shipSprite.x -= (getSimCameraVx() - shipData.vx) * dt || 0;
+      shipSprite.y -= (getSimCameraVy() - shipData.vy) * dt || 0;
       wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
       return;
     }
 
     // Destination is in another system -> fly to the wormhole for plan.nextHopSystemId
-    if (plan.targetSystemId && plan.targetSystemId !== currentSystemId) {
-      const wh = wormholes.find((w) => w && w.data && w.data.targetSystemId === plan.nextHopSystemId);
+    if (plan.targetSystemId && plan.targetSystemId !== simSystemId) {
+      const wh = simWormholes.find((w) => w && w.data && w.data.targetSystemId === plan.nextHopSystemId);
       const canJump = hasShipJumpDrive(ship) && ((shipData.jumpFuel || 0) >= WORMHOLE_FUEL_COST);
       if (wh && wh.sprite && canJump) {
         const whRadius = (wh.data && wh.data.radius) || WORMHOLE_RADIUS;
@@ -5306,11 +6324,16 @@ function setup() {
           // Enter wormhole: consume fuel, move persistent record to target system, pause until next galactic day
           const destSysId = wh.data.targetSystemId;
           shipData.jumpFuel = Math.max(0, (shipData.jumpFuel || 0) - WORMHOLE_FUEL_COST);
+          shipData.isRetreating = false;
+          shipData.isShieldRetreating = false;
+          shipData.isEnergyRetreating = false;
+          shipData.retreatShieldsRecovered = false;
+          shipData.combatTarget = null;
           ts.activity = 'JUMPING';
           ts.landedPlanetName = null;
-          ts.pausedUntilDay = galacticDayCount + 1;
+          ts.pausedUntilDay = simDayCount + 1;
           ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
-          ts.pendingJumpFromSystemId = currentSystemId;
+          ts.pendingJumpFromSystemId = simSystemId;
 
           const rec = serializeLiveNpcToRecord(ship, destSysId);
           rec.systemId = destSysId;
@@ -5323,12 +6346,12 @@ function setup() {
         return;
       }
       // Cannot jump (out of fuel or missing wormhole): replan in-system
-      ts.plan = planMerchantRoute(shipData, currentSystemId);
+      ts.plan = planMerchantRoute(shipData, simSystemId);
       return;
     }
 
     // Destination is a planet in the current system -> fly to planet, slow below LANDING_SPEED_LIMIT inside radius, and land
-    const targetPlanet = planets.find((p) => p && p.data && p.data.name === plan.targetPlanetName) || planets[0];
+    const targetPlanet = simPlanets.find((p) => p && p.data && p.data.name === plan.targetPlanetName) || simPlanets[0];
     if (!targetPlanet) return;
     const pPos = getPlanetScreenPos(targetPlanet);
     const planetRadius = (targetPlanet.data && targetPlanet.data.radius) || 100;
@@ -5525,17 +6548,23 @@ function setup() {
 
   function findNearestShipyardPlanet(ship, systemId = currentSystemId) {
     const sys = getSystemByIdLocal(systemId);
-    const wrapOriginX = playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.x : GAME_WIDTH / 2;
-    const wrapOriginY = playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const useActiveSim = !!(activeSimCtx && activeSimCtx.systemId === systemId && Array.isArray(activeSimCtx.planets) && activeSimCtx.planets.length > 0);
+    const livePlanets = useActiveSim ? activeSimCtx.planets : (systemId === currentSystemId ? planets : null);
+    const wrapOriginX = useActiveSim
+      ? activeSimCtx.wrapOriginX
+      : (playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.x : GAME_WIDTH / 2);
+    const wrapOriginY = useActiveSim
+      ? activeSimCtx.wrapOriginY
+      : (playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.y : GAME_HEIGHT / 2);
 
-    // 1. Check live planets in the current system first (closest by wrapped distance)
-    if (systemId === currentSystemId && Array.isArray(planets) && planets.length > 0) {
+    // 1. Check live planets in the target system first (closest by wrapped distance)
+    if (Array.isArray(livePlanets) && livePlanets.length > 0) {
       const sx = ship && ship.sprite && !ship.sprite.destroyed ? ship.sprite.x : wrapOriginX;
       const sy = ship && ship.sprite && !ship.sprite.destroyed ? ship.sprite.y : wrapOriginY;
       let best = null;
       let bestDistSq = Infinity;
-      for (let i = 0; i < planets.length; i++) {
-        const p = planets[i];
+      for (let i = 0; i < livePlanets.length; i++) {
+        const p = livePlanets[i];
         if (!p || !p.data || !planetHasShipyard(p.data)) continue;
         const pPos = getPlanetScreenPos(p);
         const distSq = getShortestWrappedDistSq(sx, sy, pPos.x, pPos.y, wrapOriginX, wrapOriginY);
@@ -5815,9 +6844,11 @@ function setup() {
     return report;
   }
 
-  function scheduleNpcRecovery(npc, nearestShipyard, explicitRepairDays = null) {
+  function scheduleNpcRecovery(npc, nearestShipyard, explicitRepairDays = null, recoveryDayOverride = null) {
     if (!npc || !npc.data || npc.data.isPlayer) return null;
-    const nearest = nearestShipyard || findNearestShipyardPlanet(npc, currentSystemId);
+    const sourceSystemId = getSimSystemId();
+    const recDay = recoveryDayOverride != null ? recoveryDayOverride : getSimDayCount();
+    const nearest = nearestShipyard || findNearestShipyardPlanet(npc, sourceSystemId);
     const outcome = computeShipRecoveryOutcome(npc, explicitRepairDays);
 
     const rec = serializeLiveNpcToRecord(npc, nearest.systemId);
@@ -5826,6 +6857,8 @@ function setup() {
 
     rec.isDestroyed = false;
     rec.isDisabled = false;
+    rec.disabledSinceDay = null;
+    rec.isRetreating = false;
     rec.hullHealth = maxArmor;
     rec.maxHullHealth = maxArmor;
     rec.shield = outfitStats.maxShield;
@@ -5849,7 +6882,7 @@ function setup() {
     rec.tradeState = createInitialTradeState({
       activity: 'REPAIRING',
       landedPlanetName: nearest.planetName,
-      pausedUntilDay: galacticDayCount + outcome.repairDays,
+      pausedUntilDay: recDay + outcome.repairDays,
       pendingAction: 'RELAUNCH_AFTER_REPAIR',
       repairDays: outcome.repairDays,
       plan: null,
@@ -5863,8 +6896,28 @@ function setup() {
     if (!shipToDestroy || !shipToDestroy.data || shipToDestroy.data.isDestroyed) return;
 
     // Player ship destruction triggers the Ship Recovery sequence (simulating days ahead & showing recovery modal)
-    if (shipToDestroy === playerShip || shipToDestroy.data.isPlayer) {
+    if (!activeSimCtx && (shipToDestroy === playerShip || shipToDestroy.data.isPlayer)) {
       recoverPlayerShip();
+      return;
+    }
+
+    if (activeSimCtx) {
+      // Headless offscreen battle destruction: schedule NPC recovery at nearest shipyard and remove from sim
+      const nearestShipyard = findNearestShipyardPlanet(shipToDestroy, activeSimCtx.systemId);
+      scheduleNpcRecovery(shipToDestroy, nearestShipyard, null, activeSimCtx.dayCount);
+      shipToDestroy.data.isDestroyed = true;
+      shipToDestroy.data.isDisabled = true;
+      if (shipToDestroy.sprite) {
+        shipToDestroy.sprite.destroyed = true;
+      }
+      if (shipToDestroy.data.id != null) {
+        activeSimCtx.activeShipsById.delete(shipToDestroy.data.id);
+      }
+      const simIdx = activeSimCtx.ships.indexOf(shipToDestroy);
+      if (simIdx !== -1) {
+        activeSimCtx.ships.splice(simIdx, 1);
+      }
+      activeSimCtx.destroyedCount = (activeSimCtx.destroyedCount || 0) + 1;
       return;
     }
 
@@ -6345,8 +7398,8 @@ function setup() {
     if (perfProfilingEnabled) {
       perfState.counters.nearestHostileCalls++;
     }
-    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
-    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const originX = getSimOriginX();
+    const originY = getSimOriginY();
     const sx = ship.sprite.x;
     const sy = ship.sprite.y;
     let nearestActive = null;
@@ -6382,7 +7435,7 @@ function setup() {
         }
       }
 
-      if ((factionEntry.factionHostileToPlayer || ship.data.hostileToPlayer) && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
+      if (!activeSimCtx && (factionEntry.factionHostileToPlayer || ship.data.hostileToPlayer) && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
         scanned++;
         if ((includeDisabled || !playerShip.data.isDisabled) && areShipsHostile(ship, playerShip)) {
           considerCandidate(playerShip);
@@ -6443,8 +7496,8 @@ function setup() {
       ? rangeMultiplier
       : (shooter.data && shooter.data.combatStrategy === 'standoff' ? STANDOFF_RANGE_MULT : 1.0);
 
-    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
-    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const originX = getSimOriginX();
+    const originY = getSimOriginY();
     const wrappedVec = getShortestWrappedVector(shooter.sprite.x, shooter.sprite.y, target.sprite.x, target.sprite.y, originX, originY);
     const dx = wrappedVec.dx;
     const dy = wrappedVec.dy;
@@ -6584,20 +7637,21 @@ function setup() {
     }
   }
 
-  function updateNpcCombat(ship, delta, dt, allCombatants, shipByIdMap = null, factionEntry = null) {
+  function updateNpcCombat(ship, delta, dt, allCombatants, shipByIdMap = null, factionEntry = null, pendingSpaceRemovals = null) {
     if (!ship || !ship.data || !ship.sprite || ship.data.isDestroyed) return;
     const shipData = ship.data;
     const shipSprite = ship.sprite;
-    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
-    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const originX = getSimOriginX();
+    const originY = getSimOriginY();
+    const camVx = getSimCameraVx();
+    const camVy = getSimCameraVy();
 
     shipData._prevRotation = shipSprite.rotation;
     shipData.turnDirection = null;
 
     const maxA = shipData.maxHullHealth || shipData.maxArmor || 10;
     if (shipData.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
-      shipData.isDisabled = true;
-      shipData.aiState = 'DISABLED';
+      markShipDisabled(ship);
     }
 
     if (shipData.isDisabled) {
@@ -6612,8 +7666,8 @@ function setup() {
         shipData.vx = 0;
         shipData.vy = 0;
       }
-      shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-      shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+      shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+      shipSprite.y -= (camVy - shipData.vy) * dt || 0;
       wrapPositionAroundOrigin(shipSprite, originX, originY);
       return;
     }
@@ -6641,8 +7695,40 @@ function setup() {
       shipData.retreatShieldsRecovered = true;
     }
 
-    // Retreating state: resolve stored leader by ID (only rescanning via getFleetLeader if not found/invalid)
+    // Retreating state: merchants with an active trade plan flee toward their initial destination
+    // (planet or wormhole); other ships retreat to their fleet leader or away from hostiles.
     if (shipData.isRetreating) {
+      if (isMerchantShip(ship) && shipData.tradeState && shipData.tradeState.plan) {
+        const removals = pendingSpaceRemovals || [];
+        updateShipTurrets(ship, null);
+        updateMerchantNpc(ship, delta, dt, originX, originY, removals);
+        const tsAct = shipData.tradeState.activity;
+        if (tsAct !== 'LANDING' && tsAct !== 'LANDED' && tsAct !== 'JUMPING') {
+          shipData.aiState = 'RETREAT';
+          shipData.strategySubState = 'FLEEING TO DEST';
+        }
+        if (!pendingSpaceRemovals && removals.length > 0) {
+          for (let r = 0; r < removals.length; r++) {
+            if (activeSimCtx) {
+              const rem = removals[r];
+              if (rem && rem.sprite) rem.sprite.destroyed = true;
+              if (rem && rem.data) {
+                rem.data.inActiveSpace = false;
+                if (rem.data.id != null) activeSimCtx.activeShipsById.delete(rem.data.id);
+              }
+              const sIdx = activeSimCtx.ships.indexOf(rem);
+              if (sIdx !== -1) {
+                activeSimCtx.ships.splice(sIdx, 1);
+                activeSimCtx.escapedCount = (activeSimCtx.escapedCount || 0) + 1;
+              }
+            } else {
+              removeShipFromActiveSpace(removals[r]);
+            }
+          }
+        }
+        return;
+      }
+
       const leader = resolveStoredFleetLeader(ship, allCombatants, shipByIdMap);
       const hasSeparateLeader = !!(leader && leader !== ship);
       const energyRecovered = !shipData.isEnergyRetreating || hasShipRecoveredEnergy(ship);
@@ -6691,8 +7777,8 @@ function setup() {
             if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
           }
 
-          shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-          shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+          shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+          shipSprite.y -= (camVy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
           updateShipEngineVisuals(ship);
           updateShipTurrets(ship, null);
@@ -6745,8 +7831,8 @@ function setup() {
             }
           }
 
-          shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-          shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+          shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+          shipSprite.y -= (camVy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
           updateShipEngineVisuals(ship);
           updateShipTurrets(ship, null);
@@ -6806,8 +7892,8 @@ function setup() {
             if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
           }
 
-          shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-          shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+          shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+          shipSprite.y -= (camVy - shipData.vy) * dt || 0;
           wrapPositionAroundOrigin(shipSprite, originX, originY);
           updateShipTurrets(ship, null);
           return;
@@ -6837,8 +7923,8 @@ function setup() {
       if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
       if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
       updateShipTurrets(ship, null);
-      shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-      shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+      shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+      shipSprite.y -= (camVy - shipData.vy) * dt || 0;
       wrapPositionAroundOrigin(shipSprite, originX, originY);
       return;
     }
@@ -7203,8 +8289,8 @@ function setup() {
     shipData.vx = clampedSpeed.vx;
     shipData.vy = clampedSpeed.vy;
 
-    shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
-    shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+    shipSprite.x -= (camVx - shipData.vx) * dt || 0;
+    shipSprite.y -= (camVy - shipData.vy) * dt || 0;
     wrapPositionAroundOrigin(shipSprite, originX, originY);
 
     updateShipEngineVisuals(ship);
@@ -7586,6 +8672,10 @@ function setup() {
       const shieldsFullyRecovered = targetShip.data.retreatShieldsRecovered || (targetShip.data.shield >= maxShield - 0.01);
 
       if (targetShip.data.isRetreating) {
+        if (isMerchantShip(targetShip) && targetShip.data.tradeState && targetShip.data.tradeState.plan) {
+          // Retreating merchants stay committed to fleeing toward their destination
+          return;
+        }
         const energyReady = !targetShip.data.isEnergyRetreating || hasShipRecoveredEnergy(targetShip);
         const needsShields = !!targetShip.data.isShieldRetreating || !targetShip.data.isEnergyRetreating;
         const shieldsReady = !needsShields || shieldsFullyRecovered;
@@ -9810,6 +10900,7 @@ function setup() {
     }
     targetShip.data.armor = targetShip.data.hullHealth;
     targetShip.data.isDisabled = false;
+    targetShip.data.disabledSinceDay = null;
     targetShip.data.aiState = 'APPROACH';
 
     if (repairerShip === playerShip && targetShip !== playerShip) {
@@ -9857,8 +10948,8 @@ function setup() {
 
   function findNearestPlunderableHostile(pirateShip, allCombatants, factionEntry = null) {
     if (!pirateShip || !pirateShip.data || !pirateShip.sprite) return null;
-    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
-    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const originX = getSimOriginX();
+    const originY = getSimOriginY();
     const sx = pirateShip.sprite.x;
     const sy = pirateShip.sprite.y;
 
@@ -9886,7 +10977,7 @@ function setup() {
           consider(arr[i]);
         }
       }
-      if (factionEntry.factionHostileToPlayer || pirateShip.data.hostileToPlayer) {
+      if (!activeSimCtx && (factionEntry.factionHostileToPlayer || pirateShip.data.hostileToPlayer)) {
         consider(playerShip);
       }
       if (pirateShip.data.lastAttacker) {
@@ -11949,8 +13040,17 @@ function setup() {
     window.generateShipName = generateShipNameLocal;
     window.planMerchantRoute = planMerchantRoute;
     window.executeNpcPlanetTrade = executeNpcPlanetTrade;
+    window.getLivePlanetMarket = getLivePlanetMarket;
     window.replenishAllPlanetMarkets = replenishAllPlanetMarkets;
     window.simulateOffscreenMerchantDay = simulateOffscreenMerchantDay;
+    window.OFFSCREEN_BATTLE_MAX_SECONDS = OFFSCREEN_BATTLE_MAX_SECONDS;
+    window.OFFSCREEN_BATTLE_MAX_TICKS = OFFSCREEN_BATTLE_MAX_TICKS;
+    window.DISABLED_RECOVERY_TIMEOUT_DAYS = DISABLED_RECOVERY_TIMEOUT_DAYS;
+    window.getRecordMaxSpeed = getRecordMaxSpeed;
+    window.hasHostileConflictInSystemRecords = hasHostileConflictInSystemRecords;
+    window.simulateOffscreenSystemBattle = simulateOffscreenSystemBattle;
+    window.resolveDisabledShipsInSystem = resolveDisabledShipsInSystem;
+    window.lastOffscreenBattleReports = lastOffscreenBattleReports;
     window.saveCurrentSystemNpcs = saveCurrentSystemNpcs;
     window.materializeSystemNpcs = materializeSystemNpcs;
     window.onLandPressed = onLandPressed;
@@ -13290,9 +14390,9 @@ function setup() {
 
   function shipHasPotentialHostiles(ship, factionEntry) {
     if (!ship || !ship.data) return false;
-    if (ship === playerShip) return true;
+    if (!activeSimCtx && ship === playerShip) return true;
     if (factionEntry && factionEntry.hasAnyFactionHostile) return true;
-    if (ship.data.hostileToPlayer && !isGodMode && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
+    if (!activeSimCtx && ship.data.hostileToPlayer && !isGodMode && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
       return true;
     }
     const lastAtk = ship.data.lastAttacker;
@@ -13309,12 +14409,14 @@ function setup() {
   const COLLISION_CELL_STRIDE = 2097152;
 
   function buildShipCollisionGrid(allShips, wrapOriginX, wrapOriginY) {
-    for (const bucket of collisionGrid.values()) {
+    const grid = activeSimCtx ? activeSimCtx.collisionGrid : collisionGrid;
+    const seamShips = activeSimCtx ? activeSimCtx.collisionSeamShips : collisionSeamShips;
+    for (const bucket of grid.values()) {
       bucket.length = 0;
       collisionBucketPool.push(bucket);
     }
-    collisionGrid.clear();
-    collisionSeamShips.length = 0;
+    grid.clear();
+    seamShips.length = 0;
 
     let maxRadius = 20;
     for (let i = 0; i < allShips.length; i++) {
@@ -13337,10 +14439,10 @@ function setup() {
       const cx = Math.floor(sx * invCellSize);
       const cy = Math.floor(sy * invCellSize);
       const key = (cx + COLLISION_CELL_OFFSET) * COLLISION_CELL_STRIDE + (cy + COLLISION_CELL_OFFSET);
-      let bucket = collisionGrid.get(key);
+      let bucket = grid.get(key);
       if (!bucket) {
         bucket = collisionBucketPool.length > 0 ? collisionBucketPool.pop() : [];
-        collisionGrid.set(key, bucket);
+        grid.set(key, bucket);
       }
       bucket.push(s);
 
@@ -13348,7 +14450,7 @@ function setup() {
       const relX = sx - wrapOriginX;
       const relY = sy - wrapOriginY;
       if (relX * relX + relY * relY >= seamThresholdSq) {
-        collisionSeamShips.push(s);
+        seamShips.push(s);
       }
     }
 
@@ -13407,8 +14509,7 @@ function setup() {
           if (targetShip.data.hullHealth <= 0) {
             destroyShip(targetShip);
           } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
-            targetShip.data.isDisabled = true;
-            targetShip.data.aiState = 'DISABLED';
+            markShipDisabled(targetShip);
           }
           return 2; // consumed
         }
@@ -13428,8 +14529,7 @@ function setup() {
       if (targetShip.data.hullHealth <= 0) {
         destroyShip(targetShip);
       } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
-        targetShip.data.isDisabled = true;
-        targetShip.data.aiState = 'DISABLED';
+        markShipDisabled(targetShip);
       }
       return 2; // consumed
     }
@@ -13740,9 +14840,7 @@ function setup() {
       // Check if ship is disabled (armor <= 20%)
       const maxA = shipData.maxHullHealth || shipData.maxArmor || 10;
       if (shipData.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
-        shipData.isDisabled = true;
-        shipData.aiState = 'DISABLED';
-        ensureBoardingCreditFloor(ship);
+        markShipDisabled(ship);
       }
 
       if (shipData.isDisabled) {
@@ -13802,7 +14900,7 @@ function setup() {
         if (!shipData.combatStrategy) {
           shipData.combatStrategy = getRandomCombatStrategy();
         }
-        updateNpcCombat(ship, delta, delta * (60 / 1000), allShips, activeShipsById, factionEntry);
+        updateNpcCombat(ship, delta, delta * (60 / 1000), allShips, activeShipsById, factionEntry, pendingSpaceRemovals);
         continue;
       }
 
