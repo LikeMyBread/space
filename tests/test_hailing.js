@@ -266,7 +266,8 @@ assert.strictEqual(global.document.activeElement, hailCloseBtnEl, 'Close button 
 assert.strictEqual(document.getElementById('hail-attitude-badge').textContent, 'Neutral');
 assert(document.getElementById('hail-message').textContent.toLowerCase().includes('greetings'),
   `Neutral ship must show a greeting, got "${document.getElementById('hail-message').textContent}"`);
-assert.strictEqual(document.getElementById('hail-ship-title').textContent, `Shuttle #${neutralShip.data.id}`);
+assert(typeof neutralShip.data.shipName === 'string' && neutralShip.data.shipName.length > 0, 'NPC ship must have a generated shipName');
+assert.strictEqual(document.getElementById('hail-ship-title').textContent, neutralShip.data.shipName);
 
 // Verify gameLoop pauses while hail modal is open
 neutralShip.data.vx = 50;

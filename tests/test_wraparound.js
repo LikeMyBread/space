@@ -253,7 +253,8 @@ playerShip.data.vx = 0;
 playerShip.data.vy = 0;
 
 // NPC ship moving East across East edge -> warps to West edge keeping vx, vy, rotation
-const npc = buildShip(null, null, paintsMod.FACTION_PAINTS[1]);
+const anvilHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Anvil');
+const npc = buildShip(anvilHull, null, paintsMod.FACTION_PAINTS[1]);
 npc.sprite.x = px + R - 1;
 npc.sprite.y = py;
 npc.sprite.rotation = Math.PI / 2;

@@ -1355,7 +1355,34 @@
     .hail-modal-footer {
       display: flex;
       justify-content: center;
+      align-items: center;
+      gap: 12px;
       padding-top: 2px;
+    }
+
+    .btn-talk-shop {
+      background: #133144;
+      border-color: #34d399;
+      color: #ecfdf5;
+      padding: 9px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      border-radius: 6px;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.25);
+      transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
+    }
+
+    .btn-talk-shop:hover:not(:disabled) {
+      background: #047857;
+      box-shadow: 0 0 18px rgba(52, 211, 153, 0.5);
+    }
+
+    .btn-talk-shop:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
     }
 
     /* Pause Modal */
@@ -2589,6 +2616,7 @@
           </div>
           <div id="hail-message" class="hail-message-box">Greetings, captain. Clear skies and safe travels.</div>
           <div class="hail-modal-footer">
+            <button id="hail-talk-shop-btn" class="btn btn-talk-shop" type="button">Talk Shop</button>
             <button id="hail-close-btn" class="btn btn-depart" type="button">Close</button>
           </div>
         </div>
@@ -2691,6 +2719,7 @@
   <script src="./data/systems.js"></script>
   <script src="./data/paints.js"></script>
   <script src="./data/diplomacy.js"></script>
+  <script src="./data/names.js"></script>
   <script src="./data/assets.js"></script>
   <script src="main.js"></script>
 </body>

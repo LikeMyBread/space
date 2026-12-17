@@ -436,7 +436,67 @@ const GALACTIC_MONTH_NAMES = typeof globalThis.GALACTIC_MONTH_NAMES !== 'undefin
   ? globalThis.GALACTIC_MONTH_NAMES
   : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const _importedIsMerchantHullClass = typeof globalThis.isMerchantHullClass === 'function' ? globalThis.isMerchantHullClass : null;
+const _importedGenerateShipName = typeof globalThis.generateShipName === 'function' ? globalThis.generateShipName : null;
+const MERCHANT_HULL_CLASSES_LOCAL = Array.isArray(globalThis.MERCHANT_HULL_CLASSES)
+  ? globalThis.MERCHANT_HULL_CLASSES
+  : ['Utility', 'Courier', 'Light Freighter', 'Light Shuttle'];
+const usedShipNames = new Set();
+
+function isMerchantHullClassLocal(hullClass) {
+  if (_importedIsMerchantHullClass) return _importedIsMerchantHullClass(hullClass);
+  return typeof hullClass === 'string' && MERCHANT_HULL_CLASSES_LOCAL.includes(hullClass);
+}
+
+function isMerchantHull(hull) {
+  return !!(hull && isMerchantHullClassLocal(hull.hullClass));
+}
+
+function isMerchantShip(ship) {
+  return !!(ship && ship.data && !ship.data.isPlayer && isMerchantHull(ship.data.hull));
+}
+
+function isShipDockingTransition(ship) {
+  const act = ship && ship.data && ship.data.tradeState ? ship.data.tradeState.activity : null;
+  return act === 'LANDING' || act === 'TAKING_OFF';
+}
+
+function generateShipNameLocal(hullClass) {
+  if (_importedGenerateShipName) {
+    return _importedGenerateShipName(hullClass, usedShipNames);
+  }
+  const prefix = isMerchantHullClassLocal(hullClass) ? 'MV' : 'ISV';
+  const fallbackNames = ['Starling', 'Meridian', 'Horizon', 'Venture', 'Kestrel', 'Finch', 'Courier', 'Drift'];
+  for (let i = 0; i < 32; i++) {
+    const candidate = `${prefix} ${fallbackNames[Math.floor(Math.random() * fallbackNames.length)]} ${Math.floor(10 + Math.random() * 89)}`;
+    if (!usedShipNames.has(candidate)) {
+      usedShipNames.add(candidate);
+      return candidate;
+    }
+  }
+  const unique = `${prefix} Vessel ${usedShipNames.size + 1}`;
+  usedShipNames.add(unique);
+  return unique;
+}
+
+function createInitialTradeState(overrides = null) {
+  return {
+    activity: 'IN_FLIGHT', // 'IN_FLIGHT' | 'LANDING' | 'LANDED' | 'TAKING_OFF' | 'JUMPING'
+    landAnimProgress: 0,
+    landOffsetX: 0,
+    landOffsetY: 0,
+    landedPlanetName: null,
+    pausedUntilDay: null,
+    pendingAction: null, // null | 'TAKE_OFF' | 'EMERGE_FROM_WORMHOLE'
+    pendingJumpFromSystemId: null,
+    plan: null,
+    ...(overrides || {}),
+  };
+}
+
 let galacticDateObj = new Date(Date.UTC(GALACTIC_START_YEAR, GALACTIC_START_MONTH - 1, GALACTIC_START_DAY));
+let galacticDayCount = 0;
+let onGalacticDayAdvancedHook = null;
 
 function formatGalacticDate(dateObj = galacticDateObj) {
   const d = dateObj instanceof Date ? dateObj : galacticDateObj;
@@ -448,6 +508,10 @@ function formatGalacticDate(dateObj = galacticDateObj) {
 
 function getGalacticDate() {
   return formatGalacticDate(galacticDateObj);
+}
+
+function getGalacticDayCount() {
+  return galacticDayCount;
 }
 
 function updateGalacticDateUI() {
@@ -463,6 +527,10 @@ function advanceGalacticDate(days = 1) {
   const deltaDays = Math.trunc(days);
   if (Number.isFinite(deltaDays) && deltaDays !== 0) {
     galacticDateObj.setUTCDate(galacticDateObj.getUTCDate() + deltaDays);
+    galacticDayCount += deltaDays;
+    if (deltaDays > 0 && typeof onGalacticDayAdvancedHook === 'function') {
+      onGalacticDayAdvancedHook(deltaDays, galacticDayCount);
+    }
   }
   return updateGalacticDateUI();
 }
@@ -1894,9 +1962,19 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
   const engineReverse = engineReverseSprites.length > 0 ? createEngineReverseProxy(shipObj, engineReverseSprites) : null;
 
   const baseArmor = (hull && hull.armor != null) ? hull.armor : 10;
+  const hullCargoCap = (hull && hull.cargoCapacity != null) ? hull.cargoCapacity : 0;
+  const isMerchant = isMerchantHull(hull);
+  const initialCredits = isMerchant
+    ? Math.max(STARTING_CREDITS, Math.round(hullCargoCap * 3 + 2000))
+    : STARTING_CREDITS;
+  const generatedName = generateShipNameLocal(hull && hull.hullClass);
 
   const newData = {
     id: nextShipId++,
+    shipName: generatedName,
+    isPlayer: false,
+    npcRole: isMerchant ? 'merchant' : 'escort',
+    tradeState: createInitialTradeState(),
     vx: 0,
     vy: 0,
     accel,
@@ -1925,9 +2003,9 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     outfits,
     outfitsMass,
     weaponsMass,
-    credits: STARTING_CREDITS,
+    credits: initialCredits,
     cargo: {},
-    cargoCapacity: (hull && hull.cargoCapacity != null) ? hull.cargoCapacity : 0,
+    cargoCapacity: hullCargoCap,
     cargoMass: 0,
     totalMass,
     hull,
@@ -3067,6 +3145,7 @@ function setup() {
               goodId: m.goodId,
               price: m.price,
               quantity: m.quantity,
+              initialQuantity: m.initialQuantity != null ? m.initialQuantity : m.quantity,
             }))
           : [];
         planetMarketsByKey.set(marketKey, clonedMarket);
@@ -3367,6 +3446,9 @@ function setup() {
   const initialPlayerHull = jumpCapableHulls.length > 0 ? randomChoice(jumpCapableHulls) : null;
   const playerShip = buildShip(initialPlayerHull, null, NEUTRAL_PAINT);
   playerShip.data.shipName = DEFAULT_PLAYER_SHIP_NAME;
+  playerShip.data.isPlayer = true;
+  playerShip.data.credits = STARTING_CREDITS;
+  playerShip.data.npcRole = 'player';
   playerShip.sprite.position.set(GAME_WIDTH / 2, GAME_HEIGHT / 2);
   app.stage.addChild(playerShip.sprite);
 
@@ -3764,10 +3846,1391 @@ function setup() {
     }
   }
 
+  // =========================================================================
+  // PERSISTENT GALAXY NPC REGISTRY, DAILY MARKET REPLENISHMENT & TRADING AI
+  // =========================================================================
+  const galaxyNpcRegistry = new Map(); // shipId -> persistent NPC record
+  const NPC_LANDING_ANIM_DURATION = 0.75; // seconds to shrink/grow during landing/takeoff
+
+  function cloneCargoMap(cargo) {
+    const out = {};
+    if (!cargo || typeof cargo !== 'object') return out;
+    const keys = Object.keys(cargo);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const entry = cargo[k];
+      if (entry && entry.quantity > 0) {
+        out[k] = { ...entry };
+      }
+    }
+    return out;
+  }
+
+  function getCargoMassFromMap(cargo) {
+    if (!cargo || typeof cargo !== 'object') return 0;
+    let total = 0;
+    const keys = Object.keys(cargo);
+    for (let i = 0; i < keys.length; i++) {
+      const entry = cargo[keys[i]];
+      if (!entry || entry.quantity <= 0) continue;
+      const good = getGoodByIdLocal(entry.goodId || keys[i]);
+      const unitMass = entry.unitMass != null ? entry.unitMass : (good && good.unitMass != null ? good.unitMass : 0);
+      total += unitMass * entry.quantity;
+    }
+    return total;
+  }
+
+  function getLivePlanetMarket(systemId, planetDef) {
+    if (!planetDef) return [];
+    const key = `${systemId}:${planetDef.name}`;
+    if (!planetMarketsByKey.has(key)) {
+      const cloned = Array.isArray(planetDef.market)
+        ? planetDef.market.map((m) => ({
+            goodId: m.goodId,
+            price: m.price,
+            quantity: m.quantity,
+            initialQuantity: m.initialQuantity != null ? m.initialQuantity : m.quantity,
+          }))
+        : [];
+      planetMarketsByKey.set(key, cloned);
+    }
+    return planetMarketsByKey.get(key);
+  }
+
+  function initializePlanetBaseMarkets() {
+    if (!Array.isArray(SYSTEMS_DATA)) return;
+    for (let i = 0; i < SYSTEMS_DATA.length; i++) {
+      const sys = SYSTEMS_DATA[i];
+      if (!sys || !Array.isArray(sys.planets)) continue;
+      for (let j = 0; j < sys.planets.length; j++) {
+        const p = sys.planets[j];
+        if (!p) continue;
+        const liveMarket = getLivePlanetMarket(sys.id, p);
+        for (let k = 0; k < liveMarket.length; k++) {
+          const item = liveMarket[k];
+          if (item && item.initialQuantity == null) {
+            item.initialQuantity = item.quantity;
+          }
+        }
+      }
+    }
+  }
+
+  function replenishAllPlanetMarkets(days = 1) {
+    const stepDays = Math.max(1, Math.trunc(days || 1));
+    for (const liveMarket of planetMarketsByKey.values()) {
+      if (!Array.isArray(liveMarket)) continue;
+      for (let k = 0; k < liveMarket.length; k++) {
+        const item = liveMarket[k];
+        if (!item) continue;
+        if (item.initialQuantity == null) {
+          item.initialQuantity = item.quantity;
+        }
+        const baseQty = item.initialQuantity;
+        for (let d = 0; d < stepDays; d++) {
+          if (item.quantity < baseQty) {
+            const delta = Math.max(2, Math.ceil((baseQty - item.quantity) * 0.25));
+            item.quantity = Math.min(baseQty, item.quantity + delta);
+          } else if (item.quantity > baseQty) {
+            const delta = Math.max(1, Math.floor((item.quantity - baseQty) * 0.2));
+            item.quantity = Math.max(baseQty, item.quantity - delta);
+          }
+        }
+      }
+    }
+  }
+
+  function getPlanetDataInSystem(systemId, planetName = null) {
+    const sys = getSystemByIdLocal(systemId);
+    if (!sys || !Array.isArray(sys.planets) || sys.planets.length === 0) return null;
+    const def = (planetName && sys.planets.find((p) => p && p.name === planetName)) || sys.planets[0];
+    if (!def) return null;
+    return {
+      ...def,
+      market: getLivePlanetMarket(sys.id, def),
+    };
+  }
+
+  function getMarketPriceOnPlanetData(planetData, goodId, systemId = null) {
+    const market = (systemId && planetData && planetData.name)
+      ? getLivePlanetMarket(systemId, planetData)
+      : (planetData && Array.isArray(planetData.market) ? planetData.market : null);
+    if (Array.isArray(market)) {
+      const item = market.find((m) => m && m.goodId === goodId);
+      if (item && item.price != null) return item.price;
+    }
+    const good = getGoodByIdLocal(goodId);
+    return good && good.basePrice != null ? good.basePrice : 0;
+  }
+
+  function findReachableSystemsBFS(startSystemId, maxHops = 2) {
+    const startSys = getSystemByIdLocal(startSystemId);
+    if (!startSys) return [];
+    const results = [{ systemId: startSys.id, system: startSys, hops: 0, firstHopSystemId: null }];
+    if (maxHops <= 0) return results;
+
+    const visited = new Set([startSys.id]);
+    const queue = [{ system: startSys, hops: 0, firstHopSystemId: null }];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      if (cur.hops >= maxHops) continue;
+      const conns = Array.isArray(cur.system.connections) ? cur.system.connections : [];
+      for (let i = 0; i < conns.length; i++) {
+        const nextId = conns[i];
+        if (visited.has(nextId)) continue;
+        const nextSys = getSystemByIdLocal(nextId);
+        if (!nextSys || nextSys.id !== nextId) continue;
+        visited.add(nextId);
+        const firstHop = cur.firstHopSystemId || nextId;
+        const entry = { systemId: nextId, system: nextSys, hops: cur.hops + 1, firstHopSystemId: firstHop };
+        results.push(entry);
+        queue.push(entry);
+      }
+    }
+    return results;
+  }
+
+  function findBestOutboundGoodFromPlanet(stateObj, originSystemId, originPlanetData, maxHopsOverride = null) {
+    if (!originPlanetData) return null;
+    const originMarket = originPlanetData.name
+      ? getLivePlanetMarket(originSystemId, originPlanetData)
+      : (Array.isArray(originPlanetData.market) ? originPlanetData.market : []);
+    if (!Array.isArray(originMarket) || originMarket.length === 0) return null;
+    const credits = Number(stateObj.credits) || 0;
+    const fuelReserve = (stateObj.hasJumpDrive && originPlanetData.settled) ? DEFAULT_FUEL_PRICE * 2 : 0;
+    const budget = Math.max(0, credits - fuelReserve);
+    const cargoCap = Number(stateObj.cargoCapacity) || (stateObj.hull && stateObj.hull.cargoCapacity) || 0;
+    const usedMass = getCargoMassFromMap(stateObj.cargo);
+    const freeMass = Math.max(0, cargoCap - usedMass);
+    if (budget <= 0 || freeMass <= 0) return null;
+
+    const jumpFuel = Math.max(0, Math.floor(Number(stateObj.jumpFuel) || 0));
+    const maxHops = maxHopsOverride != null
+      ? maxHopsOverride
+      : (stateObj.hasJumpDrive ? Math.min(2, jumpFuel) : 0);
+    const reachable = findReachableSystemsBFS(originSystemId, maxHops);
+
+    const candidates = [];
+    for (let m = 0; m < originMarket.length; m++) {
+      const item = originMarket[m];
+      if (!item || item.quantity <= 0 || item.price <= 0) continue;
+      const good = getGoodByIdLocal(item.goodId);
+      const unitMass = good && good.unitMass != null ? good.unitMass : 0;
+      const maxByBudget = Math.floor(budget / item.price);
+      const maxByMass = unitMass > 0 ? Math.floor(freeMass / unitMass) : item.quantity;
+      const qty = Math.min(item.quantity, maxByBudget, maxByMass);
+      if (qty <= 0) continue;
+
+      for (let r = 0; r < reachable.length; r++) {
+        const destEntry = reachable[r];
+        const destPlanets = Array.isArray(destEntry.system.planets) ? destEntry.system.planets : [];
+        for (let p = 0; p < destPlanets.length; p++) {
+          const destPlanet = destPlanets[p];
+          if (!destPlanet) continue;
+          if (destEntry.systemId === originSystemId && destPlanet.name === originPlanetData.name) continue;
+          const sellPrice = getMarketPriceOnPlanetData(destPlanet, item.goodId);
+          const profitPerUnit = sellPrice - item.price;
+          if (profitPerUnit <= 0) continue;
+          const jumpCost = destEntry.hops * DEFAULT_FUEL_PRICE;
+          const totalProfit = profitPerUnit * qty - jumpCost;
+          if (totalProfit <= 0) continue;
+          candidates.push({
+            goodId: item.goodId,
+            goodName: good ? good.name : item.goodId,
+            unitMass,
+            buyPrice: item.price,
+            quantity: qty,
+            sellPrice,
+            profitPerUnit,
+            totalProfit,
+            destSystemId: destEntry.systemId,
+            destSystemName: destEntry.system.name,
+            destPlanetName: destPlanet.name,
+            hops: destEntry.hops,
+            firstHopSystemId: destEntry.firstHopSystemId,
+          });
+        }
+      }
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.totalProfit - a.totalProfit);
+    // Pick among the top 2 near-best opportunities so merchants naturally diversify routes
+    const topPool = candidates.slice(0, Math.min(2, candidates.length)).filter((c) => c.totalProfit >= candidates[0].totalProfit * 0.75);
+    return topPool[Math.floor(Math.random() * topPool.length)] || candidates[0];
+  }
+
+  function planMerchantRoute(stateObj, systemId, excludePlanetName = null) {
+    const curSys = getSystemByIdLocal(systemId);
+    if (!curSys) return null;
+
+    const cargo = stateObj.cargo || {};
+    const cargoKeys = Object.keys(cargo).filter((k) => cargo[k] && cargo[k].quantity > 0);
+    const hasJumpDrive = !!stateObj.hasJumpDrive;
+    const jumpFuel = Math.max(0, Math.floor(Number(stateObj.jumpFuel) || 0));
+    const maxJumpFuel = Math.max(0, Math.floor(Number(stateObj.maxJumpFuel) || 0));
+    const maxHops = hasJumpDrive ? Math.min(2, jumpFuel) : 0;
+    const reachable = findReachableSystemsBFS(systemId, maxHops);
+
+    // 1. If carrying cargo, find the best reachable planet to sell for a profit
+    if (cargoKeys.length > 0) {
+      let bestSell = null;
+      let primaryEntry = cargo[cargoKeys[0]];
+      for (let i = 1; i < cargoKeys.length; i++) {
+        if (cargo[cargoKeys[i]].quantity > primaryEntry.quantity) {
+          primaryEntry = cargo[cargoKeys[i]];
+        }
+      }
+      for (let r = 0; r < reachable.length; r++) {
+        const destEntry = reachable[r];
+        const destPlanets = Array.isArray(destEntry.system.planets) ? destEntry.system.planets : [];
+        for (let p = 0; p < destPlanets.length; p++) {
+          const destPlanet = destPlanets[p];
+          if (!destPlanet) continue;
+          if (excludePlanetName && destEntry.systemId === systemId && destPlanet.name === excludePlanetName) continue;
+          let expectedProfit = 0;
+          let expectedRevenue = 0;
+          for (let c = 0; c < cargoKeys.length; c++) {
+            const entry = cargo[cargoKeys[c]];
+            const sellPrice = getMarketPriceOnPlanetData(destPlanet, entry.goodId || cargoKeys[c]);
+            expectedRevenue += sellPrice * entry.quantity;
+            expectedProfit += (sellPrice - (entry.avgPrice || 0)) * entry.quantity;
+          }
+          const score = expectedProfit - destEntry.hops * DEFAULT_FUEL_PRICE;
+          if (!bestSell || score > bestSell.score) {
+            bestSell = {
+              action: 'SELL',
+              targetSystemId: destEntry.systemId,
+              destSystemName: destEntry.system.name,
+              targetPlanetName: destPlanet.name,
+              nextHopSystemId: destEntry.firstHopSystemId,
+              goodId: primaryEntry.goodId || cargoKeys[0],
+              goodName: primaryEntry.name || cargoKeys[0],
+              expectedSellPrice: getMarketPriceOnPlanetData(destPlanet, primaryEntry.goodId || cargoKeys[0]),
+              expectedProfit: Math.round(expectedProfit),
+              expectedRevenue: Math.round(expectedRevenue),
+              score,
+            };
+          }
+        }
+      }
+      if (bestSell) return bestSell;
+    }
+
+    // 2. If low on jump fuel, head to a settled planet to refuel
+    if (hasJumpDrive && maxJumpFuel > 1 && jumpFuel <= 1) {
+      const refuelRange = findReachableSystemsBFS(systemId, Math.min(1, jumpFuel));
+      for (let r = 0; r < refuelRange.length; r++) {
+        const destEntry = refuelRange[r];
+        const destPlanets = Array.isArray(destEntry.system.planets) ? destEntry.system.planets : [];
+        for (let p = 0; p < destPlanets.length; p++) {
+          const destPlanet = destPlanets[p];
+          if (!destPlanet || !destPlanet.settled) continue;
+          if (excludePlanetName && destEntry.systemId === systemId && destPlanet.name === excludePlanetName) continue;
+          return {
+            action: 'REFUEL',
+            targetSystemId: destEntry.systemId,
+            destSystemName: destEntry.system.name,
+            targetPlanetName: destPlanet.name,
+            nextHopSystemId: destEntry.firstHopSystemId,
+            goodId: null,
+            goodName: null,
+            expectedProfit: 0,
+          };
+        }
+      }
+    }
+
+    // 3. Empty hold: find the best reachable planet selling cheap goods with a profitable outbound leg
+    const buyRange = findReachableSystemsBFS(systemId, Math.min(1, maxHops));
+    let bestBuyPlan = null;
+    for (let r = 0; r < buyRange.length; r++) {
+      const buyEntry = buyRange[r];
+      const buyPlanets = Array.isArray(buyEntry.system.planets) ? buyEntry.system.planets : [];
+      for (let p = 0; p < buyPlanets.length; p++) {
+        const buyPlanet = buyPlanets[p];
+        if (!buyPlanet) continue;
+        if (excludePlanetName && buyEntry.systemId === systemId && buyPlanet.name === excludePlanetName) continue;
+        // Estimate jump capacity once landed on buyPlanet (settled planets can refuel!)
+        const projectedFuel = (hasJumpDrive && buyPlanet.settled) ? maxJumpFuel : Math.max(0, jumpFuel - buyEntry.hops);
+        const outbound = findBestOutboundGoodFromPlanet(
+          stateObj,
+          buyEntry.systemId,
+          buyPlanet,
+          hasJumpDrive ? Math.min(2, projectedFuel) : 0
+        );
+        if (!outbound) continue;
+        const score = outbound.totalProfit - buyEntry.hops * DEFAULT_FUEL_PRICE * 1.5;
+        if (!bestBuyPlan || score > bestBuyPlan.score) {
+          bestBuyPlan = {
+            action: 'BUY',
+            targetSystemId: buyEntry.systemId,
+            destSystemName: buyEntry.system.name,
+            targetPlanetName: buyPlanet.name,
+            nextHopSystemId: buyEntry.firstHopSystemId,
+            goodId: outbound.goodId,
+            goodName: outbound.goodName,
+            buyPrice: outbound.buyPrice,
+            plannedSellSystemId: outbound.destSystemId,
+            plannedSellSystemName: outbound.destSystemName,
+            plannedSellPlanetName: outbound.destPlanetName,
+            expectedSellPrice: outbound.sellPrice,
+            expectedProfit: Math.round(outbound.totalProfit),
+            score,
+          };
+        }
+      }
+    }
+    if (bestBuyPlan) return bestBuyPlan;
+
+    // 4. Fallback: pick another planet in reachable systems to visit
+    for (let r = 0; r < reachable.length; r++) {
+      const entry = reachable[r];
+      const pList = Array.isArray(entry.system.planets) ? entry.system.planets : [];
+      for (let p = 0; p < pList.length; p++) {
+        const pl = pList[p];
+        if (!pl) continue;
+        if (excludePlanetName && entry.systemId === systemId && pl.name === excludePlanetName) continue;
+        return {
+          action: 'ROAM',
+          targetSystemId: entry.systemId,
+          destSystemName: entry.system.name,
+          targetPlanetName: pl.name,
+          nextHopSystemId: entry.firstHopSystemId,
+          goodId: null,
+          goodName: null,
+          expectedProfit: 0,
+        };
+      }
+    }
+
+    // Last resort: local primary planet
+    const fallbackPlanet = curSys.planets && curSys.planets[0];
+    if (fallbackPlanet) {
+      return {
+        action: 'ROAM',
+        targetSystemId: curSys.id,
+        destSystemName: curSys.name,
+        targetPlanetName: fallbackPlanet.name,
+        nextHopSystemId: null,
+        goodId: null,
+        goodName: null,
+        expectedProfit: 0,
+      };
+    }
+    return null;
+  }
+
+  function executeNpcPlanetTrade(stateObj, planetData, systemId, liveShip = null) {
+    if (!stateObj || !planetData) return { soldTotal: 0, boughtTotal: 0, refueledUnits: 0, plan: null };
+    if (!stateObj.cargo || typeof stateObj.cargo !== 'object') stateObj.cargo = {};
+    if (stateObj.credits == null) stateObj.credits = STARTING_CREDITS;
+    const liveMarket = planetData.name
+      ? getLivePlanetMarket(systemId, planetData)
+      : (Array.isArray(planetData.market) ? planetData.market : []);
+
+    let refueledUnits = 0;
+    let soldTotal = 0;
+    let boughtTotal = 0;
+
+    // 1. Refuel on settled planets
+    if (planetData.settled === true && stateObj.hasJumpDrive) {
+      const maxFuel = Math.max(0, Math.round(stateObj.maxJumpFuel != null ? stateObj.maxJumpFuel : 0));
+      let curFuel = Math.max(0, Math.round(stateObj.jumpFuel != null ? stateObj.jumpFuel : 0));
+      const fuelPrice = planetData.fuelPrice != null ? planetData.fuelPrice : DEFAULT_FUEL_PRICE;
+      while (curFuel < maxFuel && stateObj.credits >= fuelPrice) {
+        stateObj.credits -= fuelPrice;
+        curFuel += 1;
+        refueledUnits += 1;
+      }
+      stateObj.jumpFuel = curFuel;
+    }
+
+    // 2. Sell carried cargo if profitable here (or if this was the planned sell destination)
+    const curPlan = stateObj.tradeState ? stateObj.tradeState.plan : null;
+    const isPlannedSellPort = !!(
+      curPlan &&
+      curPlan.action === 'SELL' &&
+      curPlan.targetSystemId === systemId &&
+      curPlan.targetPlanetName === planetData.name
+    );
+    const cargoKeys = Object.keys(stateObj.cargo);
+    for (let i = 0; i < cargoKeys.length; i++) {
+      const goodId = cargoKeys[i];
+      const entry = stateObj.cargo[goodId];
+      if (!entry || entry.quantity <= 0) continue;
+      const sellPrice = getMarketPriceOnPlanetData(planetData, goodId, systemId);
+      if (sellPrice > (entry.avgPrice || 0) || isPlannedSellPort) {
+        const qty = entry.quantity;
+        const revenue = sellPrice * qty;
+        stateObj.credits += revenue;
+        soldTotal += qty;
+        delete stateObj.cargo[goodId];
+
+        const marketItem = liveMarket.find((m) => m && m.goodId === goodId);
+        if (marketItem) {
+          marketItem.quantity += qty;
+        } else {
+          liveMarket.push({ goodId, price: sellPrice, quantity: qty, initialQuantity: qty });
+        }
+      }
+    }
+
+    // 3. Buy cheap cargo with a profitable destination
+    const outbound = findBestOutboundGoodFromPlanet(stateObj, systemId, planetData);
+    let nextPlan = null;
+    if (outbound && outbound.quantity > 0) {
+      const marketItem = liveMarket.find((m) => m && m.goodId === outbound.goodId);
+      if (marketItem && marketItem.quantity > 0) {
+        const buyQty = Math.min(outbound.quantity, marketItem.quantity);
+        const totalCost = buyQty * marketItem.price;
+        if (buyQty > 0 && stateObj.credits >= totalCost) {
+          stateObj.credits -= totalCost;
+          marketItem.quantity -= buyQty;
+          boughtTotal += buyQty;
+
+          const prev = stateObj.cargo[outbound.goodId];
+          const oldQty = prev ? prev.quantity : 0;
+          const oldAvg = prev ? prev.avgPrice : 0;
+          const newQty = oldQty + buyQty;
+          const newAvg = ((oldQty * oldAvg) + (buyQty * marketItem.price)) / newQty;
+
+          stateObj.cargo[outbound.goodId] = {
+            goodId: outbound.goodId,
+            name: outbound.goodName,
+            unitMass: outbound.unitMass,
+            quantity: newQty,
+            avgPrice: newAvg,
+          };
+
+          nextPlan = {
+            action: 'SELL',
+            targetSystemId: outbound.destSystemId,
+            destSystemName: outbound.destSystemName,
+            targetPlanetName: outbound.destPlanetName,
+            nextHopSystemId: outbound.firstHopSystemId,
+            goodId: outbound.goodId,
+            goodName: outbound.goodName,
+            expectedSellPrice: outbound.sellPrice,
+            expectedProfit: Math.round((outbound.sellPrice - marketItem.price) * buyQty),
+          };
+        }
+      }
+    }
+
+    stateObj.cargoMass = getCargoMassFromMap(stateObj.cargo);
+    if (liveShip) {
+      recalculateShipPhysics(liveShip);
+    }
+
+    if (!nextPlan) {
+      nextPlan = planMerchantRoute(stateObj, systemId, planetData.name);
+    }
+    if (!stateObj.tradeState) stateObj.tradeState = createInitialTradeState();
+    stateObj.tradeState.plan = nextPlan;
+
+    // Refresh player planet trade UI if player is currently docked on this same planet
+    if (isLanded && currentLandedPlanet && currentLandedPlanet.data === planetData) {
+      renderPlanetModal();
+    }
+
+    return { soldTotal, boughtTotal, refueledUnits, plan: nextPlan };
+  }
+
+  function serializeLiveNpcToRecord(ship, systemId = currentSystemId) {
+    const d = ship.data;
+    const hull = d.hull;
+    const hardpoints = hull && Array.isArray(hull.hardpoints) ? hull.hardpoints : [];
+    const serializedWeapons = Array.isArray(d.weapons)
+      ? d.weapons.map((slot) => {
+          const wId = slot && slot.weapon ? getWeaponCanonicalId(slot.weapon) : 'light_blaster';
+          let hpIndex = -1;
+          if (slot && slot.hardpoint) {
+            hpIndex = hardpoints.indexOf(slot.hardpoint);
+            if (hpIndex === -1 && slot.hardpoint.location) {
+              hpIndex = hardpoints.findIndex((hp) =>
+                hp && hp.location &&
+                hp.location.x === slot.hardpoint.location.x &&
+                hp.location.y === slot.hardpoint.location.y
+              );
+            }
+          }
+          return { weaponId: wId, hardpointIndex: hpIndex };
+        })
+      : [];
+
+    const worldX = ship.sprite ? (ship.sprite.x - systemCenter.x) : 0;
+    const worldY = ship.sprite ? (ship.sprite.y - systemCenter.y) : 0;
+
+    return {
+      id: d.id,
+      shipName: d.shipName || generateShipNameLocal(hull && hull.hullClass),
+      npcRole: d.npcRole || (isMerchantHull(hull) ? 'merchant' : 'escort'),
+      systemId,
+      hullName: hull ? hull.name : 'Anvil',
+      engineName: d.engine ? d.engine.name : 'thruster',
+      paintName: d.paint ? d.paint.name : 'Blue',
+      weapons: serializedWeapons,
+      outfits: d.outfits ? { ...d.outfits } : {},
+      credits: d.credits != null ? d.credits : STARTING_CREDITS,
+      cargo: cloneCargoMap(d.cargo),
+      cargoCapacity: d.cargoCapacity != null ? d.cargoCapacity : (hull && hull.cargoCapacity) || 0,
+      cargoMass: getCargoMassFromMap(d.cargo),
+      hasJumpDrive: !!d.hasJumpDrive,
+      jumpFuel: d.jumpFuel != null ? d.jumpFuel : 0,
+      maxJumpFuel: d.maxJumpFuel != null ? d.maxJumpFuel : 0,
+      hullHealth: d.hullHealth,
+      maxHullHealth: d.maxHullHealth,
+      shield: d.shield,
+      maxShield: d.maxShield,
+      shieldRegenRate: d.shieldRegenRate,
+      shieldEnergyCost: d.shieldEnergyCost,
+      energy: d.energy,
+      maxEnergy: d.maxEnergy,
+      energyGeneration: d.energyGeneration,
+      isDisabled: !!d.isDisabled,
+      isDestroyed: !!d.isDestroyed,
+      combatStrategy: d.combatStrategy || null,
+      hasFixedStrategy: !!d.hasFixedStrategy,
+      hostileToPlayer: !!d.hostileToPlayer,
+      playerDamageDealt: d.playerDamageDealt || 0,
+      worldX,
+      worldY,
+      vx: d.vx || 0,
+      vy: d.vy || 0,
+      rotation: ship.sprite ? (ship.sprite.rotation || 0) : 0,
+      tradeState: createInitialTradeState(d.tradeState ? {
+        ...d.tradeState,
+        plan: d.tradeState.plan ? { ...d.tradeState.plan } : null,
+      } : null),
+    };
+  }
+
+  function registerLiveNpc(ship, systemId = currentSystemId) {
+    if (!ship || !ship.data || ship.data.isPlayer || ship.data.isDestroyed) return null;
+    const rec = serializeLiveNpcToRecord(ship, systemId);
+    galaxyNpcRegistry.set(rec.id, rec);
+    return rec;
+  }
+
+  function keepOverlayLayersOnTop() {
+    if (!app || !app.stage) return;
+    if (projectileContainerOver) app.stage.addChild(projectileContainerOver);
+    if (shieldGraphics) app.stage.addChild(shieldGraphics);
+    if (shieldParticleContainer) app.stage.addChild(shieldParticleContainer);
+    if (targetBracketGraphics) app.stage.addChild(targetBracketGraphics);
+    if (hitboxGraphics) app.stage.addChild(hitboxGraphics);
+    if (pivotGraphics) app.stage.addChild(pivotGraphics);
+  }
+
+  function removeShipFromActiveSpace(shipToRemove) {
+    if (!shipToRemove) return;
+    if (shipToRemove.sprite) {
+      if (shipToRemove.sprite.parent && typeof shipToRemove.sprite.parent.removeChild === 'function') {
+        shipToRemove.sprite.parent.removeChild(shipToRemove.sprite);
+      }
+      if (typeof shipToRemove.sprite.destroy === 'function') {
+        shipToRemove.sprite.destroy({ children: true });
+      }
+    }
+    const idx = ships.indexOf(shipToRemove);
+    if (idx !== -1) {
+      ships.splice(idx, 1);
+    }
+    if (shipToRemove.data && currentTargetId === shipToRemove.data.id) {
+      currentTargetId = null;
+      hasClearedTarget = true;
+    }
+    if (currentHailedShip === shipToRemove) {
+      closeHailModal();
+    }
+  }
+
+  function materializeRecordToLiveShip(record) {
+    if (!record || record.isDestroyed) return null;
+    // Avoid duplicate live instance for the same persistent ID
+    if (ships.some((s) => s && s.data && s.data.id === record.id)) return null;
+
+    const hull = HULLS_DATA.find((h) => h.name === record.hullName) || HULLS_DATA[0];
+    const engine = ENGINES_DATA.find((e) => e.name === record.engineName) || ENGINES_DATA[0];
+    const paint = FACTION_PAINTS.find((p) => p.name === record.paintName)
+      || (record.paintName === 'Neutral' ? NEUTRAL_PAINT : FACTION_PAINTS[0]);
+
+    let weaponsChoice = null;
+    if (Array.isArray(record.weapons)) {
+      const hps = Array.isArray(hull.hardpoints) ? hull.hardpoints : [];
+      weaponsChoice = [];
+      for (let i = 0; i < record.weapons.length; i++) {
+        const wRec = record.weapons[i];
+        const wSpec = WEAPONS_DATA[wRec.weaponId] || WEAPONS_DATA.light_blaster;
+        const hp = (wRec.hardpointIndex >= 0 && hps[wRec.hardpointIndex]) ? hps[wRec.hardpointIndex] : hps[i];
+        if (wSpec && hp && canMountWeaponOnHardpointLocal(wSpec, hp)) {
+          weaponsChoice.push({
+            weapon: wSpec,
+            hardpoint: hp,
+            lastFired: -Infinity,
+            turretLocalRotation: 0,
+            turretWorldRotation: 0,
+            turretInRange: false,
+            turretSprite: null,
+          });
+        }
+      }
+    }
+
+    const outfitsChoice = record.outfits ? { ...record.outfits } : null;
+    const npc = buildShip(hull, engine, paint, weaponsChoice, outfitsChoice);
+
+    // Restore persistent identity, economy, vitals, and trade state
+    npc.data.id = record.id;
+    if (nextShipId <= record.id) nextShipId = record.id + 1;
+    npc.data.shipName = record.shipName;
+    if (record.shipName) usedShipNames.add(record.shipName);
+    npc.data.npcRole = record.npcRole || (isMerchantHull(hull) ? 'merchant' : 'escort');
+    npc.data.credits = record.credits;
+    npc.data.cargo = cloneCargoMap(record.cargo);
+    npc.data.jumpFuel = record.jumpFuel;
+    npc.data.hullHealth = record.hullHealth != null ? record.hullHealth : npc.data.hullHealth;
+    npc.data.armor = npc.data.hullHealth;
+    npc.data.maxHullHealth = record.maxHullHealth != null ? record.maxHullHealth : npc.data.maxHullHealth;
+    npc.data.maxArmor = npc.data.maxHullHealth;
+    npc.data.shield = record.shield != null ? record.shield : npc.data.shield;
+    npc.data.energy = record.energy != null ? record.energy : npc.data.energy;
+    npc.data.isDisabled = !!record.isDisabled;
+    npc.data.combatStrategy = record.combatStrategy || null;
+    npc.data.hasFixedStrategy = !!record.hasFixedStrategy;
+    npc.data.hostileToPlayer = !!record.hostileToPlayer;
+    npc.data.playerDamageDealt = record.playerDamageDealt || 0;
+    npc.data.tradeState = createInitialTradeState(record.tradeState ? {
+      ...record.tradeState,
+      plan: record.tradeState.plan ? { ...record.tradeState.plan } : null,
+    } : null);
+
+    recalculateShipPhysics(npc);
+
+    const ts = npc.data.tradeState;
+    if (ts.activity === 'TAKING_OFF') {
+      const pl = planets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || planets[0];
+      const px = pl ? (pl.sprite && pl.sprite.x != null ? pl.sprite.x : (pl.particle ? pl.particle.x : systemCenter.x)) : systemCenter.x;
+      const py = pl ? (pl.sprite && pl.sprite.y != null ? pl.sprite.y : (pl.particle ? pl.particle.y : systemCenter.y)) : systemCenter.y;
+      npc.sprite.position.set(px, py);
+      if (npc.sprite.scale && typeof npc.sprite.scale.set === 'function') {
+        npc.sprite.scale.set(0, 0);
+      }
+      npc.data.vx = 0;
+      npc.data.vy = 0;
+      npc.data.aiState = 'TAKING_OFF';
+    } else if (ts.pendingAction === 'EMERGE_FROM_WORMHOLE') {
+      const returnWh = wormholes.find((w) => w && w.data && w.data.targetSystemId === ts.pendingJumpFromSystemId) || wormholes[0];
+      const wx = returnWh && returnWh.sprite ? returnWh.sprite.x : (systemCenter.x + (record.worldX || 0));
+      const wy = returnWh && returnWh.sprite ? returnWh.sprite.y : (systemCenter.y + (record.worldY || 0));
+      npc.sprite.position.set(wx, wy);
+      orientShipForWormholeExit(npc, systemCenter.x - wx, systemCenter.y - wy);
+      ts.activity = 'IN_FLIGHT';
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      ts.pendingJumpFromSystemId = null;
+      if (npc.sprite.scale && typeof npc.sprite.scale.set === 'function') {
+        npc.sprite.scale.set(1, 1);
+      }
+      npc.data.aiState = 'APPROACH';
+    } else {
+      const sx = systemCenter.x + (record.worldX || 0);
+      const sy = systemCenter.y + (record.worldY || 0);
+      npc.sprite.position.set(sx, sy);
+      npc.sprite.rotation = record.rotation || 0;
+      npc.data.vx = record.vx || 0;
+      npc.data.vy = record.vy || 0;
+      if (playerShip && playerShip.sprite) {
+        wrapPositionAroundOrigin(npc.sprite, playerShip.sprite.x, playerShip.sprite.y);
+      }
+      npc.data.aiState = ts.activity === 'LANDING' ? 'LANDING' : 'APPROACH';
+    }
+
+    if (isMerchantShip(npc) && !npc.data.tradeState.plan) {
+      npc.data.tradeState.plan = planMerchantRoute(npc.data, currentSystemId);
+    }
+
+    ships.push(npc);
+    if (app && app.stage) {
+      app.stage.addChild(npc.sprite);
+    }
+    return npc;
+  }
+
+  function saveCurrentSystemNpcs() {
+    const liveIds = new Set();
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i];
+      if (!s || !s.data || s.data.isDestroyed || s.data.isPlayer) continue;
+      liveIds.add(s.data.id);
+      const rec = serializeLiveNpcToRecord(s, currentSystemId);
+      galaxyNpcRegistry.set(rec.id, rec);
+    }
+    // Remove stale in-space records for currentSystemId that were removed/cleared,
+    // while keeping LANDED and JUMPING ships persisted!
+    for (const [id, rec] of galaxyNpcRegistry.entries()) {
+      if (rec.systemId === currentSystemId && !liveIds.has(id)) {
+        const act = rec.tradeState ? rec.tradeState.activity : 'IN_FLIGHT';
+        if (act !== 'LANDED' && act !== 'JUMPING') {
+          galaxyNpcRegistry.delete(id);
+        }
+      }
+    }
+  }
+
+  function materializeSystemNpcs(targetSystemId) {
+    let addedAny = false;
+    for (const rec of galaxyNpcRegistry.values()) {
+      if (!rec || rec.isDestroyed || rec.systemId !== targetSystemId) continue;
+      const ts = rec.tradeState || createInitialTradeState();
+      if (ts.activity === 'LANDED') {
+        if (ts.pausedUntilDay != null && galacticDayCount < ts.pausedUntilDay) {
+          continue; // Still waiting for the next galactic day to take off
+        }
+        ts.activity = 'TAKING_OFF';
+        ts.landAnimProgress = 0;
+        ts.pausedUntilDay = null;
+        ts.pendingAction = null;
+      } else if (ts.activity === 'JUMPING') {
+        if (ts.pausedUntilDay != null && galacticDayCount < ts.pausedUntilDay) {
+          continue; // Still waiting for the next galactic day to exit wormhole
+        }
+        ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+      }
+      rec.tradeState = ts;
+      if (materializeRecordToLiveShip(rec)) {
+        addedAny = true;
+      }
+    }
+    if (addedAny) {
+      keepOverlayLayersOnTop();
+      organizeFleets([playerShip, ...ships]);
+    }
+    updateShipCount();
+  }
+
+  function simulateOffscreenMerchantDay(record, currentDay) {
+    if (!record || record.isDestroyed || record.isDisabled || record.npcRole !== 'merchant') return;
+    if (!record.tradeState) record.tradeState = createInitialTradeState();
+    const ts = record.tradeState;
+    if (ts.pausedUntilDay != null && currentDay < ts.pausedUntilDay) return;
+
+    // Ensure the merchant has an active trade plan
+    if (!ts.plan) {
+      ts.plan = planMerchantRoute(record, record.systemId, ts.landedPlanetName);
+    }
+    const plan = ts.plan;
+
+    // Helper: jump to next hop if valid
+    const performOffscreenWormholeJump = (destSysId) => {
+      if (!destSysId || !record.hasJumpDrive) return false;
+      const curFuel = Math.max(0, Math.floor(Number(record.jumpFuel) || 0));
+      if (curFuel < WORMHOLE_FUEL_COST) return false;
+      const curSys = getSystemByIdLocal(record.systemId);
+      if (!curSys || !Array.isArray(curSys.connections) || !curSys.connections.includes(destSysId)) return false;
+
+      const fromSysId = record.systemId;
+      record.jumpFuel = curFuel - WORMHOLE_FUEL_COST;
+      record.systemId = destSysId;
+      ts.activity = 'JUMPING';
+      ts.landedPlanetName = null;
+      ts.pausedUntilDay = currentDay + 1;
+      ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+      ts.pendingJumpFromSystemId = fromSysId;
+      record.worldX = 0;
+      record.worldY = 0;
+      return true;
+    };
+
+    // Helper: land and trade on a planet in record.systemId
+    const performOffscreenLandingAndTrade = (planetName) => {
+      const planetData = getPlanetDataInSystem(record.systemId, planetName);
+      if (!planetData) return false;
+      executeNpcPlanetTrade(record, planetData, record.systemId, null);
+      ts.activity = 'LANDED';
+      ts.landedPlanetName = planetData.name;
+      ts.pausedUntilDay = currentDay + 1;
+      ts.pendingAction = 'TAKE_OFF';
+      ts.pendingJumpFromSystemId = null;
+      record.worldX = planetData.x || 0;
+      record.worldY = planetData.y || 0;
+      record.vx = 0;
+      record.vy = 0;
+      return true;
+    };
+
+    if (ts.activity === 'LANDED') {
+      // Taking off consumes this galactic day; then ship flies in-system to target planet or enters wormhole
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      if (plan && plan.targetSystemId && plan.targetSystemId !== record.systemId && plan.nextHopSystemId) {
+        if (!performOffscreenWormholeJump(plan.nextHopSystemId)) {
+          // Out of fuel or no jump drive: stay in-system and replan
+          ts.plan = planMerchantRoute(record, record.systemId, ts.landedPlanetName);
+          if (ts.plan && ts.plan.targetSystemId === record.systemId) {
+            performOffscreenLandingAndTrade(ts.plan.targetPlanetName);
+          }
+        }
+      } else {
+        performOffscreenLandingAndTrade(plan ? plan.targetPlanetName : null);
+      }
+      return;
+    }
+
+    if (ts.activity === 'JUMPING') {
+      // Emerging from wormhole consumes this galactic day; fly to destination planet or next wormhole
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      ts.pendingJumpFromSystemId = null;
+      if (plan && plan.targetSystemId === record.systemId) {
+        performOffscreenLandingAndTrade(plan.targetPlanetName);
+      } else {
+        // Recompute next hop from this new system
+        const nextPlan = planMerchantRoute(record, record.systemId);
+        ts.plan = nextPlan;
+        if (nextPlan && nextPlan.targetSystemId === record.systemId) {
+          performOffscreenLandingAndTrade(nextPlan.targetPlanetName);
+        } else if (nextPlan && nextPlan.nextHopSystemId) {
+          performOffscreenWormholeJump(nextPlan.nextHopSystemId);
+        } else {
+          performOffscreenLandingAndTrade(null);
+        }
+      }
+      return;
+    }
+
+    // Default: IN_FLIGHT off-screen -> arrive at target planet or enter wormhole
+    if (plan && plan.targetSystemId && plan.targetSystemId !== record.systemId && plan.nextHopSystemId) {
+      if (!performOffscreenWormholeJump(plan.nextHopSystemId)) {
+        performOffscreenLandingAndTrade(null);
+      }
+    } else {
+      performOffscreenLandingAndTrade(plan ? plan.targetPlanetName : null);
+    }
+  }
+
+  function onGalacticDayAdvanced(deltaDays, newDayCount) {
+    // 1. Replenish shared live planet market stock across the galaxy
+    replenishAllPlanetMarkets(deltaDays);
+
+    // 2. Wake up paused NPCs in the player's current system whose day wait has elapsed
+    let wokeAny = false;
+    for (const rec of galaxyNpcRegistry.values()) {
+      if (!rec || rec.isDestroyed || rec.systemId !== currentSystemId) continue;
+      const ts = rec.tradeState;
+      if (!ts) continue;
+      if (ts.activity === 'LANDED' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+        ts.activity = 'TAKING_OFF';
+        ts.landAnimProgress = 0;
+        ts.pausedUntilDay = null;
+        ts.pendingAction = null;
+        if (materializeRecordToLiveShip(rec)) {
+          wokeAny = true;
+        }
+      } else if (ts.activity === 'JUMPING' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+        ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+        if (materializeRecordToLiveShip(rec)) {
+          wokeAny = true;
+        }
+      }
+    }
+    if (wokeAny) {
+      keepOverlayLayersOnTop();
+      updateShipCount();
+    }
+
+    // 3. Advance off-screen persistent merchants by deltaDays (abstract 1-day steps)
+    const steps = Math.max(1, Math.trunc(deltaDays || 1));
+    for (let step = 0; step < steps; step++) {
+      const stepDay = newDayCount - (steps - 1 - step);
+      for (const rec of galaxyNpcRegistry.values()) {
+        if (!rec || rec.isDestroyed || rec.isDisabled) continue;
+        if (rec.systemId === currentSystemId) continue;
+        if (rec.npcRole !== 'merchant') continue;
+        simulateOffscreenMerchantDay(rec, stepDay);
+      }
+    }
+
+    // Refresh trade UI if player happens to be viewing a planet market
+    if (isLanded && currentLandedPlanet) {
+      renderPlanetModal();
+    }
+  }
+
+  onGalacticDayAdvancedHook = onGalacticDayAdvanced;
+
+  function steerNpcTowardPoint(ship, destX, destY, shouldBrakeToStop, stopRadius, delta, dt, wrapOriginX, wrapOriginY) {
+    const shipSprite = ship.sprite;
+    const shipData = ship.data;
+    const vec = getShortestWrappedVector(shipSprite.x, shipSprite.y, destX, destY, wrapOriginX, wrapOriginY);
+    const dx = vec.dx;
+    const dy = vec.dy;
+    const distSq = vec.distSq;
+    const dist = Math.sqrt(distSq);
+    const vx = shipData.vx || 0;
+    const vy = shipData.vy || 0;
+    const speedSq = vx * vx + vy * vy;
+    const speed = Math.sqrt(speedSq);
+    const dvMax = shipData.accel * dt;
+    const matchTolerance = Math.max(1.2, dvMax * 0.8);
+
+    shipData._prevRotation = shipSprite.rotation;
+
+    // Braking check when approaching a planet to land (need speed < LANDING_SPEED_LIMIT inside stopRadius)
+    let braking = false;
+    if (shouldBrakeToStop && speed > 1.5) {
+      const retroAngle = Math.PI / 2 + Math.atan2(-vy, -vx);
+      const revHeading = normalizeAngle(retroAngle + Math.PI);
+      const diffForward = Math.abs(normalizeAngle(retroAngle - shipSprite.rotation));
+      const diffReverse = Math.abs(normalizeAngle(revHeading - shipSprite.rotation));
+      const useReverse = shipData.engine && shipData.engine.reversible && (diffReverse < diffForward - 0.2);
+      const diffAngle = useReverse ? diffReverse : diffForward;
+      const turnDist = (diffAngle / TURN_RATE) * dt * speed;
+      const stopDist = (speed * speed) / (2 * Math.max(1, shipData.accel));
+      const brakeThreshold = turnDist + stopDist + 20;
+
+      if (dist <= Math.max(stopRadius * 0.75, brakeThreshold) && speed >= (LANDING_SPEED_LIMIT * 0.8)) {
+        braking = true;
+        shipData.aiState = 'BRAKE';
+        const targetAngle = useReverse ? revHeading : retroAngle;
+        const angleDiff = normalizeAngle(targetAngle - shipSprite.rotation);
+        shipSprite.rotation = normalizeAngle(shipSprite.rotation + Math.max(Math.min(angleDiff, TURN_RATE), -TURN_RATE));
+
+        if (Math.abs(angleDiff) < 0.35) {
+          const heading = shipSprite.rotation;
+          const forwardX = Math.sin(heading);
+          const forwardY = -Math.cos(heading);
+          if (useReverse) {
+            const dvNeeded = vx * forwardX + vy * forwardY;
+            if (dvNeeded > 0) {
+              const step = Math.min(dvMax, dvNeeded);
+              const clamped = checkSpeed(vx - step * forwardX, vy - step * forwardY, shipData.maxSpeed);
+              shipData.vx = clamped.vx;
+              shipData.vy = clamped.vy;
+              if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = true;
+              if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+            } else {
+              if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+              if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+            }
+          } else {
+            const dvNeeded = -vx * forwardX - vy * forwardY;
+            if (dvNeeded > 0) {
+              const step = Math.min(dvMax, dvNeeded);
+              const clamped = checkSpeed(vx + step * forwardX, vy + step * forwardY, shipData.maxSpeed);
+              shipData.vx = clamped.vx;
+              shipData.vy = clamped.vy;
+              if (shipData.engineLitSprite) shipData.engineLitSprite.visible = true;
+              if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+            } else {
+              if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+              if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+            }
+          }
+        } else {
+          if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+          if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+        }
+      }
+    }
+
+    if (!braking) {
+      shipData.aiState = 'APPROACH';
+      let desiredSpeed = shipData.maxSpeed;
+      if (shouldBrakeToStop) {
+        const turnLimitedSpeed = Math.max(15, dist * (TURN_RATE / Math.max(0.01, dt)) * 0.45);
+        const safeApproach = Math.sqrt(2 * Math.max(1, shipData.accel) * Math.max(0, dist - stopRadius * 0.25));
+        desiredSpeed = Math.min(shipData.maxSpeed, safeApproach, turnLimitedSpeed);
+        if (dist > stopRadius) {
+          desiredSpeed = Math.max(14, desiredSpeed);
+        } else {
+          desiredSpeed = Math.min(LANDING_SPEED_LIMIT * 0.5, desiredSpeed);
+        }
+      }
+      const desiredVx = dist > 0 ? (dx / dist) * desiredSpeed : 0;
+      const desiredVy = dist > 0 ? (dy / dist) * desiredSpeed : 0;
+      const dvX = desiredVx - vx;
+      const dvY = desiredVy - vy;
+      const dvMag = Math.sqrt(dvX * dvX + dvY * dvY);
+
+      if (dvMag > matchTolerance * 0.5) {
+        const targetAngle = Math.PI / 2 + Math.atan2(dvY, dvX);
+        const angleDiff = normalizeAngle(targetAngle - shipSprite.rotation);
+        shipSprite.rotation = normalizeAngle(shipSprite.rotation + Math.max(Math.min(angleDiff, TURN_RATE), -TURN_RATE));
+
+        if (Math.abs(angleDiff) < 0.35) {
+          const forwardX = Math.sin(shipSprite.rotation);
+          const forwardY = -Math.cos(shipSprite.rotation);
+          const currentInDir = vx * forwardX + vy * forwardY;
+          const targetInDir = desiredVx * forwardX + desiredVy * forwardY;
+          if (currentInDir < targetInDir) {
+            const step = Math.min(dvMax, targetInDir - currentInDir);
+            const clamped = checkSpeed(vx + step * forwardX, vy + step * forwardY, shipData.maxSpeed);
+            shipData.vx = clamped.vx;
+            shipData.vy = clamped.vy;
+            if (shipData.engineLitSprite) shipData.engineLitSprite.visible = true;
+            if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+          } else {
+            if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+            if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+          }
+        } else {
+          if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+          if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+        }
+      } else {
+        if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+        if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+      }
+    }
+
+    const speedCheck = checkSpeed(shipData.vx, shipData.vy, shipData.maxSpeed);
+    shipData.vx = speedCheck.vx;
+    shipData.vy = speedCheck.vy;
+
+    shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
+    shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+    wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
+    updateShipEngineVisuals(ship);
+
+    return { dist, speed: Math.hypot(shipData.vx || 0, shipData.vy || 0) };
+  }
+
+  function getPlanetScreenPos(planetObj) {
+    if (!planetObj) return { x: systemCenter.x, y: systemCenter.y };
+    const x = planetObj.sprite && planetObj.sprite.x != null
+      ? planetObj.sprite.x
+      : (planetObj.particle ? planetObj.particle.x : systemCenter.x);
+    const y = planetObj.sprite && planetObj.sprite.y != null
+      ? planetObj.sprite.y
+      : (planetObj.particle ? planetObj.particle.y : systemCenter.y);
+    return { x, y };
+  }
+
+  function updateMerchantDockingTransition(ship, delta, pendingSpaceRemovals) {
+    const shipData = ship.data;
+    const shipSprite = ship.sprite;
+    const ts = shipData.tradeState;
+    if (!ts) return false;
+
+    if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+    if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+    updateShipTurrets(ship, null);
+    shipData.vx = 0;
+    shipData.vy = 0;
+
+    const planetObj = planets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || planets[0];
+    const pPos = getPlanetScreenPos(planetObj);
+    const realDtSec = (delta || 1) / 60;
+
+    if (ts.activity === 'LANDING') {
+      shipData.aiState = 'LANDING';
+      ts.landAnimProgress = Math.min(1, (ts.landAnimProgress || 0) + realDtSec / NPC_LANDING_ANIM_DURATION);
+      const remaining = Math.max(0, 1 - ts.landAnimProgress);
+      shipSprite.x = pPos.x + (ts.landOffsetX || 0) * remaining;
+      shipSprite.y = pPos.y + (ts.landOffsetY || 0) * remaining;
+      if (shipSprite.scale && typeof shipSprite.scale.set === 'function') {
+        shipSprite.scale.set(remaining, remaining);
+      }
+
+      if (ts.landAnimProgress >= 1) {
+        // Complete landing: trade & refuel on planet, then dock until next galactic day
+        if (planetObj && planetObj.data) {
+          executeNpcPlanetTrade(shipData, planetObj.data, currentSystemId, ship);
+        }
+        ts.activity = 'LANDED';
+        ts.landAnimProgress = 1;
+        ts.pausedUntilDay = galacticDayCount + 1;
+        ts.pendingAction = 'TAKE_OFF';
+        ts.pendingJumpFromSystemId = null;
+
+        const rec = serializeLiveNpcToRecord(ship, currentSystemId);
+        rec.worldX = planetObj && planetObj.data ? (planetObj.data.x || 0) : 0;
+        rec.worldY = planetObj && planetObj.data ? (planetObj.data.y || 0) : 0;
+        rec.vx = 0;
+        rec.vy = 0;
+        galaxyNpcRegistry.set(rec.id, rec);
+
+        pendingSpaceRemovals.push(ship);
+      }
+      return true;
+    }
+
+    if (ts.activity === 'TAKING_OFF') {
+      shipData.aiState = 'TAKING_OFF';
+      ts.landAnimProgress = Math.min(1, (ts.landAnimProgress || 0) + realDtSec / NPC_LANDING_ANIM_DURATION);
+      const scaleVal = Math.min(1, ts.landAnimProgress);
+      shipSprite.x = pPos.x;
+      shipSprite.y = pPos.y;
+      if (shipSprite.scale && typeof shipSprite.scale.set === 'function') {
+        shipSprite.scale.set(scaleVal, scaleVal);
+      }
+
+      if (ts.landAnimProgress >= 1) {
+        if (shipSprite.scale && typeof shipSprite.scale.set === 'function') {
+          shipSprite.scale.set(1, 1);
+        }
+        ts.activity = 'IN_FLIGHT';
+        ts.landAnimProgress = 0;
+        ts.landedPlanetName = null;
+        if (!ts.plan) {
+          ts.plan = planMerchantRoute(shipData, currentSystemId);
+        }
+        shipData.aiState = 'APPROACH';
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  function updateMerchantNpc(ship, delta, dt, wrapOriginX, wrapOriginY, pendingSpaceRemovals) {
+    const shipData = ship.data;
+    const shipSprite = ship.sprite;
+    if (!shipData.tradeState) shipData.tradeState = createInitialTradeState();
+    const ts = shipData.tradeState;
+
+    if (ts.activity === 'LANDING' || ts.activity === 'TAKING_OFF') {
+      updateMerchantDockingTransition(ship, delta, pendingSpaceRemovals);
+      return;
+    }
+
+    if (!ts.plan) {
+      ts.plan = planMerchantRoute(shipData, currentSystemId);
+    }
+    const plan = ts.plan;
+    if (!plan) {
+      // Drift harmlessly if no planets/wormholes exist
+      if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+      if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+      shipSprite.x -= (playerShip.data.vx - shipData.vx) * dt || 0;
+      shipSprite.y -= (playerShip.data.vy - shipData.vy) * dt || 0;
+      wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
+      return;
+    }
+
+    // Destination is in another system -> fly to the wormhole for plan.nextHopSystemId
+    if (plan.targetSystemId && plan.targetSystemId !== currentSystemId) {
+      const wh = wormholes.find((w) => w && w.data && w.data.targetSystemId === plan.nextHopSystemId);
+      const canJump = hasShipJumpDrive(ship) && ((shipData.jumpFuel || 0) >= WORMHOLE_FUEL_COST);
+      if (wh && wh.sprite && canJump) {
+        const whRadius = (wh.data && wh.data.radius) || WORMHOLE_RADIUS;
+        const nav = steerNpcTowardPoint(ship, wh.sprite.x, wh.sprite.y, false, whRadius, delta, dt, wrapOriginX, wrapOriginY);
+        if (nav.dist <= whRadius) {
+          // Enter wormhole: consume fuel, move persistent record to target system, pause until next galactic day
+          const destSysId = wh.data.targetSystemId;
+          shipData.jumpFuel = Math.max(0, (shipData.jumpFuel || 0) - WORMHOLE_FUEL_COST);
+          ts.activity = 'JUMPING';
+          ts.landedPlanetName = null;
+          ts.pausedUntilDay = galacticDayCount + 1;
+          ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+          ts.pendingJumpFromSystemId = currentSystemId;
+
+          const rec = serializeLiveNpcToRecord(ship, destSysId);
+          rec.systemId = destSysId;
+          rec.worldX = 0;
+          rec.worldY = 0;
+          galaxyNpcRegistry.set(rec.id, rec);
+
+          pendingSpaceRemovals.push(ship);
+        }
+        return;
+      }
+      // Cannot jump (out of fuel or missing wormhole): replan in-system
+      ts.plan = planMerchantRoute(shipData, currentSystemId);
+      return;
+    }
+
+    // Destination is a planet in the current system -> fly to planet, slow below LANDING_SPEED_LIMIT inside radius, and land
+    const targetPlanet = planets.find((p) => p && p.data && p.data.name === plan.targetPlanetName) || planets[0];
+    if (!targetPlanet) return;
+    const pPos = getPlanetScreenPos(targetPlanet);
+    const planetRadius = (targetPlanet.data && targetPlanet.data.radius) || 100;
+
+    // Check landing conditions BEFORE steering (same exact rules as player attemptLanding: dist <= radius && speed < LANDING_SPEED_LIMIT)
+    const preVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, pPos.x, pPos.y, wrapOriginX, wrapOriginY);
+    const preSpeed = Math.hypot(shipData.vx || 0, shipData.vy || 0);
+    if (preVec.distSq <= planetRadius * planetRadius && preSpeed < LANDING_SPEED_LIMIT) {
+      ts.activity = 'LANDING';
+      ts.landAnimProgress = 0;
+      ts.landedPlanetName = targetPlanet.data.name;
+      ts.landOffsetX = shipSprite.x - pPos.x;
+      ts.landOffsetY = shipSprite.y - pPos.y;
+      shipData.vx = 0;
+      shipData.vy = 0;
+      shipData.aiState = 'LANDING';
+      if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+      if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+      return;
+    }
+
+    const nav = steerNpcTowardPoint(ship, pPos.x, pPos.y, true, planetRadius, delta, dt, wrapOriginX, wrapOriginY);
+    if (nav.dist <= planetRadius && nav.speed < LANDING_SPEED_LIMIT) {
+      ts.activity = 'LANDING';
+      ts.landAnimProgress = 0;
+      ts.landedPlanetName = targetPlanet.data.name;
+      ts.landOffsetX = shipSprite.x - pPos.x;
+      ts.landOffsetY = shipSprite.y - pPos.y;
+      shipData.vx = 0;
+      shipData.vy = 0;
+      shipData.aiState = 'LANDING';
+      if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+      if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+    }
+  }
+
+  function seedGalaxyMerchants() {
+    if (!Array.isArray(SYSTEMS_DATA) || SYSTEMS_DATA.length === 0) return;
+    const merchantHulls = HULLS_DATA.filter((h) => isMerchantHull(h));
+    if (merchantHulls.length === 0) return;
+    const defaultEngine = getStockEngineForHull();
+
+    // Deterministic-friendly helper for seeding a persistent merchant record in any system
+    const createSeededMerchantRecord = (sys, hull, paint, startState = 'IN_FLIGHT') => {
+      const id = nextShipId++;
+      const shipName = generateShipNameLocal(hull.hullClass);
+      const outfits = getDefaultOutfitsForHull(hull);
+      const outfitStats = computeOutfitsStatsLocal(outfits);
+      const stockWeapons = getStockWeaponsForHull(hull);
+      const hps = Array.isArray(hull.hardpoints) ? hull.hardpoints : [];
+      const serializedWeapons = stockWeapons.map((slot) => ({
+        weaponId: getWeaponCanonicalId(slot.weapon),
+        hardpointIndex: hps.indexOf(slot.hardpoint),
+      }));
+      const cargoCap = hull.cargoCapacity != null ? hull.cargoCapacity : 0;
+      const credits = Math.max(STARTING_CREDITS, Math.round(cargoCap * 3 + 2500));
+
+      const angle = Math.random() * Math.PI * 2;
+      const distFromCenter = 220 + Math.random() * 520;
+      const baseArmor = hull.armor != null ? hull.armor : 10;
+
+      const record = {
+        id,
+        shipName,
+        npcRole: 'merchant',
+        systemId: sys.id,
+        hullName: hull.name,
+        engineName: defaultEngine ? defaultEngine.name : 'thruster',
+        paintName: paint ? paint.name : 'Blue',
+        weapons: serializedWeapons,
+        outfits,
+        credits,
+        cargo: {},
+        cargoCapacity: cargoCap,
+        cargoMass: 0,
+        hasJumpDrive: outfitStats.hasJumpDrive,
+        jumpFuel: outfitStats.maxJumpFuel,
+        maxJumpFuel: outfitStats.maxJumpFuel,
+        hullHealth: baseArmor,
+        maxHullHealth: baseArmor,
+        shield: outfitStats.maxShield,
+        maxShield: outfitStats.maxShield,
+        shieldRegenRate: outfitStats.shieldRegenRate,
+        shieldEnergyCost: outfitStats.shieldEnergyCost,
+        energy: outfitStats.maxEnergy,
+        maxEnergy: outfitStats.maxEnergy,
+        energyGeneration: outfitStats.energyGeneration,
+        isDisabled: false,
+        isDestroyed: false,
+        combatStrategy: null,
+        hasFixedStrategy: false,
+        hostileToPlayer: false,
+        playerDamageDealt: 0,
+        worldX: Math.cos(angle) * distFromCenter,
+        worldY: Math.sin(angle) * distFromCenter,
+        vx: 0,
+        vy: 0,
+        rotation: angle + Math.PI / 2,
+        tradeState: createInitialTradeState({ activity: startState }),
+      };
+
+      // Give some seeded merchants an initial cargo haul bought at a local planet so "Talk Shop" is immediately lively
+      const originPlanet = sys.planets && sys.planets[0];
+      if (originPlanet && Math.random() < 0.65) {
+        const outbound = findBestOutboundGoodFromPlanet(record, sys.id, originPlanet);
+        if (outbound && outbound.quantity > 0) {
+          const buyQty = Math.max(1, Math.min(outbound.quantity, Math.ceil(outbound.quantity * 0.5)));
+          const cost = buyQty * outbound.buyPrice;
+          if (record.credits >= cost) {
+            record.credits -= cost;
+            record.cargo[outbound.goodId] = {
+              goodId: outbound.goodId,
+              name: outbound.goodName,
+              unitMass: outbound.unitMass,
+              quantity: buyQty,
+              avgPrice: outbound.buyPrice,
+            };
+            record.cargoMass = getCargoMassFromMap(record.cargo);
+            record.tradeState.plan = {
+              action: 'SELL',
+              targetSystemId: outbound.destSystemId,
+              destSystemName: outbound.destSystemName,
+              targetPlanetName: outbound.destPlanetName,
+              nextHopSystemId: outbound.firstHopSystemId,
+              goodId: outbound.goodId,
+              goodName: outbound.goodName,
+              expectedSellPrice: outbound.sellPrice,
+              expectedProfit: Math.round((outbound.sellPrice - outbound.buyPrice) * buyQty),
+            };
+          }
+        }
+      }
+
+      if (!record.tradeState.plan) {
+        record.tradeState.plan = planMerchantRoute(record, sys.id);
+      }
+
+      if (startState === 'LANDED' && originPlanet) {
+        record.tradeState.landedPlanetName = originPlanet.name;
+        record.tradeState.pausedUntilDay = galacticDayCount + 1;
+        record.tradeState.pendingAction = 'TAKE_OFF';
+        record.worldX = originPlanet.x || 0;
+        record.worldY = originPlanet.y || 0;
+      }
+
+      galaxyNpcRegistry.set(record.id, record);
+      return record;
+    };
+
+    const spicePeacefulPaints = ['Blue', 'Green', 'Gold']
+      .map((n) => FACTION_PAINTS.find((p) => p.name === n))
+      .filter(Boolean);
+
+    for (let i = 0; i < SYSTEMS_DATA.length; i++) {
+      const sys = SYSTEMS_DATA[i];
+      if (!sys || !Array.isArray(sys.planets) || sys.planets.length === 0) continue;
+
+      if (sys.id === currentSystemId) {
+        // Seed 3 active peaceful merchants in the starting system so trading is immediately visible
+        const startHulls = ['Avocado', 'Crab', 'Shuttle']
+          .map((n) => HULLS_DATA.find((h) => h.name === n))
+          .filter(Boolean);
+        for (let m = 0; m < startHulls.length; m++) {
+          const paint = spicePeacefulPaints[m % spicePeacefulPaints.length] || FACTION_PAINTS[0];
+          createSeededMerchantRecord(sys, startHulls[m], paint, 'IN_FLIGHT');
+        }
+      } else {
+        // Seed 1-2 merchants per remote system painted in the system's controlling faction
+        const sysPaint = FACTION_PAINTS.find((p) => p.name.toLowerCase() === String(sys.faction || '').toLowerCase())
+          || FACTION_PAINTS[i % FACTION_PAINTS.length];
+        const count = (i % 3 === 0) ? 2 : 1;
+        for (let m = 0; m < count; m++) {
+          const hull = merchantHulls[(i + m) % merchantHulls.length];
+          const startState = (m === 1) ? 'LANDED' : 'IN_FLIGHT';
+          createSeededMerchantRecord(sys, hull, sysPaint, startState);
+        }
+      }
+    }
+  }
+
   function destroyShip(shipToDestroy) {
     if (!shipToDestroy || !shipToDestroy.data || shipToDestroy.data.isDestroyed) return;
     shipToDestroy.data.isDestroyed = true;
     shipToDestroy.data.isDisabled = true;
+    if (shipToDestroy.data.id != null) {
+      galaxyNpcRegistry.delete(shipToDestroy.data.id);
+    }
 
     if (shipToDestroy.sprite) {
       if (shipToDestroy.sprite.parent) {
@@ -3865,8 +5328,12 @@ function setup() {
         }
       }
       npc.sprite.position.set(GAME_WIDTH * Math.random(), GAME_HEIGHT * Math.random());
+      if (isMerchantShip(npc) && !npc.data.tradeState.plan) {
+        npc.data.tradeState.plan = planMerchantRoute(npc.data, currentSystemId);
+      }
       ships.push(npc);
       app.stage.addChild(npc.sprite);
+      registerLiveNpc(npc, currentSystemId);
     }
     // Keep over-ship projectile layer, shield bubbles, and targeting bracket HUD overlay on top of all ships
     if (projectileContainerOver) {
@@ -3924,8 +5391,11 @@ function setup() {
     return ships.length > prevCount ? ships[ships.length - 1] : null;
   }
 
-  // Initial NPC ship with a random faction paint job and default blaster
-  spawnNpcShips(1);
+  // Initialize baseline planet market stock, seed persistent galaxy merchant fleet,
+  // and materialize persistent NPCs in the starting system.
+  initializePlanetBaseMarkets();
+  seedGalaxyMerchants();
+  materializeSystemNpcs(currentSystemId);
 
   if (spawnTenBtn) {
     spawnTenBtn.addEventListener('click', (event) => {
@@ -7355,13 +8825,16 @@ function setup() {
     const nextSys = getSystemByIdLocal(targetSystemId);
     if (!nextSys) return false;
 
+    // Persist live NPCs in the system we are leaving before clearing sprites
+    saveCurrentSystemNpcs();
+
     // Clear active projectiles
     for (let i = projectiles.length - 1; i >= 0; i--) {
       removeProjectile(projectiles[i]);
     }
     projectiles.length = 0;
 
-    // Clear NPC ships from the previous system
+    // Clear NPC sprites from the previous system (persistent data saved in galaxyNpcRegistry)
     for (let i = ships.length - 1; i >= 0; i--) {
       const s = ships[i];
       if (s && s.sprite) {
@@ -7414,6 +8887,9 @@ function setup() {
         }
       }
     }
+
+    // Materialize persistent NPCs belonging to the destination system
+    materializeSystemNpcs(nextSys.id);
 
     for (const k in keyState) {
       keyState[k] = false;
@@ -7554,6 +9030,83 @@ function setup() {
     return 'Greetings, captain. Clear skies and safe travels.';
   }
 
+  function formatCargoListForDialogue(cargoEntries) {
+    if (!Array.isArray(cargoEntries) || cargoEntries.length === 0) return '';
+    const parts = cargoEntries.map((e) => {
+      const unitWord = e.quantity === 1 ? 'unit' : 'units';
+      return `${e.quantity} ${unitWord} of ${e.name}`;
+    });
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+    return `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+  }
+
+  function getTalkShopMessage(ship) {
+    if (!ship || !ship.data) {
+      return 'No response on the trade channel.';
+    }
+    const disposition = getHailDisposition(ship);
+    if (disposition === 'hostile') {
+      return "We don't talk trade with enemies—clear our vector before we open fire!";
+    }
+    if (!isMerchantShip(ship)) {
+      const hullClass = (ship.data.hull && ship.data.hull.hullClass) || 'combat';
+      return `I'm flying ${hullClass.toLowerCase()} duty, not hauling cargo. Hail a shuttle, courier, utility vessel, or freighter if you want market talk.`;
+    }
+
+    const cargoEntries = getShipCargoEntries(ship);
+    const ts = ship.data.tradeState || null;
+    let plan = ts ? ts.plan : null;
+    if (!plan) {
+      plan = planMerchantRoute(ship.data, currentSystemId);
+      if (ts) ts.plan = plan;
+    }
+
+    const destLabel = plan && plan.targetPlanetName
+      ? (plan.destSystemName ? `${plan.targetPlanetName} in the ${plan.destSystemName} system` : plan.targetPlanetName)
+      : 'the nearest port';
+
+    if (cargoEntries.length > 0) {
+      const cargoDesc = formatCargoListForDialogue(cargoEntries);
+      if (plan && plan.action === 'SELL') {
+        const profitNote = plan.expectedProfit > 0
+          ? `—hoping to clear roughly ${plan.expectedProfit.toLocaleString()} cr in profit.`
+          : '—hoping to fetch a solid price there.';
+        return `I'm hauling ${cargoDesc}, headed for ${destLabel}${profitNote}`;
+      }
+      return `I'm carrying ${cargoDesc} right now, making for ${destLabel} in hopes of a good payout.`;
+    }
+
+    // Empty hold
+    if (plan && plan.action === 'BUY' && plan.goodName) {
+      const sellLabel = plan.plannedSellPlanetName
+        ? (plan.plannedSellSystemName
+            ? `${plan.plannedSellPlanetName} in ${plan.plannedSellSystemName}`
+            : plan.plannedSellPlanetName)
+        : null;
+      if (sellLabel) {
+        return `My hold's empty at the moment—I'm bound for ${destLabel} to load up on cheap ${plan.goodName}, then run it to ${sellLabel} for a profit.`;
+      }
+      return `My hold's empty right now—I'm headed to ${destLabel} to pick up cheap ${plan.goodName} for a profit run.`;
+    }
+
+    if (plan && plan.action === 'REFUEL') {
+      return `Running light with an empty hold—I'm putting in at ${destLabel} to refuel and scout cheap cargo.`;
+    }
+
+    return `Hold's empty at the moment—I'm heading toward ${destLabel} to see what's trading cheap.`;
+  }
+
+  function talkShopWithHailedShip() {
+    if (!isHailing || !currentHailedShip) return '';
+    const msg = getTalkShopMessage(currentHailedShip);
+    const messageEl = document.getElementById('hail-message');
+    if (messageEl) {
+      messageEl.textContent = msg;
+    }
+    return msg;
+  }
+
   function openHailModal(ship) {
     if (!ship || !ship.data) return false;
     isHailing = true;
@@ -7567,6 +9120,7 @@ function setup() {
     const hull = ship.data.hull || {};
     const hullName = hull.name || 'Unknown Vessel';
     const hullClass = hull.hullClass || 'Starship';
+    const shipDisplayName = ship.data.shipName || `${hullName} #${ship.data.id}`;
     const paint = ship.data.paint || NEUTRAL_PAINT;
     const factionLabel = paint ? (paint.label || paint.name || 'Independent') : 'Independent';
 
@@ -7575,15 +9129,16 @@ function setup() {
     const classEl = document.getElementById('hail-ship-class');
     const attitudeEl = document.getElementById('hail-attitude-badge');
     const messageEl = document.getElementById('hail-message');
+    const talkShopBtn = document.getElementById('hail-talk-shop-btn');
 
-    if (titleEl) titleEl.textContent = `${hullName} #${ship.data.id}`;
+    if (titleEl) titleEl.textContent = shipDisplayName;
     if (factionEl) {
       factionEl.textContent = factionLabel;
       if (factionEl.style && paint && paint.hex) {
         factionEl.style.color = paint.hex;
       }
     }
-    if (classEl) classEl.textContent = hullClass;
+    if (classEl) classEl.textContent = `${hullName} • ${hullClass}`;
     if (attitudeEl) {
       attitudeEl.textContent = disposition === 'hostile' ? 'Hostile' : (disposition === 'friendly' ? 'Friendly' : 'Neutral');
       attitudeEl.className = `hail-attitude-badge attitude-${disposition}`;
@@ -7591,6 +9146,9 @@ function setup() {
     if (messageEl) {
       messageEl.textContent = message;
       messageEl.className = `hail-message-box attitude-${disposition}`;
+    }
+    if (talkShopBtn) {
+      talkShopBtn.disabled = false;
     }
 
     const previewCanvas = document.getElementById('hail-ship-preview-canvas');
@@ -8635,6 +10193,14 @@ function setup() {
     });
   }
 
+  const hailTalkShopBtn = document.getElementById('hail-talk-shop-btn');
+  if (hailTalkShopBtn) {
+    hailTalkShopBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      talkShopWithHailedShip();
+    });
+  }
+
   const hailCloseBtn = document.getElementById('hail-close-btn');
   if (hailCloseBtn) {
     hailCloseBtn.addEventListener('click', (event) => {
@@ -8914,11 +10480,23 @@ function setup() {
     window.showGameNotification = showGameNotification;
     window.formatGalacticDate = formatGalacticDate;
     window.getGalacticDate = getGalacticDate;
+    window.getGalacticDayCount = getGalacticDayCount;
     window.advanceGalacticDate = advanceGalacticDate;
     Object.defineProperty(window, 'galacticDate', {
       get: () => getGalacticDate(),
       configurable: true,
     });
+    window.galaxyNpcRegistry = galaxyNpcRegistry;
+    window.MERCHANT_HULL_CLASSES = MERCHANT_HULL_CLASSES_LOCAL;
+    window.isMerchantHull = isMerchantHull;
+    window.isMerchantShip = isMerchantShip;
+    window.generateShipName = generateShipNameLocal;
+    window.planMerchantRoute = planMerchantRoute;
+    window.executeNpcPlanetTrade = executeNpcPlanetTrade;
+    window.replenishAllPlanetMarkets = replenishAllPlanetMarkets;
+    window.simulateOffscreenMerchantDay = simulateOffscreenMerchantDay;
+    window.saveCurrentSystemNpcs = saveCurrentSystemNpcs;
+    window.materializeSystemNpcs = materializeSystemNpcs;
     window.onLandPressed = onLandPressed;
     window.onHailPressed = onHailPressed;
     window.hailTargetShip = hailTargetShip;
@@ -8926,6 +10504,8 @@ function setup() {
     window.closeHailModal = closeHailModal;
     window.getHailDisposition = getHailDisposition;
     window.getHailMessage = getHailMessage;
+    window.getTalkShopMessage = getTalkShopMessage;
+    window.talkShopWithHailedShip = talkShopWithHailedShip;
     window.pauseGame = pauseGame;
     window.unpauseGame = unpauseGame;
     window.togglePause = togglePause;
@@ -10017,10 +11597,15 @@ function setup() {
 
     // Ship identity
     targetCtx.fillStyle = '#e2e8f0';
-    targetCtx.fillText(`#${targetShip.data.id} ${hull ? hull.name : 'Unknown'}`, 12, 17);
+    const targetNameLabel = targetShip.data.shipName || `#${targetShip.data.id} ${hull ? hull.name : 'Unknown'}`;
+    targetCtx.fillText(targetNameLabel, 12, 17);
     if (targetShip.data.paint) {
       targetCtx.fillStyle = targetShip.data.paint.hex || '#94a3b8';
       targetCtx.fillText(targetShip.data.paint.label || targetShip.data.paint.name, 12, 29);
+    }
+    if (hull && hull.name) {
+      targetCtx.fillStyle = '#94a3b8';
+      targetCtx.fillText(hull.hullClass ? `${hull.name} (${hull.hullClass})` : hull.name, 12, 41);
     }
 
     const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : DEFAULT_MAX_SHIELD));
@@ -10033,15 +11618,32 @@ function setup() {
 
     let stateText = 'IDLE';
     let stateColor = '#e2e8f0';
+    const tsTarget = targetShip.data.tradeState;
     if (targetShip.data.isDestroyed) {
       stateText = 'DESTROYED';
       stateColor = '#ef4444';
     } else if (targetShip.data.isDisabled) {
       stateText = 'DISABLED';
       stateColor = '#f87171';
+    } else if (tsTarget && tsTarget.activity === 'LANDING') {
+      stateText = tsTarget.landedPlanetName ? `LANDING: ${tsTarget.landedPlanetName}` : 'LANDING';
+      stateColor = '#fbbf24';
+    } else if (tsTarget && tsTarget.activity === 'TAKING_OFF') {
+      stateText = 'TAKING OFF';
+      stateColor = '#34d399';
     } else if (targetShip.data.combatStrategy && (targetShip.data.aiState === 'COMBAT' || targetShip.data.aiState === 'RETREAT')) {
       stateText = getStrategyDisplayName(targetShip.data.combatStrategy, targetShip.data.strategySubState);
       stateColor = targetShip.data.isRetreating ? '#fbbf24' : '#38bdf8';
+    } else if (isMerchantShip(targetShip) && tsTarget && tsTarget.plan) {
+      const p = tsTarget.plan;
+      if (p.targetSystemId && p.targetSystemId !== currentSystemId && p.destSystemName) {
+        stateText = `TRADING: ${p.destSystemName}`;
+      } else if (p.targetPlanetName) {
+        stateText = `TRADING: ${p.targetPlanetName}`;
+      } else {
+        stateText = 'TRADING';
+      }
+      stateColor = '#34d399';
     } else {
       const baseState = targetShip.data.aiState || 'IDLE';
       if (targetShip.data.strategySubState && baseState !== targetShip.data.strategySubState) {
@@ -10236,7 +11838,7 @@ function setup() {
 
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
-      if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
+      if (!s || !s.sprite || !s.data || s.data.isDestroyed || isShipDockingTransition(s)) continue;
       const sx = s.sprite.x;
       const sy = s.sprite.y;
       const cx = Math.floor(sx * invCellSize);
@@ -10570,7 +12172,7 @@ function setup() {
       const s = allShips[i];
       if (!s || !s.data || s.data.isDestroyed) continue;
       activeShipsById.set(s.data.id, s);
-      if (s !== playerShip) {
+      if (s !== playerShip && !isShipDockingTransition(s)) {
         const fname = getShipFactionName(s);
         if (fname) {
           let arr = activeShipsByFaction.get(fname);
@@ -10622,11 +12224,18 @@ function setup() {
       });
     }
 
+    const pendingSpaceRemovals = [];
     for (let i = ships.length - 1; i >= 0; i--) {
       const ship = ships[i];
       if (!ship || !ship.sprite || !ship.data || ship.data.isDestroyed) continue;
       const shipSprite = ship.sprite;
       const shipData = ship.data;
+
+      // Ships mid-landing or mid-takeoff smoothly animate scale over their planet
+      if (isShipDockingTransition(ship)) {
+        updateMerchantDockingTransition(ship, delta, pendingSpaceRemovals);
+        continue;
+      }
 
       // Check if ship is disabled (armor <= 20%)
       const maxA = shipData.maxHullHealth || shipData.maxArmor || 10;
@@ -10682,12 +12291,17 @@ function setup() {
         continue;
       }
 
-      // No hostile targets present: return to peaceful fleet formation
+      // No hostile targets present: merchant hull classes engage in trading; combat classes hold fleet formation
       if (shipData.aiState === 'COMBAT') {
         shipData.aiState = 'APPROACH';
         shipData.strategySubState = null;
       }
       updateShipTurrets(ship, null);
+
+      if (isMerchantShip(ship)) {
+        updateMerchantNpc(ship, delta, delta * (60 / 1000), wrapOriginX, wrapOriginY, pendingSpaceRemovals);
+        continue;
+      }
 
       // Fleet formation: resolve stored leader by ID in O(1), only rescanning if missing/invalid
       const leader = resolveStoredFleetLeader(ship, allShips, activeShipsById);
@@ -10910,6 +12524,13 @@ function setup() {
       wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
 
       updateShipEngineVisuals(ship);
+    }
+
+    if (pendingSpaceRemovals.length > 0) {
+      for (let i = 0; i < pendingSpaceRemovals.length; i++) {
+        removeShipFromActiveSpace(pendingSpaceRemovals[i]);
+      }
+      updateShipCount();
     }
 
     if (profiling) {
