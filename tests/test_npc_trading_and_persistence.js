@@ -177,17 +177,19 @@ global.PIXI = {
   Container: class {
     constructor() {
       this.children = [];
-      this.position = { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } };
+      this._position = { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } };
       this.pivot = { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } };
       this.scale = { x: 1, y: 1, set(x, y) { this.x = x; this.y = y != null ? y : x; } };
       this.rotation = 0;
       this.visible = true;
       this.alpha = 1;
+      this.destroyed = false;
     }
-    get x() { return this.position.x; }
-    set x(v) { this.position.x = v; }
-    get y() { return this.position.y; }
-    set y(v) { this.position.y = v; }
+    get position() { return this._position; }
+    get x() { return this._position.x; }
+    set x(v) { this._position.x = v; }
+    get y() { return this._position.y; }
+    set y(v) { this._position.y = v; }
     addChild(c) { c.parent = this; this.children.push(c); return c; }
     removeChild(c) {
       const i = this.children.indexOf(c);
@@ -197,7 +199,10 @@ global.PIXI = {
     }
     addChildAt(c, idx) { c.parent = this; this.children.splice(idx, 0, c); return c; }
     getChildIndex(c) { return this.children.indexOf(c); }
-    destroy() {}
+    destroy() {
+      this._position = null;
+      this.destroyed = true;
+    }
   },
   Sprite: class {
     constructor(tex) {
@@ -493,6 +498,51 @@ global.requestAnimationFrame = () => {};
   W.gameLoop(1);
   assert.strictEqual(arrivedMerchant.data.aiState, 'COMBAT', 'Merchant must enter COMBAT when a hostile faction ship is present');
   console.log('✓ Combat takes priority over trading when hostiles are present');
+
+  // 11. Regression test: targeting a ship near another ship entering a wormhole with >32 ships & active projectiles
+  // must NOT crash drawTargetView / drawNearbyShipsOnTargetCtx when PixiJS destroys the exiting ship's sprite
+  const whHere = W.wormholes[0];
+  assert(whHere && whHere.sprite && whHere.data && whHere.data.targetSystemId, 'Current system must have a wormhole');
+  const nextDestId = whHere.data.targetSystemId;
+  const nextDestSys = systemsMod.SYSTEMS_DATA.find((s) => s.id === nextDestId);
+
+  // Clear hostiles and spawn 36 peaceful ships so ships.length > 32 triggers collisionGrid fast path
+  W.ships.length = 0;
+  W.spawnNpcShips(36, { hull: anvilHull, paint: bluePaint });
+  const watchedTarget = W.ships[0];
+  watchedTarget.sprite.position.set(whHere.sprite.x + 15, whHere.sprite.y);
+  W.currentTargetId = watchedTarget.data.id;
+
+  // Spawn a merchant right next to the targeted ship entering the wormhole on this exact frame
+  W.spawnNpcShips(1, { hull: crabHull, paint: bluePaint });
+  const jumpingNeighbor = W.ships[W.ships.length - 1];
+  jumpingNeighbor.data.jumpFuel = 4;
+  jumpingNeighbor.data.tradeState.activity = 'IN_FLIGHT';
+  jumpingNeighbor.data.tradeState.plan = {
+    action: 'SELL',
+    targetSystemId: nextDestId,
+    destSystemName: nextDestSys ? nextDestSys.name : nextDestId,
+    targetPlanetName: nextDestSys && nextDestSys.planets[0] ? nextDestSys.planets[0].name : 'Port',
+    nextHopSystemId: nextDestId,
+  };
+  jumpingNeighbor.sprite.position.set(whHere.sprite.x, whHere.sprite.y);
+  jumpingNeighbor.data.vx = 0;
+  jumpingNeighbor.data.vy = 0;
+
+  // Fire a weapon so projectiles.length > 0 forces buildShipCollisionGrid() on this exact frame
+  W.fireShipWeapons(playerShip, performance.now());
+
+  // Move player near the wormhole so target is well inside wraparound safeDist
+  playerShip.sprite.position.set(whHere.sprite.x - 40, whHere.sprite.y);
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+
+  // Run gameLoop(1) + drawTargetView() — previously crashed with "Cannot read properties of null (reading 'x')"!
+  W.gameLoop(1);
+  W.drawTargetView();
+  assert.strictEqual(jumpingNeighbor.sprite, null, 'Exited ship sprite must be nulled after destroy()');
+  assert.strictEqual(W.ships.includes(jumpingNeighbor), false, 'Exited ship must be removed from active space');
+  console.log('✓ Regression test passed: nearby wormhole entry with >32 ships & active projectiles does not crash Target Monitor');
 
   console.log('\nALL NPC TRADING & PERSISTENCE TESTS PASSED!');
   process.exit(0);

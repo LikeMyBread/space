@@ -2198,6 +2198,8 @@ function resolveStoredFleetLeader(ship, allShipsList, shipByIdMap) {
     const isValid = !!(
       leader &&
       leader !== ship &&
+      leader.sprite &&
+      !leader.sprite.destroyed &&
       leader.data &&
       !leader.data.isDestroyed &&
       !leader.data.isDisabled &&
@@ -4432,6 +4434,13 @@ function setup() {
       if (typeof shipToRemove.sprite.destroy === 'function') {
         shipToRemove.sprite.destroy({ children: true });
       }
+      shipToRemove.sprite = null;
+    }
+    if (shipToRemove.data) {
+      shipToRemove.data.inActiveSpace = false;
+      if (shipToRemove.data.id != null) {
+        activeShipsById.delete(shipToRemove.data.id);
+      }
     }
     const idx = ships.indexOf(shipToRemove);
     if (idx !== -1) {
@@ -5239,6 +5248,9 @@ function setup() {
       if (typeof shipToDestroy.sprite.destroy === 'function') {
         shipToDestroy.sprite.destroy({ children: true });
       }
+    }
+    if (shipToDestroy.data && shipToDestroy.data.id != null) {
+      activeShipsById.delete(shipToDestroy.data.id);
     }
 
     const idx = ships.indexOf(shipToDestroy);
@@ -8844,9 +8856,11 @@ function setup() {
         if (typeof s.sprite.destroy === 'function') {
           s.sprite.destroy({ children: true });
         }
+        s.sprite = null;
       }
     }
     ships.length = 0;
+    collisionGridBuiltFrame = -1;
 
     // System-local provocation resets when transitioning to a new star system
     systemHostileFactions.clear();
@@ -11170,9 +11184,9 @@ function setup() {
   }
 
   function drawNearbyShipsOnTargetCtx(ctx, targetEntity, cx, cy, width, height, zoom) {
-    if (!ctx || !targetEntity || !targetEntity.sprite) return;
-    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
-    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    if (!ctx || !targetEntity || !targetEntity.sprite || targetEntity.sprite.destroyed) return;
+    const originX = playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.y : GAME_HEIGHT / 2;
     const tx = targetEntity.sprite.x;
     const ty = targetEntity.sprite.y;
     const shipMargin = 26;
@@ -11202,7 +11216,7 @@ function setup() {
             if (!bucket) continue;
             for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
               const other = bucket[bIdx];
-              if (!other || other === targetEntity || !other.sprite || !other.data || other.data.isDestroyed) continue;
+              if (!other || other === targetEntity || !other.sprite || other.sprite.destroyed || !other.data || other.data.isDestroyed) continue;
               const dx = other.sprite.x - tx;
               const dy = other.sprite.y - ty;
               if (Math.abs(dx) > maxWorldX || Math.abs(dy) > maxWorldY) continue;
@@ -11217,7 +11231,7 @@ function setup() {
     const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const other = allShips[i];
-      if (!other || other === targetEntity || !other.sprite || !other.data || other.data.isDestroyed) continue;
+      if (!other || other === targetEntity || !other.sprite || other.sprite.destroyed || !other.data || other.data.isDestroyed) continue;
       const rel = getShortestWrappedVector(tx, ty, other.sprite.x, other.sprite.y, originX, originY);
       if (Math.abs(rel.dx) > maxWorldX || Math.abs(rel.dy) > maxWorldY) continue;
       drawShipOnTargetCtx(ctx, other, cx + rel.dx * zoom, cy + rel.dy * zoom, zoom);
@@ -12530,6 +12544,8 @@ function setup() {
       for (let i = 0; i < pendingSpaceRemovals.length; i++) {
         removeShipFromActiveSpace(pendingSpaceRemovals[i]);
       }
+      // Invalidate this frame's spatial grid so drawNearbyShipsOnTargetCtx never reads stale removed ships
+      collisionGridBuiltFrame = -1;
       updateShipCount();
     }
 
