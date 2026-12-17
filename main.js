@@ -2459,13 +2459,15 @@ function removeProjectile(proj) {
   if (!proj) return;
   if (proj.container && proj.particle) {
     proj.container.removeParticle(proj.particle);
+    proj.particle = null;
   } else if (proj.sprite) {
     if (typeof app !== 'undefined' && app && app.stage && typeof app.stage.removeChild === 'function') {
       app.stage.removeChild(proj.sprite);
     }
-    if (typeof proj.sprite.destroy === 'function') {
+    if (!proj.sprite.destroyed && typeof proj.sprite.destroy === 'function') {
       proj.sprite.destroy();
     }
+    proj.sprite = null;
   }
 }
 
@@ -12546,7 +12548,9 @@ function setup() {
     const playerVy = playerShip.data.vy;
 
     for (let i = projectiles.length - 1; i >= 0; i--) {
+      if (isRecovering) return;
       const proj = projectiles[i];
+      if (!proj) continue;
       if ((now - proj.originTime) / 1000 >= proj.lifetime) {
         removeProjectile(proj);
         projectiles.splice(i, 1);
@@ -12613,9 +12617,13 @@ function setup() {
         }
       }
 
+      if (isRecovering) return;
+
       if (hitOutcome === 2) {
         removeProjectile(proj);
-        projectiles.splice(i, 1);
+        if (projectiles[i] === proj) {
+          projectiles.splice(i, 1);
+        }
       }
     }
 

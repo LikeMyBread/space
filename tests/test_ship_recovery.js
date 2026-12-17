@@ -258,7 +258,7 @@ function dispatchKeyDown(code, key, keyCode) {
 }
 
 (async () => {
-  require('../main.js');
+  const mainExp = require('../main.js');
   await new Promise((r) => setTimeout(r, 80));
 
   const W = global.window;
@@ -460,6 +460,46 @@ function dispatchKeyDown(code, key, keyCode) {
   W.planets.forEach((p, i) => { p.data.hasShipyard = prevFlags[i]; });
   spiceSys.planets.forEach((p, i) => { p.hasShipyard = prevDefFlags[i]; });
   console.log(`✓ Cross-system nearest shipyard BFS fallback verified (${remoteShipyard.planetName} in ${remoteShipyard.systemName})`);
+
+  // 7. Regression test: lethal projectile hitting player inside gameLoop while multiple other projectiles exist
+  // must NOT crash with "undefined is not an object (evaluating 'proj.originTime')" during or after recovery launch!
+  const orangePaint = paintsMod.FACTION_PAINTS.find((p) => p.name === 'Orange');
+  const anvilHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Anvil');
+  const killerNpc = W.buildShip(anvilHull, null, orangePaint);
+  killerNpc.data.hostileToPlayer = true;
+  killerNpc.data.combatTarget = playerShip;
+  killerNpc.sprite.position.set(playerShip.sprite.x, playerShip.sprite.y + 18);
+  killerNpc.sprite.rotation = 0; // pointing straight at playerShip
+  W.ships.push(killerNpc);
+
+  playerShip.data.shield = 0;
+  playerShip.data.hullHealth = 1;
+  playerShip.data.armor = 1;
+  playerShip.data.isDisabled = false;
+  playerShip.data.isDestroyed = false;
+
+  // Fire 4 stray shots first (indices 0..3), then fire lethal shot from killerNpc right at playerShip (index 4)
+  const fireNow = performance.now();
+  for (let k = 0; k < 4; k++) {
+    playerShip.data.weapons.forEach((s) => { s.lastFired = -Infinity; });
+    playerShip.data.energy = playerShip.data.maxEnergy;
+    W.fireShipWeapons(playerShip, fireNow);
+  }
+  killerNpc.data.weapons.forEach((s) => { s.lastFired = -Infinity; });
+  killerNpc.data.energy = killerNpc.data.maxEnergy;
+  W.fireShipWeapons(killerNpc, fireNow);
+
+  // Must cleanly trigger recovery without throwing on remaining indices i=3..0
+  for (let t = 0; t < 10 && !W.isRecovering; t++) {
+    W.gameLoop(1);
+  }
+  assert.strictEqual(W.isRecovering, true, 'Lethal projectile in gameLoop must open recovery modal');
+
+  // Dismiss recovery modal ("Launch Ship") and tick gameLoop again
+  document.getElementById('recovery-continue-btn').click();
+  assert.strictEqual(W.isRecovering, false, 'Clicking Launch Ship closes recovery modal');
+  W.gameLoop(1);
+  console.log('✓ Regression test passed: lethal projectile among multiple projectiles recovers & relaunches cleanly');
 
   console.log('\nALL SHIP RECOVERY TESTS PASSED!');
   process.exit(0);
