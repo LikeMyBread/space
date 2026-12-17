@@ -3474,9 +3474,55 @@ function setup() {
     app.stage.addChild(projectileContainerOver);
   }
 
-  // Shield impact bubble graphics in the main view
+  // Shield impact bubble rendering:
+  // Uses a single pre-baked circular shield texture + pooled PixiJS v8 ParticleContainer
+  // when available (1 batched GPU draw call, zero per-frame vector tessellation),
+  // falling back to PIXI.Graphics in minimal headless environments.
   const shieldGraphics = new PIXI.Graphics();
   app.stage.addChild(shieldGraphics);
+
+  const SHIELD_TEX_SIZE = 64;
+  const SHIELD_TEX_RADIUS = 28;
+  let shieldParticleContainer = null;
+  let shieldBubbleTexture = null;
+  const shieldActiveParticles = [];
+  const shieldParticlePool = [];
+
+  if (
+    hasParticleSupport &&
+    typeof PIXI.Texture !== 'undefined' &&
+    typeof PIXI.Texture.from === 'function' &&
+    typeof document !== 'undefined' &&
+    typeof document.createElement === 'function'
+  ) {
+    const sCanvas = document.createElement('canvas');
+    sCanvas.width = SHIELD_TEX_SIZE;
+    sCanvas.height = SHIELD_TEX_SIZE;
+    const sCtx = sCanvas && typeof sCanvas.getContext === 'function' ? sCanvas.getContext('2d') : null;
+    if (sCtx && typeof sCtx.arc === 'function' && typeof sCtx.fill === 'function' && typeof sCtx.stroke === 'function') {
+      const half = SHIELD_TEX_SIZE / 2;
+      sCtx.clearRect(0, 0, SHIELD_TEX_SIZE, SHIELD_TEX_SIZE);
+      sCtx.beginPath();
+      sCtx.arc(half, half, SHIELD_TEX_RADIUS, 0, Math.PI * 2);
+      sCtx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      sCtx.fill();
+      sCtx.lineWidth = 2.5;
+      sCtx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      sCtx.stroke();
+      shieldBubbleTexture = PIXI.Texture.from(sCanvas);
+      shieldParticleContainer = new PIXI.ParticleContainer({
+        texture: shieldBubbleTexture,
+        dynamicProperties: {
+          position: true,
+          rotation: false,
+          vertex: true,
+          uvs: false,
+          color: true,
+        },
+      });
+      app.stage.addChild(shieldParticleContainer);
+    }
+  }
 
   // Tactical targeting bracket graphics in the main view
   const targetBracketGraphics = new PIXI.Graphics();
@@ -3538,9 +3584,64 @@ function setup() {
   }
 
   function updateShieldEffects(dtSec) {
+    const vb = getViewportBounds();
+    const allShips = [playerShip, ...ships];
+
+    if (shieldParticleContainer && shieldBubbleTexture) {
+      let activeIdx = 0;
+      for (let i = 0; i < allShips.length; i++) {
+        const s = allShips[i];
+        if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
+        if (s.data.shieldHitTimer > 0) {
+          s.data.shieldHitTimer = Math.max(0, s.data.shieldHitTimer - dtSec);
+          const r = (s.data.hull && s.data.hull.shieldRadius) ? s.data.hull.shieldRadius : 20;
+
+          // Offscreen culling: skip shield bubble if outside viewport
+          if (s.sprite.x + r < vb.minX || s.sprite.x - r > vb.maxX || s.sprite.y + r < vb.minY || s.sprite.y - r > vb.maxY) {
+            continue;
+          }
+
+          const alpha = Math.min(1, s.data.shieldHitTimer / 0.25);
+          if (alpha > 0) {
+            if (perfProfilingEnabled) perfState.counters.shieldCirclesDrawn++;
+            let p;
+            if (activeIdx < shieldActiveParticles.length) {
+              p = shieldActiveParticles[activeIdx];
+            } else {
+              p = shieldParticlePool.length > 0
+                ? shieldParticlePool.pop()
+                : new PIXI.Particle({
+                    texture: shieldBubbleTexture,
+                    x: 0,
+                    y: 0,
+                    anchorX: 0.5,
+                    anchorY: 0.5,
+                  });
+              shieldParticleContainer.addParticle(p);
+              shieldActiveParticles.push(p);
+            }
+            const scale = r / SHIELD_TEX_RADIUS;
+            p.x = s.sprite.x;
+            p.y = s.sprite.y;
+            p.scaleX = scale;
+            p.scaleY = scale;
+            p.alpha = alpha;
+            activeIdx++;
+          }
+        }
+      }
+
+      // Return unused particles from previous frame to the pool
+      while (shieldActiveParticles.length > activeIdx) {
+        const removed = shieldActiveParticles.pop();
+        shieldParticleContainer.removeParticle(removed);
+        shieldParticlePool.push(removed);
+      }
+      return;
+    }
+
     if (!shieldGraphics) return;
     shieldGraphics.clear();
-    const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
       if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
@@ -3549,7 +3650,6 @@ function setup() {
         const r = (s.data.hull && s.data.hull.shieldRadius) ? s.data.hull.shieldRadius : 20;
 
         // Offscreen culling: skip drawing shield graphics if outside viewport
-        const vb = getViewportBounds();
         if (s.sprite.x + r < vb.minX || s.sprite.x - r > vb.maxX || s.sprite.y + r < vb.minY || s.sprite.y - r > vb.maxY) {
           continue;
         }
@@ -3730,6 +3830,9 @@ function setup() {
       app.stage.addChild(projectileContainerOver);
     }
     app.stage.addChild(shieldGraphics);
+    if (shieldParticleContainer) {
+      app.stage.addChild(shieldParticleContainer);
+    }
     app.stage.addChild(targetBracketGraphics);
     if (hitboxGraphics) {
       app.stage.addChild(hitboxGraphics);
@@ -7369,6 +7472,7 @@ function setup() {
     });
     window.hitboxGraphics = hitboxGraphics;
     window.shieldGraphics = shieldGraphics;
+    window.shieldParticleContainer = shieldParticleContainer;
     window.updateHitboxGraphics = updateHitboxGraphics;
     Object.defineProperty(window, 'showPivots', {
       get: () => showPivots,
@@ -7590,6 +7694,80 @@ function setup() {
     });
   }
 
+  // Offscreen static backdrop cache & reusable per-color dot batches for drawRadar
+  let radarStaticCanvas = null;
+  let radarStaticKey = '';
+  const radarDotsByColor = new Map();
+  const radarDotArrayPool = [];
+
+  function drawRadarStaticBackdrop(ctx, width, height, cx, cy, radius, maxR) {
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#030814';
+    ctx.fill();
+    ctx.clip();
+
+    // Concentric range rings (500m, 1000m, 2000m, 4000m)
+    ctx.lineWidth = 1;
+    for (const ringDist of RADAR_RINGS) {
+      const ringFrac = getRadarRadiusFraction(ringDist);
+      const ringR = maxR * ringFrac;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = ringDist === RADAR_MAX_DIST ? 'rgba(56, 189, 248, 0.45)' : 'rgba(56, 189, 248, 0.18)';
+      ctx.stroke();
+    }
+
+    // Range ring text labels (500m, 1km, 2km, 4km)
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.4)';
+    ctx.font = '8px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const ringLabels = { 500: '500m', 1000: '1km', 2000: '2km', 4000: '4km' };
+    for (const ringDist of RADAR_RINGS) {
+      const ringFrac = getRadarRadiusFraction(ringDist);
+      const ringR = maxR * ringFrac;
+      ctx.fillText(ringLabels[ringDist], cx + 4, cy - ringR + 5);
+    }
+
+    // Crosshairs
+    ctx.beginPath();
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.15)';
+    ctx.stroke();
+
+    // Subtle screen viewport bounds rectangle
+    const vpX = maxR * getRadarRadiusFraction(viewportWidth / 2);
+    const vpY = maxR * getRadarRadiusFraction(viewportHeight / 2);
+    ctx.beginPath();
+    ctx.rect(cx - vpX, cy - vpY, vpX * 2, vpY * 2);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.setLineDash([2, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function getCachedRadarBackdrop(width, height, cx, cy, radius, maxR) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const key = `${width}_${height}_${viewportWidth}_${viewportHeight}`;
+    if (radarStaticCanvas && radarStaticKey === key) return radarStaticCanvas;
+    const canvas = radarStaticCanvas || document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx || typeof ctx.arc !== 'function' || typeof ctx.setLineDash !== 'function') return null;
+    drawRadarStaticBackdrop(ctx, width, height, cx, cy, radius, maxR);
+    radarStaticCanvas = canvas;
+    radarStaticKey = key;
+    return radarStaticCanvas;
+  }
+
   function drawRadar(delta) {
     if (!radarCtx || !radarCanvas || !playerShip) return;
 
@@ -7602,128 +7780,77 @@ function setup() {
 
     radarCtx.clearRect(0, 0, width, height);
 
-    // 1. Clip to circular radar scope
+    // 1. Draw cached static scope backdrop (rings, labels, crosshairs, viewport rect)
+    const cachedBackdrop = typeof radarCtx.drawImage === 'function'
+      ? getCachedRadarBackdrop(width, height, cx, cy, radius, maxR)
+      : null;
+
     radarCtx.save();
     radarCtx.beginPath();
     radarCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-    radarCtx.fillStyle = '#030814';
-    radarCtx.fill();
-    radarCtx.clip();
-
-    // 2. Concentric range rings (500m, 1000m, 2000m, 4000m)
-    radarCtx.lineWidth = 1;
-    for (const ringDist of RADAR_RINGS) {
-      const ringFrac = getRadarRadiusFraction(ringDist);
-      const ringR = maxR * ringFrac;
-      radarCtx.beginPath();
-      radarCtx.arc(cx, cy, ringR, 0, Math.PI * 2);
-      radarCtx.strokeStyle = ringDist === RADAR_MAX_DIST ? 'rgba(56, 189, 248, 0.45)' : 'rgba(56, 189, 248, 0.18)';
-      radarCtx.stroke();
+    if (cachedBackdrop) {
+      radarCtx.clip();
+      radarCtx.drawImage(cachedBackdrop, 0, 0);
+    } else {
+      radarCtx.fillStyle = '#030814';
+      radarCtx.fill();
+      radarCtx.clip();
+      drawRadarStaticBackdrop(radarCtx, width, height, cx, cy, radius, maxR);
     }
-
-    // Range ring text labels (500m, 1km, 2km, 4km)
-    radarCtx.fillStyle = 'rgba(56, 189, 248, 0.4)';
-    radarCtx.font = '8px ui-monospace, SFMono-Regular, Menlo, monospace';
-    radarCtx.textAlign = 'left';
-    radarCtx.textBaseline = 'middle';
-    const ringLabels = { 500: '500m', 1000: '1km', 2000: '2km', 4000: '4km' };
-    for (const ringDist of RADAR_RINGS) {
-      const ringFrac = getRadarRadiusFraction(ringDist);
-      const ringR = maxR * ringFrac;
-      radarCtx.fillText(ringLabels[ringDist], cx + 4, cy - ringR + 5);
-    }
-
-    // 3. Crosshairs
-    radarCtx.beginPath();
-    radarCtx.moveTo(cx - radius, cy);
-    radarCtx.lineTo(cx + radius, cy);
-    radarCtx.moveTo(cx, cy - radius);
-    radarCtx.lineTo(cx, cy + radius);
-    radarCtx.strokeStyle = 'rgba(56, 189, 248, 0.15)';
-    radarCtx.stroke();
-
-    // 4. Subtle screen viewport bounds rectangle
-    const vpX = maxR * getRadarRadiusFraction(viewportWidth / 2);
-    const vpY = maxR * getRadarRadiusFraction(viewportHeight / 2);
-    radarCtx.beginPath();
-    radarCtx.rect(cx - vpX, cy - vpY, vpX * 2, vpY * 2);
-    radarCtx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
-    radarCtx.setLineDash([2, 3]);
-    radarCtx.stroke();
-    radarCtx.setLineDash([]);
 
     const currentTarget = getCurrentTarget();
+    const currentTargetShipId = (currentTarget && currentTarget.data && !currentTarget.data.isPlanet && !currentTarget.data.isWormhole)
+      ? currentTarget.data.id
+      : null;
 
-    // Helper to plot a ship on radar
-    function plotShipDot(targetShip, isPlayer = false) {
-      if (!targetShip || !targetShip.sprite || !targetShip.data || targetShip.data.isDestroyed) return;
+    // Helper to draw player dot on radar
+    function plotPlayerDot() {
+      if (!playerShip || !playerShip.sprite || !playerShip.data || playerShip.data.isDestroyed) return;
+      const color = (playerShip.data && playerShip.data.paint) ? playerShip.data.paint.hex : '#ffffff';
+      radarCtx.fillStyle = color;
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+      radarCtx.fill();
 
-      let rx = cx;
-      let ry = cy;
-      const color = (targetShip.data && targetShip.data.paint) ? targetShip.data.paint.hex : '#ffffff';
+      radarCtx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+      radarCtx.lineWidth = 1;
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, 6, 0, Math.PI * 2);
+      radarCtx.stroke();
 
-      if (!isPlayer) {
-        const dotPos = getRadarDotPosition(targetShip, playerShip);
-        if (dotPos) {
-          rx = dotPos.rx;
-          ry = dotPos.ry;
-        }
-      }
+      const heading = playerShip.sprite.rotation;
+      radarCtx.beginPath();
+      radarCtx.moveTo(cx, cy);
+      radarCtx.lineTo(cx + 9 * Math.sin(heading), cy - 9 * Math.cos(heading));
+      radarCtx.strokeStyle = color;
+      radarCtx.lineWidth = 1.5;
+      radarCtx.stroke();
+      radarCtx.lineWidth = 1;
+    }
 
-      if (isPlayer) {
-        // Player dot with heading needle and ring
-        radarCtx.fillStyle = color;
-        radarCtx.beginPath();
-        radarCtx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-        radarCtx.fill();
-
-        radarCtx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-        radarCtx.lineWidth = 1;
-        radarCtx.beginPath();
-        radarCtx.arc(cx, cy, 6, 0, Math.PI * 2);
-        radarCtx.stroke();
-
-        const heading = playerShip.sprite.rotation;
-        radarCtx.beginPath();
-        radarCtx.moveTo(cx, cy);
-        radarCtx.lineTo(cx + 9 * Math.sin(heading), cy - 9 * Math.cos(heading));
-        radarCtx.strokeStyle = color;
-        radarCtx.lineWidth = 1.5;
-        radarCtx.stroke();
-        radarCtx.lineWidth = 1;
-      } else {
-        // Fleet follower ship dot
-        radarCtx.fillStyle = color;
-        radarCtx.beginPath();
-        radarCtx.arc(rx, ry, 2.5, 0, Math.PI * 2);
-        radarCtx.fill();
-      }
-
-      // Draw tactical targeting bracket if this ship is the current target
-      if (!isPlayer && currentTarget && targetShip.data && currentTarget.data && targetShip.data.id === currentTarget.data.id) {
-        radarCtx.strokeStyle = '#38bdf8';
-        radarCtx.lineWidth = 2;
-        const b = 6;
-        radarCtx.beginPath();
-        // Top-left
-        radarCtx.moveTo(rx - b, ry - b + 3);
-        radarCtx.lineTo(rx - b, ry - b);
-        radarCtx.lineTo(rx - b + 3, ry - b);
-        // Top-right
-        radarCtx.moveTo(rx + b - 3, ry - b);
-        radarCtx.lineTo(rx + b, ry - b);
-        radarCtx.lineTo(rx + b, ry - b + 3);
-        // Bottom-right
-        radarCtx.moveTo(rx + b, ry + b - 3);
-        radarCtx.lineTo(rx + b, ry + b);
-        radarCtx.lineTo(rx + b - 3, ry + b);
-        // Bottom-left
-        radarCtx.moveTo(rx - b + 3, ry + b);
-        radarCtx.lineTo(rx - b, ry + b);
-        radarCtx.lineTo(rx - b, ry + b - 3);
-        radarCtx.stroke();
-        radarCtx.lineWidth = 1;
-      }
+    function drawShipTargetBracketOnRadar(rx, ry) {
+      radarCtx.strokeStyle = '#38bdf8';
+      radarCtx.lineWidth = 2;
+      const b = 6;
+      radarCtx.beginPath();
+      // Top-left
+      radarCtx.moveTo(rx - b, ry - b + 3);
+      radarCtx.lineTo(rx - b, ry - b);
+      radarCtx.lineTo(rx - b + 3, ry - b);
+      // Top-right
+      radarCtx.moveTo(rx + b - 3, ry - b);
+      radarCtx.lineTo(rx + b, ry - b);
+      radarCtx.lineTo(rx + b, ry - b + 3);
+      // Bottom-right
+      radarCtx.moveTo(rx + b, ry + b - 3);
+      radarCtx.lineTo(rx + b, ry + b);
+      radarCtx.lineTo(rx + b - 3, ry + b);
+      // Bottom-left
+      radarCtx.moveTo(rx - b + 3, ry + b);
+      radarCtx.lineTo(rx - b, ry + b);
+      radarCtx.lineTo(rx - b, ry + b - 3);
+      radarCtx.stroke();
+      radarCtx.lineWidth = 1;
     }
 
     // Helper to plot a planet on radar (hollow yellow circle, bigger than ship dots)
@@ -7831,13 +7958,53 @@ function setup() {
       }
     }
 
-    // Draw fleet follower ships
+    // Draw fleet follower ships batched by faction color (1 beginPath + 1 fill per color!)
+    for (const arr of radarDotsByColor.values()) {
+      arr.length = 0;
+      radarDotArrayPool.push(arr);
+    }
+    radarDotsByColor.clear();
+
+    let targetedDotX = null;
+    let targetedDotY = null;
     for (let i = 0; i < ships.length; i++) {
-      plotShipDot(ships[i], false);
+      const s = ships[i];
+      if (!s || !s.sprite || !s.data || s.data.isDestroyed) continue;
+      const dotPos = getRadarDotPosition(s, playerShip);
+      const rx = dotPos ? dotPos.rx : cx;
+      const ry = dotPos ? dotPos.ry : cy;
+      const color = (s.data.paint && s.data.paint.hex) ? s.data.paint.hex : '#ffffff';
+      let arr = radarDotsByColor.get(color);
+      if (!arr) {
+        arr = radarDotArrayPool.length > 0 ? radarDotArrayPool.pop() : [];
+        radarDotsByColor.set(color, arr);
+      }
+      arr.push(rx, ry);
+      if (currentTargetShipId !== null && s.data.id === currentTargetShipId) {
+        targetedDotX = rx;
+        targetedDotY = ry;
+      }
+    }
+
+    for (const [color, coords] of radarDotsByColor.entries()) {
+      if (coords.length === 0) continue;
+      radarCtx.fillStyle = color;
+      radarCtx.beginPath();
+      for (let j = 0; j < coords.length; j += 2) {
+        const rx = coords[j];
+        const ry = coords[j + 1];
+        radarCtx.moveTo(rx + 2.5, ry);
+        radarCtx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+      }
+      radarCtx.fill();
+    }
+
+    if (targetedDotX !== null && targetedDotY !== null) {
+      drawShipTargetBracketOnRadar(targetedDotX, targetedDotY);
     }
 
     // Draw player ship on top
-    plotShipDot(playerShip, true);
+    plotPlayerDot();
 
     radarCtx.restore();
 
@@ -8089,6 +8256,41 @@ function setup() {
     const maxWorldX = (width / 2) / zoom + shipMargin;
     const maxWorldY = (height / 2) / zoom + shipMargin;
 
+    // Fast path: when the spatial collision grid was built this frame and the target is not near the wraparound seam,
+    // query only the overlapping grid cells instead of scanning all ships.
+    if (
+      collisionGridBuiltFrame === currentGameFrame &&
+      lastCollisionGridInfo &&
+      ships.length > 32
+    ) {
+      const tRelX = tx - originX;
+      const tRelY = ty - originY;
+      const safeDist = Math.max(0, WRAPAROUND_RADIUS - Math.max(maxWorldX, maxWorldY) - 64);
+      if (tRelX * tRelX + tRelY * tRelY < safeDist * safeDist) {
+        const invCell = lastCollisionGridInfo.invCellSize;
+        const minCx = Math.floor((tx - maxWorldX) * invCell);
+        const maxCx = Math.floor((tx + maxWorldX) * invCell);
+        const minCy = Math.floor((ty - maxWorldY) * invCell);
+        const maxCy = Math.floor((ty + maxWorldY) * invCell);
+        for (let gx = minCx; gx <= maxCx; gx++) {
+          const colBase = (gx + COLLISION_CELL_OFFSET) * COLLISION_CELL_STRIDE;
+          for (let gy = minCy; gy <= maxCy; gy++) {
+            const bucket = collisionGrid.get(colBase + (gy + COLLISION_CELL_OFFSET));
+            if (!bucket) continue;
+            for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
+              const other = bucket[bIdx];
+              if (!other || other === targetEntity || !other.sprite || !other.data || other.data.isDestroyed) continue;
+              const dx = other.sprite.x - tx;
+              const dy = other.sprite.y - ty;
+              if (Math.abs(dx) > maxWorldX || Math.abs(dy) > maxWorldY) continue;
+              drawShipOnTargetCtx(ctx, other, cx + dx * zoom, cy + dy * zoom, zoom);
+            }
+          }
+        }
+        return;
+      }
+    }
+
     const allShips = [playerShip, ...ships];
     for (let i = 0; i < allShips.length; i++) {
       const other = allShips[i];
@@ -8174,6 +8376,85 @@ function setup() {
     }
   }
 
+  // Offscreen static reticle/backdrop cache for drawTargetView
+  let targetStaticCanvas = null;
+  let targetStaticKey = '';
+
+  function drawTargetStaticBackdrop(ctx, width, height, cx, cy) {
+    ctx.clearRect(0, 0, width, height);
+
+    // Translucent HUD backdrop
+    ctx.fillStyle = 'rgba(3, 8, 20, 0.72)';
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle tactical range rings and grid lines
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 60, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crosshairs with center gap
+    ctx.beginPath();
+    ctx.moveTo(14, cy);
+    ctx.lineTo(cx - 20, cy);
+    ctx.moveTo(cx + 20, cy);
+    ctx.lineTo(width - 14, cy);
+
+    ctx.moveTo(cx, 14);
+    ctx.lineTo(cx, cy - 20);
+    ctx.moveTo(cx, cy + 20);
+    ctx.lineTo(cx, height - 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Corner targeting brackets
+    const bInset = 14;
+    const bLen = 10;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(bInset, bInset + bLen);
+    ctx.lineTo(bInset, bInset);
+    ctx.lineTo(bInset + bLen, bInset);
+    // Top-right
+    ctx.moveTo(width - bInset - bLen, bInset);
+    ctx.lineTo(width - bInset, bInset);
+    ctx.lineTo(width - bInset, bInset + bLen);
+    // Bottom-right
+    ctx.moveTo(width - bInset, height - bInset - bLen);
+    ctx.lineTo(width - bInset, height - bInset);
+    ctx.lineTo(width - bInset - bLen, height - bInset);
+    // Bottom-left
+    ctx.moveTo(bInset + bLen, height - bInset);
+    ctx.lineTo(bInset, height - bInset);
+    ctx.lineTo(bInset, height - bInset - bLen);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+
+  function getCachedTargetBackdrop(width, height, cx, cy) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const key = `${width}_${height}`;
+    if (targetStaticCanvas && targetStaticKey === key) return targetStaticCanvas;
+    const canvas = targetStaticCanvas || document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx || typeof ctx.arc !== 'function' || typeof ctx.setLineDash !== 'function') return null;
+    drawTargetStaticBackdrop(ctx, width, height, cx, cy);
+    targetStaticCanvas = canvas;
+    targetStaticKey = key;
+    return targetStaticCanvas;
+  }
+
   function drawTargetView() {
     if (!targetCtx || !targetCanvas || !playerShip) return;
 
@@ -8184,63 +8465,16 @@ function setup() {
 
     targetCtx.clearRect(0, 0, width, height);
 
-    // Translucent HUD backdrop
-    targetCtx.fillStyle = 'rgba(3, 8, 20, 0.72)';
-    targetCtx.fillRect(0, 0, width, height);
+    const cachedTargetBackdrop = typeof targetCtx.drawImage === 'function'
+      ? getCachedTargetBackdrop(width, height, cx, cy)
+      : null;
+    if (cachedTargetBackdrop) {
+      targetCtx.drawImage(cachedTargetBackdrop, 0, 0);
+    } else {
+      drawTargetStaticBackdrop(targetCtx, width, height, cx, cy);
+    }
 
     const targetShip = getCurrentTarget();
-
-    // Subtle tactical range rings and grid lines
-    targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
-    targetCtx.lineWidth = 1;
-    targetCtx.setLineDash([2, 4]);
-
-    targetCtx.beginPath();
-    targetCtx.arc(cx, cy, 30, 0, Math.PI * 2);
-    targetCtx.stroke();
-
-    targetCtx.beginPath();
-    targetCtx.arc(cx, cy, 60, 0, Math.PI * 2);
-    targetCtx.stroke();
-
-    // Crosshairs with center gap
-    targetCtx.beginPath();
-    targetCtx.moveTo(14, cy);
-    targetCtx.lineTo(cx - 20, cy);
-    targetCtx.moveTo(cx + 20, cy);
-    targetCtx.lineTo(width - 14, cy);
-
-    targetCtx.moveTo(cx, 14);
-    targetCtx.lineTo(cx, cy - 20);
-    targetCtx.moveTo(cx, cy + 20);
-    targetCtx.lineTo(cx, height - 14);
-    targetCtx.stroke();
-    targetCtx.setLineDash([]);
-
-    // Corner targeting brackets
-    const bInset = 14;
-    const bLen = 10;
-    targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
-    targetCtx.lineWidth = 1.5;
-    targetCtx.beginPath();
-    // Top-left
-    targetCtx.moveTo(bInset, bInset + bLen);
-    targetCtx.lineTo(bInset, bInset);
-    targetCtx.lineTo(bInset + bLen, bInset);
-    // Top-right
-    targetCtx.moveTo(width - bInset - bLen, bInset);
-    targetCtx.lineTo(width - bInset, bInset);
-    targetCtx.lineTo(width - bInset, bInset + bLen);
-    // Bottom-right
-    targetCtx.moveTo(width - bInset, height - bInset - bLen);
-    targetCtx.lineTo(width - bInset, height - bInset);
-    targetCtx.lineTo(width - bInset - bLen, height - bInset);
-    // Bottom-left
-    targetCtx.moveTo(bInset + bLen, height - bInset);
-    targetCtx.lineTo(bInset, height - bInset);
-    targetCtx.lineTo(bInset, height - bInset - bLen);
-    targetCtx.stroke();
-    targetCtx.lineWidth = 1;
 
     if (!targetShip || !targetShip.data || targetShip.data.isDestroyed) {
       targetCtx.fillStyle = '#64748b';
@@ -8612,6 +8846,9 @@ function setup() {
   const collisionBucketPool = [];
   const collisionSeamShips = [];
   const activeShipsById = new Map();
+  let currentGameFrame = 0;
+  let collisionGridBuiltFrame = -1;
+  let lastCollisionGridInfo = null;
   const COLLISION_CELL_OFFSET = 1048576;
   const COLLISION_CELL_STRIDE = 2097152;
 
@@ -8751,6 +8988,7 @@ function setup() {
     }
     if (isLanded || isHailing) return;
 
+    currentGameFrame++;
     const profiling = perfProfilingEnabled;
     const tFrameStart = profiling ? perfNow() : 0;
     let tMark = tFrameStart;
@@ -8869,6 +9107,10 @@ function setup() {
     const wrapOriginX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const wrapOriginY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
     const gridInfo = projectiles.length > 0 ? buildShipCollisionGrid(allShips, wrapOriginX, wrapOriginY) : null;
+    if (gridInfo) {
+      collisionGridBuiltFrame = currentGameFrame;
+      lastCollisionGridInfo = gridInfo;
+    }
     const hasSeamShips = collisionSeamShips.length > 0;
     const dtMove = delta * (60 / 1000);
     const playerVx = playerShip.data.vx;

@@ -365,6 +365,7 @@ function runBattleScenario(W, shipCount, numFrames) {
     peakProjectiles,
     stats,
     radarOpsPerFrame: radarCtx.counts.totalOps / numFrames,
+    radarFillsPerFrame: radarCtx.counts.fill / numFrames,
     radarArcsPerFrame: radarCtx.counts.arc / numFrames,
     targetOpsPerFrame: targetCtx.counts.totalOps / numFrames,
     targetDrawImgPerFrame: targetCtx.counts.drawImage / numFrames,
@@ -394,6 +395,9 @@ function runTests() {
     assert(res.peakProjectiles > 0, `Expected active combat projectiles for ${n} ships`);
     assert(res.stats.countersPerFrame.projectileCollisionChecks > 0, 'Expected projectile collision checks to be counted');
     assert(res.stats.countersPerFrame.fleetLeaderCalls >= 0 && Number.isFinite(res.stats.countersPerFrame.fleetLeaderCalls), 'fleetLeaderCalls must be finite and non-negative');
+    assert(W.shieldParticleContainer, 'Shield overlay must use PixiJS ParticleContainer when ParticleContainer is available');
+    assert.strictEqual(res.shieldGfxOpsPerFrame, 0, 'Shield overlay must perform 0 PIXI.Graphics vector rebuilds when ParticleContainer is active');
+    assert(res.radarFillsPerFrame <= 12, `Radar ship dots must be batched by faction color (expected <= 12 fill() calls/frame, got ${res.radarFillsPerFrame.toFixed(1)})`);
   }
 
   // Print concise per-scenario summary table
