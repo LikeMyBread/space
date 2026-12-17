@@ -105,10 +105,12 @@ let onPauseShipOpened = null;
 let onPauseDiplomacyOpened = null;
 let isLanded = false;
 let isHailing = false;
+let isRecovering = false;
 let isGamePaused = false;
 let activePauseTab = 'controls';
 let currentLandedPlanet = null;
 let currentHailedShip = null;
+let lastRecoveryReport = null;
 
 let notificationTimeout = null;
 let notificationFadeTimeout = null;
@@ -234,6 +236,9 @@ function activateHighlightedModalButton() {
   if (isGamePaused) {
     modalEl = document.getElementById('pause-modal');
     fallbackBtnId = 'pause-resume-btn';
+  } else if (isRecovering) {
+    modalEl = document.getElementById('recovery-modal');
+    fallbackBtnId = 'recovery-continue-btn';
   } else if (isHailing) {
     modalEl = document.getElementById('hail-modal');
     fallbackBtnId = 'hail-close-btn';
@@ -318,6 +323,17 @@ function closeHailModal() {
   }
 }
 
+function closeRecoveryModal() {
+  isRecovering = false;
+  for (const k in keyState) {
+    keyState[k] = false;
+  }
+  const modal = document.getElementById('recovery-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+  }
+}
+
 if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isLanded', {
     get: () => isLanded,
@@ -327,6 +343,15 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isHailing', {
     get: () => isHailing,
     set: (val) => { isHailing = val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'isRecovering', {
+    get: () => isRecovering,
+    set: (val) => { isRecovering = !!val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'lastRecoveryReport', {
+    get: () => lastRecoveryReport,
     configurable: true
   });
   Object.defineProperty(window, 'currentHailedShip', {
@@ -797,6 +822,21 @@ function handleKeydown(event) {
   const code = event.code;
   const key = event.key ? event.key.toLowerCase() : '';
   const hasModifier = !!(event.ctrlKey || event.metaKey || event.altKey);
+
+  // When ship recovery modal is open, Escape or Enter closes it and other inputs are blocked
+  if (isRecovering && !isGamePaused) {
+    if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
+      event.preventDefault();
+      closeRecoveryModal();
+      return;
+    }
+    if (code === 'Enter' || code === 'NumpadEnter' || key === 'enter' || event.keyCode === 13) {
+      event.preventDefault();
+      activateHighlightedModalButton();
+      return;
+    }
+    return;
+  }
 
   // When hail modal is open, Escape or Enter closes it and other inputs are blocked
   if (isHailing && !isGamePaused) {
@@ -4577,11 +4617,11 @@ function setup() {
       galaxyNpcRegistry.set(rec.id, rec);
     }
     // Remove stale in-space records for currentSystemId that were removed/cleared,
-    // while keeping LANDED and JUMPING ships persisted!
+    // while keeping LANDED, JUMPING, and REPAIRING ships persisted!
     for (const [id, rec] of galaxyNpcRegistry.entries()) {
       if (rec.systemId === currentSystemId && !liveIds.has(id)) {
         const act = rec.tradeState ? rec.tradeState.activity : 'IN_FLIGHT';
-        if (act !== 'LANDED' && act !== 'JUMPING') {
+        if (act !== 'LANDED' && act !== 'JUMPING' && act !== 'REPAIRING') {
           galaxyNpcRegistry.delete(id);
         }
       }
@@ -4593,9 +4633,9 @@ function setup() {
     for (const rec of galaxyNpcRegistry.values()) {
       if (!rec || rec.isDestroyed || rec.systemId !== targetSystemId) continue;
       const ts = rec.tradeState || createInitialTradeState();
-      if (ts.activity === 'LANDED') {
+      if (ts.activity === 'LANDED' || ts.activity === 'REPAIRING') {
         if (ts.pausedUntilDay != null && galacticDayCount < ts.pausedUntilDay) {
-          continue; // Still waiting for the next galactic day to take off
+          continue; // Still waiting for the next galactic day to take off or finish repair
         }
         ts.activity = 'TAKING_OFF';
         ts.landAnimProgress = 0;
@@ -4669,6 +4709,27 @@ function setup() {
       return true;
     };
 
+    if (ts.activity === 'REPAIRING') {
+      // Repair finished on this galactic day -> launch fully repaired from shipyard
+      ts.pausedUntilDay = null;
+      ts.pendingAction = null;
+      ts.activity = 'IN_FLIGHT';
+      const repairedPlanet = getPlanetDataInSystem(record.systemId, ts.landedPlanetName);
+      if (repairedPlanet) {
+        record.worldX = repairedPlanet.x || 0;
+        record.worldY = repairedPlanet.y || 0;
+      }
+      ts.landedPlanetName = null;
+      if (record.npcRole === 'merchant') {
+        if (repairedPlanet) {
+          executeNpcPlanetTrade(record, repairedPlanet, record.systemId, null);
+        } else {
+          ts.plan = planMerchantRoute(record, record.systemId);
+        }
+      }
+      return;
+    }
+
     if (ts.activity === 'LANDED') {
       // Taking off consumes this galactic day; then ship flies in-system to target planet or enters wormhole
       ts.pausedUntilDay = null;
@@ -4729,7 +4790,7 @@ function setup() {
       if (!rec || rec.isDestroyed || rec.systemId !== currentSystemId) continue;
       const ts = rec.tradeState;
       if (!ts) continue;
-      if (ts.activity === 'LANDED' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+      if ((ts.activity === 'LANDED' || ts.activity === 'REPAIRING') && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
         ts.activity = 'TAKING_OFF';
         ts.landAnimProgress = 0;
         ts.pausedUntilDay = null;
@@ -4749,15 +4810,25 @@ function setup() {
       updateShipCount();
     }
 
-    // 3. Advance off-screen persistent merchants by deltaDays (abstract 1-day steps)
+    // 3. Advance off-screen persistent NPCs by deltaDays (abstract 1-day steps for merchants and completing repairs)
     const steps = Math.max(1, Math.trunc(deltaDays || 1));
     for (let step = 0; step < steps; step++) {
       const stepDay = newDayCount - (steps - 1 - step);
       for (const rec of galaxyNpcRegistry.values()) {
         if (!rec || rec.isDestroyed || rec.isDisabled) continue;
         if (rec.systemId === currentSystemId) continue;
-        if (rec.npcRole !== 'merchant') continue;
-        simulateOffscreenMerchantDay(rec, stepDay);
+        if (rec.npcRole === 'merchant') {
+          simulateOffscreenMerchantDay(rec, stepDay);
+        } else if (
+          rec.tradeState &&
+          rec.tradeState.activity === 'REPAIRING' &&
+          (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
+        ) {
+          rec.tradeState.activity = 'IN_FLIGHT';
+          rec.tradeState.pausedUntilDay = null;
+          rec.tradeState.pendingAction = null;
+          rec.tradeState.landedPlanetName = null;
+        }
       }
     }
 
@@ -4983,7 +5054,7 @@ function setup() {
         ts.activity = 'IN_FLIGHT';
         ts.landAnimProgress = 0;
         ts.landedPlanetName = null;
-        if (!ts.plan) {
+        if (isMerchantShip(ship) && !ts.plan) {
           ts.plan = planMerchantRoute(shipData, currentSystemId);
         }
         shipData.aiState = 'APPROACH';
@@ -5233,13 +5304,369 @@ function setup() {
     }
   }
 
+  // =========================================================================
+  // SHIP RECOVERY SYSTEM (PLAYER & NPCS)
+  // =========================================================================
+  const RECOVERY_MIN_DAYS = 2;
+  const RECOVERY_MAX_DAYS = 12;
+  const RECOVERY_MIN_CREDITS = 1000;
+
+  function planetHasShipyard(planetDef) {
+    if (!planetDef) return false;
+    if (planetDef.hasShipyard === false) return false;
+    if (Array.isArray(planetDef.availableShips) && planetDef.availableShips.length === 0) return false;
+    return true;
+  }
+
+  function findNearestShipyardPlanet(ship, systemId = currentSystemId) {
+    const sys = getSystemByIdLocal(systemId);
+    const wrapOriginX = playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const wrapOriginY = playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.y : GAME_HEIGHT / 2;
+
+    // 1. Check live planets in the current system first (closest by wrapped distance)
+    if (systemId === currentSystemId && Array.isArray(planets) && planets.length > 0) {
+      const sx = ship && ship.sprite && !ship.sprite.destroyed ? ship.sprite.x : wrapOriginX;
+      const sy = ship && ship.sprite && !ship.sprite.destroyed ? ship.sprite.y : wrapOriginY;
+      let best = null;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < planets.length; i++) {
+        const p = planets[i];
+        if (!p || !p.data || !planetHasShipyard(p.data)) continue;
+        const pPos = getPlanetScreenPos(p);
+        const distSq = getShortestWrappedDistSq(sx, sy, pPos.x, pPos.y, wrapOriginX, wrapOriginY);
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          best = p;
+        }
+      }
+      if (best) {
+        const planetDef = getPlanetDataInSystem(systemId, best.data.name) || best.data;
+        return {
+          systemId,
+          systemName: sys ? sys.name : systemId,
+          planetName: best.data.name,
+          planetData: planetDef,
+          planetObj: best,
+          hops: 0,
+        };
+      }
+    }
+
+    // 2. Fallback / future-proofing: BFS across connected systems for the nearest planet with a shipyard
+    const reachable = findReachableSystemsBFS(systemId, 50);
+    for (let i = 0; i < reachable.length; i++) {
+      const entry = reachable[i];
+      const pList = Array.isArray(entry.system.planets) ? entry.system.planets : [];
+      for (let j = 0; j < pList.length; j++) {
+        const pDef = pList[j];
+        if (planetHasShipyard(pDef)) {
+          return {
+            systemId: entry.systemId,
+            systemName: entry.system.name,
+            planetName: pDef.name,
+            planetData: getPlanetDataInSystem(entry.systemId, pDef.name) || pDef,
+            planetObj: null,
+            hops: entry.hops,
+          };
+        }
+      }
+    }
+
+    // Last-resort fallback to current system's first planet
+    const fallbackDef = sys && Array.isArray(sys.planets) && sys.planets[0] ? sys.planets[0] : null;
+    return {
+      systemId: sys ? sys.id : currentSystemId,
+      systemName: sys ? sys.name : currentSystemId,
+      planetName: fallbackDef ? fallbackDef.name : 'Nearest Port',
+      planetData: fallbackDef,
+      planetObj: planets && planets[0] ? planets[0] : null,
+      hops: 0,
+    };
+  }
+
+  function computeShipRecoveryOutcome(ship, explicitRepairDays = null) {
+    const lostCargoEntries = getShipCargoEntries(ship);
+    const lostCargoMass = getShipCargoMass(ship);
+    const creditsBefore = Math.max(0, Math.round(ship && ship.data && ship.data.credits != null ? ship.data.credits : 0));
+    const creditsLostInDestruction = Math.floor(creditsBefore / 2);
+    const creditsAfterDestruction = creditsBefore - creditsLostInDestruction;
+    const shipCost = getShipTotalValue(ship);
+    const repairCost = Math.round(shipCost * 0.5);
+    const creditsAfterRepair = creditsAfterDestruction - repairCost;
+    const workedOddJobs = creditsAfterRepair < RECOVERY_MIN_CREDITS;
+    const oddJobsEarned = workedOddJobs ? (RECOVERY_MIN_CREDITS - creditsAfterRepair) : 0;
+    const finalCredits = workedOddJobs ? RECOVERY_MIN_CREDITS : creditsAfterRepair;
+
+    const repairDays = (explicitRepairDays != null && Number.isFinite(explicitRepairDays))
+      ? Math.max(RECOVERY_MIN_DAYS, Math.min(RECOVERY_MAX_DAYS, Math.round(explicitRepairDays)))
+      : (RECOVERY_MIN_DAYS + Math.floor(Math.random() * (RECOVERY_MAX_DAYS - RECOVERY_MIN_DAYS + 1)));
+
+    return {
+      lostCargoEntries,
+      lostCargoMass,
+      creditsBefore,
+      creditsLostInDestruction,
+      creditsAfterDestruction,
+      shipCost,
+      repairCost,
+      creditsAfterRepair,
+      workedOddJobs,
+      oddJobsEarned,
+      finalCredits,
+      repairDays,
+    };
+  }
+
+  function repositionPlayerOverPlanet(planetName) {
+    if (!playerShip || !playerShip.sprite || !Array.isArray(planets) || planets.length === 0) return;
+    const targetPlanet = planets.find((p) => p && p.data && p.data.name === planetName) || planets[0];
+    if (!targetPlanet) return;
+    const pPos = getPlanetScreenPos(targetPlanet);
+    const shiftX = playerShip.sprite.x - pPos.x;
+    const shiftY = playerShip.sprite.y - pPos.y;
+
+    systemCenter.x += shiftX;
+    systemCenter.y += shiftY;
+
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      if (!p) continue;
+      if (p.sprite) {
+        p.sprite.x += shiftX;
+        p.sprite.y += shiftY;
+      } else if (p.particle) {
+        p.particle.x += shiftX;
+        p.particle.y += shiftY;
+      }
+    }
+    for (let i = 0; i < wormholes.length; i++) {
+      const w = wormholes[i];
+      if (w && w.sprite) {
+        w.sprite.x += shiftX;
+        w.sprite.y += shiftY;
+      }
+    }
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i];
+      if (s && s.sprite && !s.sprite.destroyed) {
+        s.sprite.x += shiftX;
+        s.sprite.y += shiftY;
+        wrapPositionAroundOrigin(s.sprite, playerShip.sprite.x, playerShip.sprite.y);
+      }
+    }
+  }
+
+  function openRecoveryModal(report) {
+    if (!report) return false;
+    isRecovering = true;
+    lastRecoveryReport = report;
+
+    for (const k in keyState) {
+      keyState[k] = false;
+    }
+    if (isHailing) closeHailModal();
+    if (isLanded) {
+      isLanded = false;
+      currentLandedPlanet = null;
+      const pModal = document.getElementById('planet-modal');
+      if (pModal) pModal.classList.add('hidden');
+    }
+
+    const daysBadge = document.getElementById('recovery-days-badge');
+    const msgEl = document.getElementById('recovery-message');
+    const gridEl = document.getElementById('recovery-summary-grid');
+
+    if (daysBadge) {
+      daysBadge.textContent = `+${report.repairDays} Days • ${report.newDate}`;
+    }
+
+    if (msgEl) {
+      const cargoSentence = report.lostCargoEntries.length > 0
+        ? `Your cargo (${formatCargoListForDialogue(report.lostCargoEntries)}) was lost in the wreckage`
+        : 'Your cargo hold was empty';
+      const oddJobsSentence = report.workedOddJobs
+        ? ` With your balance below ${RECOVERY_MIN_CREDITS.toLocaleString()} cr after recovery, you worked odd jobs around the port to save back up to ${report.finalCredits.toLocaleString()} cr.`
+        : '';
+      msgEl.textContent =
+        `Your ship (${report.shipName}) was destroyed and recovered to the shipyard at ${report.planetName} in the ${report.systemName} system. ` +
+        `${cargoSentence}, along with half of your onboard credits (${report.creditsLostInDestruction.toLocaleString()} cr). ` +
+        `Recovery and full repairs cost ${report.repairCost.toLocaleString()} cr (half of your ship's ${report.shipCost.toLocaleString()} cr value) and took ${report.repairDays} days.${oddJobsSentence} ` +
+        `It is now ${report.newDate}, and your ship is fully repaired and ready to launch from ${report.planetName}.`;
+    }
+
+    if (gridEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      gridEl.innerHTML = '';
+      const addCell = (label, val, cls = '') => {
+        const cell = document.createElement('div');
+        cell.className = 'recovery-summary-cell';
+        const l = document.createElement('span');
+        l.className = 'recovery-summary-label';
+        l.textContent = label;
+        const v = document.createElement('span');
+        v.className = cls ? `recovery-summary-val ${cls}` : 'recovery-summary-val';
+        v.textContent = val;
+        cell.appendChild(l);
+        cell.appendChild(v);
+        gridEl.appendChild(cell);
+      };
+
+      addCell('Shipyard', `${report.planetName} (${report.systemName})`);
+      addCell('Repair Time', `${report.repairDays} days (${report.newDate})`);
+      addCell('Credits Lost (50%)', `-${report.creditsLostInDestruction.toLocaleString()} cr`, report.creditsLostInDestruction > 0 ? 'loss' : '');
+      addCell('Recovery & Repair', `-${report.repairCost.toLocaleString()} cr`, 'loss');
+      addCell('Cargo Lost', report.lostCargoMass > 0 ? `${Math.round(report.lostCargoMass).toLocaleString()} kg` : 'None', report.lostCargoMass > 0 ? 'loss' : '');
+      addCell(
+        report.workedOddJobs ? 'Balance (Odd Jobs)' : 'Remaining Credits',
+        `${report.finalCredits.toLocaleString()} cr`,
+        report.workedOddJobs ? 'gain' : ''
+      );
+    }
+
+    const modal = document.getElementById('recovery-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+    }
+    focusDefaultModalButton('recovery-continue-btn');
+    return true;
+  }
+
+  function recoverPlayerShip(explicitRepairDays = null) {
+    if (!playerShip || !playerShip.data) return null;
+
+    const nearest = findNearestShipyardPlanet(playerShip, currentSystemId);
+    const outcome = computeShipRecoveryOutcome(playerShip, explicitRepairDays);
+
+    // Apply financial losses & clear cargo
+    playerShip.data.cargo = {};
+    playerShip.data.credits = outcome.finalCredits;
+
+    // Fully repair ship
+    const maxArmor = playerShip.data.maxHullHealth || playerShip.data.maxArmor || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
+    const outfitStats = computeOutfitsStatsLocal(playerShip.data.outfits);
+    playerShip.data.isDestroyed = false;
+    playerShip.data.isDisabled = false;
+    playerShip.data.hullHealth = maxArmor;
+    playerShip.data.armor = maxArmor;
+    playerShip.data.maxHullHealth = maxArmor;
+    playerShip.data.maxArmor = maxArmor;
+    playerShip.data.shield = outfitStats.maxShield;
+    playerShip.data.maxShield = outfitStats.maxShield;
+    playerShip.data.shieldHitTimer = 0;
+    playerShip.data.shieldDownDelay = 0;
+    playerShip.data.energy = outfitStats.maxEnergy;
+    playerShip.data.maxEnergy = outfitStats.maxEnergy;
+    playerShip.data.jumpFuel = outfitStats.maxJumpFuel;
+    playerShip.data.maxJumpFuel = outfitStats.maxJumpFuel;
+    playerShip.data.vx = 0;
+    playerShip.data.vy = 0;
+    playerShip.data.aiState = 'APPROACH';
+    if (playerShip.data.engineLitSprite) playerShip.data.engineLitSprite.visible = false;
+    if (playerShip.data.engineReverseSprite) playerShip.data.engineReverseSprite.visible = false;
+    recalculateShipPhysics(playerShip);
+
+    // Clear active projectiles and system-local provocation from before the multi-day recovery
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      removeProjectile(projectiles[i]);
+    }
+    projectiles.length = 0;
+    systemHostileFactions.clear();
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i];
+      if (s && s.data) {
+        s.data.hostileToPlayer = false;
+        s.data.playerDamageDealt = 0;
+        if (s.data.combatTarget === playerShip) {
+          s.data.combatTarget = null;
+        }
+      }
+    }
+
+    // Relocate to nearest shipyard system if different
+    if (nearest.systemId && nearest.systemId !== currentSystemId) {
+      loadSystem(nearest.systemId);
+    }
+
+    // Simulate the galaxy ahead for the duration of the player's ship repairs
+    const newDate = advanceGalacticDate(outcome.repairDays);
+
+    // Position the player right over the nearest shipyard planet for relaunch
+    repositionPlayerOverPlanet(nearest.planetName);
+    collisionGridBuiltFrame = -1;
+    updatePlayerStatusUI();
+    updateShipCount();
+
+    const report = {
+      ...outcome,
+      shipName: playerShip.data.shipName || DEFAULT_PLAYER_SHIP_NAME,
+      planetName: nearest.planetName,
+      systemId: nearest.systemId,
+      systemName: nearest.systemName,
+      newDate,
+      relaunchDay: galacticDayCount,
+    };
+
+    openRecoveryModal(report);
+    return report;
+  }
+
+  function scheduleNpcRecovery(npc, nearestShipyard, explicitRepairDays = null) {
+    if (!npc || !npc.data || npc.data.isPlayer) return null;
+    const nearest = nearestShipyard || findNearestShipyardPlanet(npc, currentSystemId);
+    const outcome = computeShipRecoveryOutcome(npc, explicitRepairDays);
+
+    const rec = serializeLiveNpcToRecord(npc, nearest.systemId);
+    const maxArmor = rec.maxHullHealth || (npc.data.hull && npc.data.hull.armor) || 10;
+    const outfitStats = computeOutfitsStatsLocal(rec.outfits);
+
+    rec.isDestroyed = false;
+    rec.isDisabled = false;
+    rec.hullHealth = maxArmor;
+    rec.maxHullHealth = maxArmor;
+    rec.shield = outfitStats.maxShield;
+    rec.maxShield = outfitStats.maxShield;
+    rec.energy = outfitStats.maxEnergy;
+    rec.maxEnergy = outfitStats.maxEnergy;
+    rec.jumpFuel = outfitStats.maxJumpFuel;
+    rec.maxJumpFuel = outfitStats.maxJumpFuel;
+    rec.credits = outcome.finalCredits;
+    rec.cargo = {};
+    rec.cargoMass = 0;
+    rec.hostileToPlayer = false;
+    rec.playerDamageDealt = 0;
+    rec.combatStrategy = null;
+    rec.systemId = nearest.systemId;
+    rec.worldX = nearest.planetData ? (nearest.planetData.x || 0) : 0;
+    rec.worldY = nearest.planetData ? (nearest.planetData.y || 0) : 0;
+    rec.vx = 0;
+    rec.vy = 0;
+    rec.tradeState = createInitialTradeState({
+      activity: 'REPAIRING',
+      landedPlanetName: nearest.planetName,
+      pausedUntilDay: galacticDayCount + outcome.repairDays,
+      pendingAction: 'RELAUNCH_AFTER_REPAIR',
+      repairDays: outcome.repairDays,
+      plan: null,
+    });
+
+    galaxyNpcRegistry.set(rec.id, rec);
+    return { record: rec, outcome, nearest };
+  }
+
   function destroyShip(shipToDestroy) {
     if (!shipToDestroy || !shipToDestroy.data || shipToDestroy.data.isDestroyed) return;
+
+    // Player ship destruction triggers the Ship Recovery sequence (simulating days ahead & showing recovery modal)
+    if (shipToDestroy === playerShip || shipToDestroy.data.isPlayer) {
+      recoverPlayerShip();
+      return;
+    }
+
+    // Locate nearest shipyard and schedule persistent NPC recovery BEFORE destroying the live sprite
+    const nearestShipyard = findNearestShipyardPlanet(shipToDestroy, currentSystemId);
+    scheduleNpcRecovery(shipToDestroy, nearestShipyard);
+
     shipToDestroy.data.isDestroyed = true;
     shipToDestroy.data.isDisabled = true;
-    if (shipToDestroy.data.id != null) {
-      galaxyNpcRegistry.delete(shipToDestroy.data.id);
-    }
 
     if (shipToDestroy.sprite) {
       if (shipToDestroy.sprite.parent) {
@@ -10223,6 +10650,21 @@ function setup() {
     });
   }
 
+  const recoveryModal = document.getElementById('recovery-modal');
+  if (recoveryModal) {
+    recoveryModal.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    });
+  }
+
+  const recoveryContinueBtn = document.getElementById('recovery-continue-btn');
+  if (recoveryContinueBtn) {
+    recoveryContinueBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      closeRecoveryModal();
+    });
+  }
+
   const playerStatusPanel = document.getElementById('player-status-panel');
   if (playerStatusPanel) {
     playerStatusPanel.addEventListener('click', (event) => {
@@ -10520,6 +10962,16 @@ function setup() {
     window.getHailMessage = getHailMessage;
     window.getTalkShopMessage = getTalkShopMessage;
     window.talkShopWithHailedShip = talkShopWithHailedShip;
+    window.RECOVERY_MIN_DAYS = RECOVERY_MIN_DAYS;
+    window.RECOVERY_MAX_DAYS = RECOVERY_MAX_DAYS;
+    window.RECOVERY_MIN_CREDITS = RECOVERY_MIN_CREDITS;
+    window.planetHasShipyard = planetHasShipyard;
+    window.findNearestShipyardPlanet = findNearestShipyardPlanet;
+    window.computeShipRecoveryOutcome = computeShipRecoveryOutcome;
+    window.recoverPlayerShip = recoverPlayerShip;
+    window.scheduleNpcRecovery = scheduleNpcRecovery;
+    window.openRecoveryModal = openRecoveryModal;
+    window.closeRecoveryModal = closeRecoveryModal;
     window.pauseGame = pauseGame;
     window.unpauseGame = unpauseGame;
     window.togglePause = togglePause;
@@ -11963,7 +12415,7 @@ function setup() {
       }
       return;
     }
-    if (isLanded || isHailing) return;
+    if (isLanded || isHailing || isRecovering) return;
 
     currentGameFrame++;
     const profiling = perfProfilingEnabled;
