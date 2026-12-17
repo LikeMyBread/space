@@ -106,10 +106,13 @@ let onPauseDiplomacyOpened = null;
 let isLanded = false;
 let isHailing = false;
 let isRecovering = false;
+let isBoarding = false;
 let isGamePaused = false;
 let activePauseTab = 'controls';
 let currentLandedPlanet = null;
 let currentHailedShip = null;
+let currentBoardedShip = null;
+let boardingViewMode = 'choice';
 let lastRecoveryReport = null;
 
 let notificationTimeout = null;
@@ -239,6 +242,9 @@ function activateHighlightedModalButton() {
   } else if (isRecovering) {
     modalEl = document.getElementById('recovery-modal');
     fallbackBtnId = 'recovery-continue-btn';
+  } else if (isBoarding) {
+    modalEl = document.getElementById('boarding-modal');
+    fallbackBtnId = boardingViewMode === 'plunder' ? 'boarding-plunder-close-btn' : 'boarding-undock-btn';
   } else if (isHailing) {
     modalEl = document.getElementById('hail-modal');
     fallbackBtnId = 'hail-close-btn';
@@ -334,6 +340,19 @@ function closeRecoveryModal() {
   }
 }
 
+function closeBoardingModal() {
+  isBoarding = false;
+  currentBoardedShip = null;
+  boardingViewMode = 'choice';
+  for (const k in keyState) {
+    keyState[k] = false;
+  }
+  const modal = document.getElementById('boarding-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+  }
+}
+
 if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isLanded', {
     get: () => isLanded,
@@ -348,6 +367,20 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isRecovering', {
     get: () => isRecovering,
     set: (val) => { isRecovering = !!val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'isBoarding', {
+    get: () => isBoarding,
+    set: (val) => { isBoarding = !!val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'currentBoardedShip', {
+    get: () => currentBoardedShip,
+    set: (val) => { currentBoardedShip = val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'boardingViewMode', {
+    get: () => boardingViewMode,
     configurable: true
   });
   Object.defineProperty(window, 'lastRecoveryReport', {
@@ -828,6 +861,21 @@ function handleKeydown(event) {
     if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
       event.preventDefault();
       closeRecoveryModal();
+      return;
+    }
+    if (code === 'Enter' || code === 'NumpadEnter' || key === 'enter' || event.keyCode === 13) {
+      event.preventDefault();
+      activateHighlightedModalButton();
+      return;
+    }
+    return;
+  }
+
+  // When boarding/repair docking modal is open, Escape or Enter closes/activates and other inputs are blocked
+  if (isBoarding && !isGamePaused) {
+    if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
+      event.preventDefault();
+      closeBoardingModal();
       return;
     }
     if (code === 'Enter' || code === 'NumpadEnter' || key === 'enter' || event.keyCode === 13) {
@@ -2044,6 +2092,9 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     outfitsMass,
     weaponsMass,
     credits: initialCredits,
+    boardingProtectedCredits: null,
+    plunderTarget: null,
+    repairTarget: null,
     cargo: {},
     cargoCapacity: hullCargoCap,
     cargoMass: 0,
@@ -4417,6 +4468,7 @@ function setup() {
       weapons: serializedWeapons,
       outfits: d.outfits ? { ...d.outfits } : {},
       credits: d.credits != null ? d.credits : STARTING_CREDITS,
+      boardingProtectedCredits: d.boardingProtectedCredits != null ? d.boardingProtectedCredits : null,
       cargo: cloneCargoMap(d.cargo),
       cargoCapacity: d.cargoCapacity != null ? d.cargoCapacity : (hull && hull.cargoCapacity) || 0,
       cargoMass: getCargoMassFromMap(d.cargo),
@@ -4539,6 +4591,7 @@ function setup() {
     if (record.shipName) usedShipNames.add(record.shipName);
     npc.data.npcRole = record.npcRole || (isMerchantHull(hull) ? 'merchant' : 'escort');
     npc.data.credits = record.credits;
+    npc.data.boardingProtectedCredits = record.boardingProtectedCredits != null ? record.boardingProtectedCredits : null;
     npc.data.cargo = cloneCargoMap(record.cargo);
     npc.data.jumpFuel = record.jumpFuel;
     npc.data.hullHealth = record.hullHealth != null ? record.hullHealth : npc.data.hullHealth;
@@ -5691,6 +5744,7 @@ function setup() {
     // Apply financial losses & clear cargo
     playerShip.data.cargo = {};
     playerShip.data.credits = outcome.finalCredits;
+    playerShip.data.boardingProtectedCredits = null;
 
     // Fully repair ship
     const maxArmor = playerShip.data.maxHullHealth || playerShip.data.maxArmor || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
@@ -5781,6 +5835,7 @@ function setup() {
     rec.jumpFuel = outfitStats.maxJumpFuel;
     rec.maxJumpFuel = outfitStats.maxJumpFuel;
     rec.credits = outcome.finalCredits;
+    rec.boardingProtectedCredits = null;
     rec.cargo = {};
     rec.cargoMass = 0;
     rec.hostileToPlayer = false;
@@ -9525,12 +9580,604 @@ function setup() {
     return transitioned;
   }
 
+  // =========================================================================
+  // PIRACY, BOARDING, PLUNDER & EMERGENCY REPAIR SYSTEM
+  // =========================================================================
+  const PIRATE_FACTIONS = new Set(['Orange', 'Purple']); // Corsair Raiders & Nebula Fleet
+  const BOARDING_CREDIT_SEIZE_FRACTION = 0.25; // Seize 25% of onboard credits; 75% always protected
+
+  function isPirateShip(ship) {
+    if (!ship || !ship.data || ship.data.isPlayer) return false;
+    const fname = getShipFactionName(ship);
+    return !!(fname && PIRATE_FACTIONS.has(fname));
+  }
+
+  function getMinNonDisabledArmor(ship) {
+    if (!ship || !ship.data) return 3;
+    const maxA = ship.data.maxHullHealth || ship.data.maxArmor || (ship.data.hull && ship.data.hull.armor) || 10;
+    return Math.min(maxA, Math.floor(maxA * DISABLED_ARMOR_THRESHOLD) + 1);
+  }
+
+  function ensureBoardingCreditFloor(ship) {
+    if (!ship || !ship.data) return 0;
+    const cur = Math.max(0, Math.floor(Number(ship.data.credits) || 0));
+    const candidateFloor = cur - Math.floor(cur * BOARDING_CREDIT_SEIZE_FRACTION);
+    if (ship.data.boardingProtectedCredits == null) {
+      ship.data.boardingProtectedCredits = candidateFloor;
+    } else if (candidateFloor > ship.data.boardingProtectedCredits) {
+      // If ship later earned additional credits, protect 75% of the higher balance
+      // while NEVER lowering the previously protected floor!
+      ship.data.boardingProtectedCredits = candidateFloor;
+    }
+    return ship.data.boardingProtectedCredits;
+  }
+
+  function getSeizableCredits(ship) {
+    if (!ship || !ship.data) return 0;
+    const cur = Math.max(0, Math.floor(Number(ship.data.credits) || 0));
+    const floor = ensureBoardingCreditFloor(ship);
+    return Math.max(0, cur - floor);
+  }
+
+  function hasPlunderableCargoFor(targetShip, boarderShip) {
+    if (!targetShip || !targetShip.data || !boarderShip || !boarderShip.data) return false;
+    const entries = getShipCargoEntries(targetShip);
+    if (entries.length === 0) return false;
+    const freeSpace = Math.max(0, getShipCargoCapacity(boarderShip) - getShipCargoMass(boarderShip));
+    for (let i = 0; i < entries.length; i++) {
+      const unitMass = entries[i].unitMass != null ? entries[i].unitMass : 0;
+      if (unitMass <= 0 || unitMass <= freeSpace) return true;
+    }
+    return false;
+  }
+
+  function canShipPlunderTarget(boarderShip, targetShip) {
+    if (!boarderShip || !targetShip || !targetShip.data) return false;
+    if (targetShip.data.isDestroyed || !targetShip.data.isDisabled) return false;
+    return getSeizableCredits(targetShip) > 0 || hasPlunderableCargoFor(targetShip, boarderShip);
+  }
+
+  function seizeCreditsFromShip(boarderShip, targetShip) {
+    if (!boarderShip || !boarderShip.data || !targetShip || !targetShip.data) {
+      return { ok: false, reason: 'invalid', amount: 0 };
+    }
+    const amount = getSeizableCredits(targetShip);
+    if (amount <= 0) {
+      return { ok: false, reason: 'none', amount: 0 };
+    }
+    targetShip.data.credits = Math.max(0, (Number(targetShip.data.credits) || 0) - amount);
+    boarderShip.data.credits = (Number(boarderShip.data.credits) || 0) + amount;
+
+    if (boarderShip === playerShip || targetShip === playerShip) {
+      updatePlayerStatusUI();
+    }
+    if (isBoarding && currentBoardedShip === targetShip) {
+      renderBoardingModal();
+    }
+    return { ok: true, amount };
+  }
+
+  function seizeCargoFromShip(boarderShip, targetShip, goodId, quantity = 1) {
+    if (!boarderShip || !boarderShip.data || !targetShip || !targetShip.data || !targetShip.data.cargo) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const qty = Math.floor(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, reason: 'quantity' };
+    }
+    const entry = targetShip.data.cargo[goodId];
+    if (!entry || entry.quantity < qty) {
+      return { ok: false, reason: 'inventory' };
+    }
+    const good = getGoodByIdLocal(goodId);
+    const unitMass = entry.unitMass != null ? entry.unitMass : (good && good.unitMass != null ? good.unitMass : 0);
+    const goodName = entry.name || (good && good.name) || goodId;
+    const freeSpace = Math.max(0, getShipCargoCapacity(boarderShip) - getShipCargoMass(boarderShip));
+    if (unitMass * qty > freeSpace) {
+      if (boarderShip === playerShip) {
+        showGameNotification('Not enough cargo space available.');
+      }
+      return { ok: false, reason: 'capacity' };
+    }
+
+    entry.quantity -= qty;
+    if (entry.quantity <= 0) {
+      delete targetShip.data.cargo[goodId];
+    }
+
+    if (!boarderShip.data.cargo) boarderShip.data.cargo = {};
+    const prev = boarderShip.data.cargo[goodId];
+    const oldQty = prev ? prev.quantity : 0;
+    const oldAvg = prev ? prev.avgPrice : 0;
+    const newQty = oldQty + qty;
+    const newAvg = newQty > 0 ? ((oldQty * oldAvg) / newQty) : 0; // Seized cargo cost 0 cr
+
+    boarderShip.data.cargo[goodId] = {
+      goodId,
+      name: goodName,
+      unitMass,
+      quantity: newQty,
+      avgPrice: newAvg,
+    };
+
+    recalculateShipPhysics(boarderShip);
+    recalculateShipPhysics(targetShip);
+
+    if (boarderShip === playerShip || targetShip === playerShip) {
+      updatePlayerStatusUI();
+    }
+    if (isBoarding && currentBoardedShip === targetShip) {
+      renderBoardingModal();
+    }
+    return { ok: true, goodId, name: goodName, quantity: qty, unitMass };
+  }
+
+  function seizeAllFromShip(boarderShip, targetShip) {
+    if (!boarderShip || !targetShip || !targetShip.data) {
+      return { creditsTaken: 0, cargoTaken: [] };
+    }
+    const credRes = seizeCreditsFromShip(boarderShip, targetShip);
+    const creditsTaken = credRes.ok ? credRes.amount : 0;
+    const cargoTaken = [];
+
+    // Take highest value-per-kg cargo first
+    const entries = getShipCargoEntries(targetShip).slice().sort((a, b) => {
+      const gA = getGoodByIdLocal(a.goodId);
+      const gB = getGoodByIdLocal(b.goodId);
+      const valA = ((gA && gA.basePrice) || 50) / Math.max(1, a.unitMass || 1);
+      const valB = ((gB && gB.basePrice) || 50) / Math.max(1, b.unitMass || 1);
+      return valB - valA;
+    });
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const freeSpace = Math.max(0, getShipCargoCapacity(boarderShip) - getShipCargoMass(boarderShip));
+      const maxFit = entry.unitMass > 0 ? Math.floor(freeSpace / entry.unitMass) : entry.quantity;
+      const takeQty = Math.min(entry.quantity, maxFit);
+      if (takeQty <= 0) continue;
+      const res = seizeCargoFromShip(boarderShip, targetShip, entry.goodId, takeQty);
+      if (res.ok) {
+        cargoTaken.push({ goodId: res.goodId, name: res.name, quantity: res.quantity });
+      }
+    }
+
+    return { creditsTaken, cargoTaken };
+  }
+
+  function repairDisabledShip(targetShip, repairerShip = null) {
+    if (!targetShip || !targetShip.data || targetShip.data.isDestroyed) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const minOperational = getMinNonDisabledArmor(targetShip);
+    if ((targetShip.data.hullHealth || 0) < minOperational) {
+      targetShip.data.hullHealth = minOperational;
+    }
+    targetShip.data.armor = targetShip.data.hullHealth;
+    targetShip.data.isDisabled = false;
+    targetShip.data.aiState = 'APPROACH';
+
+    if (repairerShip === playerShip && targetShip !== playerShip) {
+      targetShip.data.hostileToPlayer = false;
+      targetShip.data.playerDamageDealt = 0;
+      if (targetShip.data.combatTarget === playerShip) {
+        targetShip.data.combatTarget = null;
+      }
+    }
+
+    if (targetShip === playerShip || repairerShip === playerShip) {
+      updatePlayerStatusUI();
+    }
+    return { ok: true, newArmor: targetShip.data.hullHealth };
+  }
+
+  function executeNpcPiratePlunder(pirateShip, targetShip) {
+    if (!pirateShip || !targetShip || !targetShip.data) return { creditsTaken: 0, cargoTaken: [] };
+    const result = seizeAllFromShip(pirateShip, targetShip);
+    pirateShip.data.plunderTarget = null;
+
+    if (targetShip === playerShip) {
+      const pirateName = pirateShip.data.shipName || (pirateShip.data.hull && pirateShip.data.hull.name) || 'Pirates';
+      const takenParts = [];
+      if (result.creditsTaken > 0) {
+        takenParts.push(`${result.creditsTaken.toLocaleString()} cr`);
+      }
+      if (result.cargoTaken.length > 0) {
+        takenParts.push(formatCargoListForDialogue(result.cargoTaken));
+      }
+      if (takenParts.length > 0) {
+        showGameNotification(`Boarded by ${pirateName}! Seized ${takenParts.join(' and ')}.`);
+      } else {
+        showGameNotification(`Boarded by ${pirateName}, but they found nothing left to seize.`);
+      }
+    }
+    return result;
+  }
+
+  function findNearestPlunderableHostile(pirateShip, allCombatants, factionEntry = null) {
+    if (!pirateShip || !pirateShip.data || !pirateShip.sprite) return null;
+    const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
+    const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
+    const sx = pirateShip.sprite.x;
+    const sy = pirateShip.sprite.y;
+
+    let best = null;
+    let bestDistSq = Infinity;
+
+    const consider = (cand) => {
+      if (!cand || cand === pirateShip || !cand.sprite || cand.sprite.destroyed || !cand.data) return;
+      if (cand.data.isDestroyed || !cand.data.isDisabled) return;
+      if (cand === playerShip && isGodMode) return;
+      if (!areShipsHostile(pirateShip, cand)) return;
+      if (!canShipPlunderTarget(pirateShip, cand)) return;
+      const distSq = getShortestWrappedDistSq(sx, sy, cand.sprite.x, cand.sprite.y, originX, originY);
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        best = cand;
+      }
+    };
+
+    if (factionEntry) {
+      const hostileArrays = factionEntry.hostileNpcArrays;
+      for (let a = 0; a < hostileArrays.length; a++) {
+        const arr = hostileArrays[a];
+        for (let i = 0; i < arr.length; i++) {
+          consider(arr[i]);
+        }
+      }
+      if (factionEntry.factionHostileToPlayer || pirateShip.data.hostileToPlayer) {
+        consider(playerShip);
+      }
+      if (pirateShip.data.lastAttacker) {
+        consider(pirateShip.data.lastAttacker);
+      }
+      return best;
+    }
+
+    if (Array.isArray(allCombatants)) {
+      for (let i = 0; i < allCombatants.length; i++) {
+        consider(allCombatants[i]);
+      }
+    }
+    return best;
+  }
+
+  function getNpcRepairFee(ship) {
+    if (!ship || !ship.data) return 0;
+    const disposition = getHailDisposition(ship);
+    if (disposition === 'friendly') return 0;
+    if (disposition === 'neutral') {
+      const shipVal = getShipTotalValue(playerShip);
+      return Math.min(500, Math.max(150, Math.round(shipVal * 0.01)));
+    }
+    return null; // hostile ships will not repair
+  }
+
+  function requestRepairFromShip(ship = currentHailedShip) {
+    if (!ship || !ship.data || ship.data.isDestroyed || ship.data.isDisabled) {
+      return { ok: false, reason: 'ship_unavailable' };
+    }
+    if (!playerShip || !playerShip.data || !playerShip.data.isDisabled || playerShip.data.isDestroyed) {
+      return { ok: false, reason: 'not_disabled' };
+    }
+    const disposition = getHailDisposition(ship);
+    if (disposition === 'hostile') {
+      return { ok: false, reason: 'hostile' };
+    }
+    if (ship.data.repairTarget === playerShip) {
+      return { ok: false, reason: 'already_en_route' };
+    }
+
+    const fee = getNpcRepairFee(ship);
+    const credits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+    if (fee > 0 && credits < fee) {
+      const msgEl = document.getElementById('hail-message');
+      if (msgEl) {
+        msgEl.textContent = `Sorry, captain—my repair crew needs ${fee.toLocaleString()} cr for parts and labor.`;
+      }
+      showGameNotification(`Not enough credits for emergency repair (${fee.toLocaleString()} cr required).`);
+      return { ok: false, reason: 'credits', fee };
+    }
+
+    if (fee > 0) {
+      playerShip.data.credits = credits - fee;
+      ship.data.credits = (Number(ship.data.credits) || 0) + fee;
+      updatePlayerStatusUI();
+    }
+
+    ship.data.repairTarget = playerShip;
+    ship.data.aiState = 'REPAIR_ASSIST';
+    const shipName = ship.data.shipName || (ship.data.hull && ship.data.hull.name) || 'Allied vessel';
+    const msgEl = document.getElementById('hail-message');
+    if (msgEl) {
+      msgEl.textContent = fee > 0
+        ? `Payment received (${fee.toLocaleString()} cr). Hold tight, captain—moving in to patch your hull.`
+        : `Hang tight, friend—moving in to patch your hull back to operational status, no charge.`;
+    }
+    const reqBtn = document.getElementById('hail-request-repair-btn');
+    if (reqBtn) {
+      reqBtn.textContent = 'Repair En Route';
+      reqBtn.disabled = true;
+    }
+    showGameNotification(`${shipName} is en route to repair your ship.`);
+    return { ok: true, fee, repairer: ship };
+  }
+
+  function setBoardingViewMode(mode) {
+    boardingViewMode = mode === 'plunder' ? 'plunder' : 'choice';
+    const contentEl = document.getElementById('boarding-modal-content');
+    const choicePanel = document.getElementById('boarding-panel-choice');
+    const plunderPanel = document.getElementById('boarding-panel-plunder');
+
+    if (contentEl && contentEl.classList) {
+      if (boardingViewMode === 'choice') contentEl.classList.add('boarding-choice-mode');
+      else contentEl.classList.remove('boarding-choice-mode');
+    }
+    if (choicePanel && choicePanel.classList) {
+      if (boardingViewMode === 'choice') choicePanel.classList.remove('hidden');
+      else choicePanel.classList.add('hidden');
+    }
+    if (plunderPanel && plunderPanel.classList) {
+      if (boardingViewMode === 'plunder') plunderPanel.classList.remove('hidden');
+      else plunderPanel.classList.add('hidden');
+    }
+
+    if (currentBoardedShip) {
+      renderBoardingModal();
+    }
+    focusDefaultModalButton(boardingViewMode === 'plunder' ? 'boarding-plunder-close-btn' : 'boarding-board-btn');
+  }
+
+  function renderBoardingModal() {
+    const target = currentBoardedShip;
+    if (!target || !target.data || !playerShip || !playerShip.data) return;
+
+    const hull = target.data.hull || {};
+    const hullName = hull.name || 'Unknown Vessel';
+    const hullClass = hull.hullClass || 'Starship';
+    const shipName = target.data.shipName || `${hullName} #${target.data.id}`;
+    const paint = target.data.paint || NEUTRAL_PAINT;
+    const factionLabel = paint ? (paint.label || paint.name || 'Independent') : 'Independent';
+    const curArmor = Math.ceil(target.data.hullHealth != null ? target.data.hullHealth : 0);
+    const maxArmor = Math.round(target.data.maxHullHealth || target.data.maxArmor || 10);
+    const minRepairArmor = getMinNonDisabledArmor(target);
+
+    const playerCredits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+    const playerCargoMass = getShipCargoMass(playerShip);
+    const playerCargoCap = getShipCargoCapacity(playerShip);
+    const remainingSpace = Math.max(0, playerCargoCap - playerCargoMass);
+
+    const seizableCredits = getSeizableCredits(target);
+    const protectedCredits = target.data.boardingProtectedCredits != null ? target.data.boardingProtectedCredits : 0;
+    const targetCargoEntries = getShipCargoEntries(target);
+    const targetCargoMass = getShipCargoMass(target);
+
+    const titleEl = document.getElementById('boarding-ship-title');
+    const classEl = document.getElementById('boarding-ship-class');
+    const armorEl = document.getElementById('boarding-ship-armor');
+    const factionEl = document.getElementById('boarding-faction-badge');
+    const creditsEl = document.getElementById('boarding-player-credits');
+    const cargoEl = document.getElementById('boarding-player-cargo');
+    const summaryEl = document.getElementById('boarding-choice-summary');
+
+    if (titleEl) titleEl.textContent = shipName;
+    if (classEl) classEl.textContent = `${hullName} • ${hullClass}`;
+    if (armorEl) armorEl.textContent = `Armor: ${curArmor} / ${maxArmor}`;
+    if (factionEl) {
+      factionEl.textContent = factionLabel;
+      if (factionEl.style && paint && paint.hex) factionEl.style.color = paint.hex;
+    }
+    if (creditsEl) creditsEl.textContent = `${playerCredits.toLocaleString()} cr`;
+    if (cargoEl) cargoEl.textContent = `${Math.round(playerCargoMass).toLocaleString()} / ${Math.round(playerCargoCap).toLocaleString()} kg`;
+
+    if (summaryEl) {
+      const cargoInfo = targetCargoEntries.length > 0
+        ? `${Math.round(targetCargoMass).toLocaleString()} kg of cargo (${targetCargoEntries.length} ${targetCargoEntries.length === 1 ? 'type' : 'types'})`
+        : 'an empty cargo hold';
+      summaryEl.textContent =
+        `Docking clamps engaged with the disabled ${shipName}. Scanners detect ${seizableCredits.toLocaleString()} cr in unsecured credits ` +
+        `(75% encrypted vault protected) and ${cargoInfo}. Choose whether to patch its hull up to ${minRepairArmor} armor so it can fly again, or board it to seize its loot.`;
+    }
+
+    const previewCanvas = document.getElementById('boarding-ship-preview-canvas');
+    drawShipPreviewOnCanvas(previewCanvas, target, 56, 56, 10);
+
+    // Render Plunder Left Column (Target Ship Hold & Vault)
+    const targetListEl = document.getElementById('boarding-target-list');
+    if (targetListEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      targetListEl.innerHTML = '';
+
+      // Credits Vault Row
+      const credRow = document.createElement('div');
+      credRow.className = 'trade-row';
+      if (typeof credRow.setAttribute === 'function') credRow.setAttribute('data-plunder-credits', 'true');
+
+      const credInfo = document.createElement('div');
+      credInfo.className = 'trade-row-info';
+      const credTitle = document.createElement('div');
+      credTitle.className = 'trade-good-name';
+      credTitle.textContent = 'Unsecured Credits (25%)';
+      const credMeta = document.createElement('div');
+      credMeta.className = 'trade-good-meta';
+      const credPrice = document.createElement('span');
+      credPrice.className = 'trade-price-tag';
+      credPrice.textContent = `${seizableCredits.toLocaleString()} cr`;
+      const credSafe = document.createElement('span');
+      credSafe.textContent = `Protected: ${protectedCredits.toLocaleString()} cr`;
+      credMeta.appendChild(credPrice);
+      credMeta.appendChild(credSafe);
+      credInfo.appendChild(credTitle);
+      credInfo.appendChild(credMeta);
+
+      const credActions = document.createElement('div');
+      credActions.className = 'trade-row-actions';
+      const seizeCredBtn = document.createElement('button');
+      seizeCredBtn.id = 'boarding-seize-credits-btn';
+      seizeCredBtn.type = 'button';
+      seizeCredBtn.className = 'trade-btn';
+      seizeCredBtn.textContent = seizableCredits > 0 ? 'Seize' : 'Secured';
+      seizeCredBtn.disabled = seizableCredits <= 0;
+      seizeCredBtn.addEventListener('click', (event) => {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        seizeCreditsFromShip(playerShip, target);
+      });
+      credActions.appendChild(seizeCredBtn);
+      credRow.appendChild(credInfo);
+      credRow.appendChild(credActions);
+      targetListEl.appendChild(credRow);
+
+      // Target Cargo Rows
+      if (targetCargoEntries.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No cargo remaining aboard target vessel.';
+        targetListEl.appendChild(empty);
+      } else {
+        for (let i = 0; i < targetCargoEntries.length; i++) {
+          const entry = targetCargoEntries[i];
+          const maxFit = entry.unitMass > 0 ? Math.floor(remainingSpace / entry.unitMass) : entry.quantity;
+          const maxTake = Math.max(0, Math.min(entry.quantity, maxFit));
+
+          const row = document.createElement('div');
+          row.className = 'trade-row';
+          if (typeof row.setAttribute === 'function') row.setAttribute('data-plunder-good', entry.goodId);
+
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'trade-good-name';
+          nameEl.textContent = `${entry.name} (${entry.unitMass} kg)`;
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+          meta.textContent = `Aboard: ${entry.quantity} • Total: ${Math.round(entry.totalMass).toLocaleString()} kg`;
+          info.appendChild(nameEl);
+          info.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'trade-row-actions';
+          const takeOneBtn = document.createElement('button');
+          takeOneBtn.type = 'button';
+          takeOneBtn.className = 'trade-btn';
+          takeOneBtn.textContent = 'Take 1';
+          takeOneBtn.disabled = maxTake < 1;
+          takeOneBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            seizeCargoFromShip(playerShip, target, entry.goodId, 1);
+          });
+
+          const takeMaxBtn = document.createElement('button');
+          takeMaxBtn.type = 'button';
+          takeMaxBtn.className = 'trade-btn';
+          takeMaxBtn.textContent = 'Max';
+          takeMaxBtn.disabled = maxTake < 1;
+          takeMaxBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            if (maxTake > 0) seizeCargoFromShip(playerShip, target, entry.goodId, maxTake);
+          });
+
+          actions.appendChild(takeOneBtn);
+          actions.appendChild(takeMaxBtn);
+          row.appendChild(info);
+          row.appendChild(actions);
+          targetListEl.appendChild(row);
+        }
+      }
+    }
+
+    // Render Plunder Right Column (Player's Cargo Hold)
+    const playerListEl = document.getElementById('boarding-player-list');
+    if (playerListEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      playerListEl.innerHTML = '';
+      const playerEntries = getShipCargoEntries(playerShip);
+      if (playerEntries.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'Your cargo hold is empty.';
+        playerListEl.appendChild(empty);
+      } else {
+        for (let i = 0; i < playerEntries.length; i++) {
+          const entry = playerEntries[i];
+          const row = document.createElement('div');
+          row.className = 'trade-row';
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'trade-good-name';
+          nameEl.textContent = `${entry.name} ×${entry.quantity}`;
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+          meta.textContent = `${Math.round(entry.totalMass).toLocaleString()} kg • Avg Paid: ${formatAvgPrice(entry.avgPrice)} cr`;
+          info.appendChild(nameEl);
+          info.appendChild(meta);
+          row.appendChild(info);
+          playerListEl.appendChild(row);
+        }
+      }
+    }
+
+    const seizeAllBtn = document.getElementById('boarding-seize-all-btn');
+    if (seizeAllBtn) {
+      seizeAllBtn.disabled = !(seizableCredits > 0 || hasPlunderableCargoFor(target, playerShip));
+    }
+  }
+
+  function openBoardingModal(ship) {
+    if (!ship || !ship.data || ship.data.isDestroyed || !ship.data.isDisabled) return false;
+    isBoarding = true;
+    currentBoardedShip = ship;
+    ensureBoardingCreditFloor(ship);
+
+    for (const k in keyState) {
+      keyState[k] = false;
+    }
+    if (playerShip && playerShip.data) {
+      if (playerShip.data.engineLitSprite) playerShip.data.engineLitSprite.visible = false;
+      if (playerShip.data.engineReverseSprite) playerShip.data.engineReverseSprite.visible = false;
+    }
+
+    setBoardingViewMode('choice');
+
+    const modal = document.getElementById('boarding-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+    }
+    return true;
+  }
+
   function attemptLanding() {
-    if (isGamePaused || isLanded) return false;
-    if (!playerShip || !playerShip.sprite) return false;
+    if (isGamePaused || isLanded || isBoarding || isRecovering) return false;
+    if (!playerShip || !playerShip.sprite || !playerShip.data) return false;
+    if (playerShip.data.isDisabled || playerShip.data.isDestroyed) return false;
 
     const playerPivotX = playerShip.sprite.x;
     const playerPivotY = playerShip.sprite.y;
+
+    // 1. Check disabled NPC ships first (overlapping hitboxes + matched speed -> Repair / Board docking modal)
+    const playerHullRadius = (playerShip.data.hull && playerShip.data.hull.hullRadius) || 7;
+    let targetDisabledShip = null;
+    let minDisabledDistSq = Infinity;
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i];
+      if (!s || !s.sprite || s.sprite.destroyed || !s.data || s.data.isDestroyed || !s.data.isDisabled) continue;
+      const targetHullRadius = (s.data.hull && s.data.hull.hullRadius) || 7;
+      const overlapRadius = playerHullRadius + targetHullRadius;
+      const distSq = getShortestWrappedDistSq(playerPivotX, playerPivotY, s.sprite.x, s.sprite.y, playerPivotX, playerPivotY);
+      if (distSq <= overlapRadius * overlapRadius && distSq < minDisabledDistSq) {
+        minDisabledDistSq = distSq;
+        targetDisabledShip = s;
+      }
+    }
+
+    if (targetDisabledShip) {
+      const relSpeed = Math.hypot(
+        (playerShip.data.vx || 0) - (targetDisabledShip.data.vx || 0),
+        (playerShip.data.vy || 0) - (targetDisabledShip.data.vy || 0)
+      );
+      if (relSpeed >= LANDING_SPEED_LIMIT) {
+        showGameNotification("Match speed with the disabled ship to dock.");
+        return false;
+      }
+      return openBoardingModal(targetDisabledShip);
+    }
 
     let targetPlanet = null;
     let targetWormhole = null;
@@ -9723,6 +10370,7 @@ function setup() {
     const attitudeEl = document.getElementById('hail-attitude-badge');
     const messageEl = document.getElementById('hail-message');
     const talkShopBtn = document.getElementById('hail-talk-shop-btn');
+    const requestRepairBtn = document.getElementById('hail-request-repair-btn');
 
     if (titleEl) titleEl.textContent = shipDisplayName;
     if (factionEl) {
@@ -9742,6 +10390,34 @@ function setup() {
     }
     if (talkShopBtn) {
       talkShopBtn.disabled = false;
+    }
+    if (requestRepairBtn) {
+      const canOfferRepair = !!(
+        playerShip &&
+        playerShip.data &&
+        playerShip.data.isDisabled &&
+        !playerShip.data.isDestroyed &&
+        !ship.data.isDisabled &&
+        !ship.data.isDestroyed &&
+        (disposition === 'friendly' || disposition === 'neutral')
+      );
+      if (canOfferRepair) {
+        const fee = getNpcRepairFee(ship);
+        const playerCredits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+        if (requestRepairBtn.classList) requestRepairBtn.classList.remove('hidden');
+        if (ship.data.repairTarget === playerShip) {
+          requestRepairBtn.textContent = 'Repair En Route';
+          requestRepairBtn.disabled = true;
+        } else {
+          requestRepairBtn.textContent = fee > 0
+            ? `Request Repair (${fee.toLocaleString()} cr)`
+            : 'Request Repair (Free)';
+          requestRepairBtn.disabled = fee > 0 && playerCredits < fee;
+        }
+      } else {
+        if (requestRepairBtn.classList) requestRepairBtn.classList.add('hidden');
+        requestRepairBtn.disabled = true;
+      }
     }
 
     const previewCanvas = document.getElementById('hail-ship-preview-canvas');
@@ -10794,11 +11470,74 @@ function setup() {
     });
   }
 
+  const hailRequestRepairBtn = document.getElementById('hail-request-repair-btn');
+  if (hailRequestRepairBtn) {
+    hailRequestRepairBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      requestRepairFromShip(currentHailedShip);
+    });
+  }
+
   const hailCloseBtn = document.getElementById('hail-close-btn');
   if (hailCloseBtn) {
     hailCloseBtn.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
       closeHailModal();
+    });
+  }
+
+  const boardingModal = document.getElementById('boarding-modal');
+  if (boardingModal) {
+    boardingModal.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    });
+  }
+
+  const boardingRepairBtn = document.getElementById('boarding-repair-btn');
+  if (boardingRepairBtn) {
+    boardingRepairBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      if (currentBoardedShip) {
+        const repairedName = currentBoardedShip.data.shipName || (currentBoardedShip.data.hull && currentBoardedShip.data.hull.name) || 'Vessel';
+        repairDisabledShip(currentBoardedShip, playerShip);
+        closeBoardingModal();
+        showGameNotification(`Repaired ${repairedName} — its engines are back online.`);
+      }
+    });
+  }
+
+  const boardingBoardBtn = document.getElementById('boarding-board-btn');
+  if (boardingBoardBtn) {
+    boardingBoardBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setBoardingViewMode('plunder');
+    });
+  }
+
+  const boardingUndockBtn = document.getElementById('boarding-undock-btn');
+  if (boardingUndockBtn) {
+    boardingUndockBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      closeBoardingModal();
+    });
+  }
+
+  const boardingSeizeAllBtn = document.getElementById('boarding-seize-all-btn');
+  if (boardingSeizeAllBtn) {
+    boardingSeizeAllBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      if (currentBoardedShip) {
+        seizeAllFromShip(playerShip, currentBoardedShip);
+        renderBoardingModal();
+      }
+    });
+  }
+
+  const boardingPlunderCloseBtn = document.getElementById('boarding-plunder-close-btn');
+  if (boardingPlunderCloseBtn) {
+    boardingPlunderCloseBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      closeBoardingModal();
     });
   }
 
@@ -11124,6 +11863,25 @@ function setup() {
     window.scheduleNpcRecovery = scheduleNpcRecovery;
     window.openRecoveryModal = openRecoveryModal;
     window.closeRecoveryModal = closeRecoveryModal;
+    window.PIRATE_FACTIONS = PIRATE_FACTIONS;
+    window.BOARDING_CREDIT_SEIZE_FRACTION = BOARDING_CREDIT_SEIZE_FRACTION;
+    window.isPirateShip = isPirateShip;
+    window.getMinNonDisabledArmor = getMinNonDisabledArmor;
+    window.ensureBoardingCreditFloor = ensureBoardingCreditFloor;
+    window.getSeizableCredits = getSeizableCredits;
+    window.canShipPlunderTarget = canShipPlunderTarget;
+    window.seizeCreditsFromShip = seizeCreditsFromShip;
+    window.seizeCargoFromShip = seizeCargoFromShip;
+    window.seizeAllFromShip = seizeAllFromShip;
+    window.repairDisabledShip = repairDisabledShip;
+    window.executeNpcPiratePlunder = executeNpcPiratePlunder;
+    window.findNearestPlunderableHostile = findNearestPlunderableHostile;
+    window.getNpcRepairFee = getNpcRepairFee;
+    window.requestRepairFromShip = requestRepairFromShip;
+    window.openBoardingModal = openBoardingModal;
+    window.closeBoardingModal = closeBoardingModal;
+    window.setBoardingViewMode = setBoardingViewMode;
+    window.renderBoardingModal = renderBoardingModal;
     window.pauseGame = pauseGame;
     window.unpauseGame = unpauseGame;
     window.togglePause = togglePause;
@@ -12249,6 +13007,12 @@ function setup() {
     } else if (tsTarget && tsTarget.activity === 'TAKING_OFF') {
       stateText = 'TAKING OFF';
       stateColor = '#34d399';
+    } else if (targetShip.data.aiState === 'PLUNDER') {
+      stateText = 'PLUNDERING';
+      stateColor = '#fb923c';
+    } else if (targetShip.data.aiState === 'REPAIR_ASSIST') {
+      stateText = 'REPAIR ASSIST';
+      stateColor = '#4ade80';
     } else if (targetShip.data.combatStrategy && (targetShip.data.aiState === 'COMBAT' || targetShip.data.aiState === 'RETREAT')) {
       stateText = getStrategyDisplayName(targetShip.data.combatStrategy, targetShip.data.strategySubState);
       stateColor = targetShip.data.isRetreating ? '#fbbf24' : '#38bdf8';
@@ -12567,7 +13331,7 @@ function setup() {
       }
       return;
     }
-    if (isLanded || isHailing || isRecovering) return;
+    if (isLanded || isHailing || isRecovering || isBoarding) return;
 
     currentGameFrame++;
     const profiling = perfProfilingEnabled;
@@ -12602,6 +13366,7 @@ function setup() {
       if (playerShip.data.hullHealth <= playerMaxArmor * DISABLED_ARMOR_THRESHOLD && !playerShip.data.isDestroyed) {
         playerShip.data.isDisabled = true;
         playerShip.data.aiState = 'DISABLED';
+        ensureBoardingCreditFloor(playerShip);
       }
     }
 
@@ -12866,6 +13631,7 @@ function setup() {
       if (shipData.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
         shipData.isDisabled = true;
         shipData.aiState = 'DISABLED';
+        ensureBoardingCreditFloor(ship);
       }
 
       if (shipData.isDisabled) {
@@ -12892,15 +13658,28 @@ function setup() {
 
       // Dynamic diplomacy-driven combat: ships engage automatically when hostile targets exist
       // (factions at war, provoked ships/factions, or hostile player standing) or while retreating.
+      // Pirate factions (Corsair Raiders & Nebula Fleet) fight non-disabled hostiles first, then
+      // switch to plundering disabled hostiles once active combat has ended.
       const shipFaction = getShipFactionName(ship);
       const factionEntry = shipFaction ? (factionHostileIndex.get(shipFaction) || null) : null;
+      const isPirate = isPirateShip(ship);
       let activeTarget = shipData.combatTarget;
-      if (activeTarget && (!activeTarget.sprite || !activeTarget.data || activeTarget.data.isDestroyed || !areShipsHostile(ship, activeTarget))) {
+      if (
+        activeTarget &&
+        (
+          !activeTarget.sprite ||
+          activeTarget.sprite.destroyed ||
+          !activeTarget.data ||
+          activeTarget.data.isDestroyed ||
+          !areShipsHostile(ship, activeTarget) ||
+          (isPirate && activeTarget.data.isDisabled)
+        )
+      ) {
         activeTarget = null;
         shipData.combatTarget = null;
       }
       if (!activeTarget && !shipData.isRetreating && shipHasPotentialHostiles(ship, factionEntry)) {
-        activeTarget = findNearestHostile(ship, allShips, true, factionEntry);
+        activeTarget = findNearestHostile(ship, allShips, !isPirate, factionEntry);
         if (activeTarget) {
           shipData.combatTarget = activeTarget;
         }
@@ -12908,6 +13687,7 @@ function setup() {
 
       if (shipData.isRetreating || activeTarget) {
         shipData.aiState = shipData.isRetreating ? 'RETREAT' : 'COMBAT';
+        shipData.plunderTarget = null;
         if (!shipData.combatStrategy) {
           shipData.combatStrategy = getRandomCombatStrategy();
         }
@@ -12915,12 +13695,103 @@ function setup() {
         continue;
       }
 
-      // No hostile targets present: merchant hull classes engage in trading; combat classes hold fleet formation
+      // No active combat targets present: handle emergency repair assist, pirate plundering, trading, or formation
       if (shipData.aiState === 'COMBAT') {
         shipData.aiState = 'APPROACH';
         shipData.strategySubState = null;
       }
       updateShipTurrets(ship, null);
+
+      // 1. Friendly/neutral emergency repair assist (dispatched when disabled player hails and requests repair)
+      if (shipData.repairTarget) {
+        const repTarget = shipData.repairTarget;
+        if (
+          !repTarget.sprite ||
+          repTarget.sprite.destroyed ||
+          !repTarget.data ||
+          repTarget.data.isDestroyed ||
+          !repTarget.data.isDisabled ||
+          areShipsHostile(ship, repTarget)
+        ) {
+          shipData.repairTarget = null;
+        } else {
+          const dtSec = delta * (60 / 1000);
+          const myR = (shipData.hull && shipData.hull.hullRadius) || 7;
+          const targetR = (repTarget.data.hull && repTarget.data.hull.hullRadius) || 7;
+          const overlapR = myR + targetR;
+          const preVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, repTarget.sprite.x, repTarget.sprite.y, wrapOriginX, wrapOriginY);
+          const preRelSpeed = Math.hypot((shipData.vx || 0) - (repTarget.data.vx || 0), (shipData.vy || 0) - (repTarget.data.vy || 0));
+          if (preVec.distSq <= overlapR * overlapR && preRelSpeed < LANDING_SPEED_LIMIT) {
+            repairDisabledShip(repTarget, ship);
+            shipData.repairTarget = null;
+            shipData.aiState = 'APPROACH';
+            if (repTarget === playerShip) {
+              const repName = shipData.shipName || (shipData.hull && shipData.hull.name) || 'Allied vessel';
+              showGameNotification(`${repName} completed emergency hull repairs — your engines are back online!`);
+            }
+          } else {
+            const nav = steerNpcTowardPoint(ship, repTarget.sprite.x, repTarget.sprite.y, true, overlapR, delta, dtSec, wrapOriginX, wrapOriginY);
+            shipData.aiState = 'REPAIR_ASSIST';
+            const postRelSpeed = Math.hypot((shipData.vx || 0) - (repTarget.data.vx || 0), (shipData.vy || 0) - (repTarget.data.vy || 0));
+            if (nav.dist <= overlapR && postRelSpeed < LANDING_SPEED_LIMIT) {
+              repairDisabledShip(repTarget, ship);
+              shipData.repairTarget = null;
+              shipData.aiState = 'APPROACH';
+              if (repTarget === playerShip) {
+                const repName = shipData.shipName || (shipData.hull && shipData.hull.name) || 'Allied vessel';
+                showGameNotification(`${repName} completed emergency hull repairs — your engines are back online!`);
+              }
+            }
+          }
+          continue;
+        }
+      }
+
+      // 2. Pirate faction plundering: once active combat has ended, Corsair Raiders & Nebula Fleet
+      // fly to board & plunder disabled hostile ships (including disabled player)
+      if (isPirate && shipHasPotentialHostiles(ship, factionEntry)) {
+        let pTarget = shipData.plunderTarget;
+        if (
+          pTarget &&
+          (
+            !pTarget.sprite ||
+            pTarget.sprite.destroyed ||
+            !pTarget.data ||
+            pTarget.data.isDestroyed ||
+            !pTarget.data.isDisabled ||
+            !areShipsHostile(ship, pTarget) ||
+            !canShipPlunderTarget(ship, pTarget)
+          )
+        ) {
+          pTarget = null;
+          shipData.plunderTarget = null;
+        }
+        if (!pTarget) {
+          pTarget = findNearestPlunderableHostile(ship, allShips, factionEntry);
+          if (pTarget) shipData.plunderTarget = pTarget;
+        }
+        if (pTarget) {
+          const dtSec = delta * (60 / 1000);
+          const myR = (shipData.hull && shipData.hull.hullRadius) || 7;
+          const targetR = (pTarget.data.hull && pTarget.data.hull.hullRadius) || 7;
+          const overlapR = myR + targetR;
+          const preVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, pTarget.sprite.x, pTarget.sprite.y, wrapOriginX, wrapOriginY);
+          const preRelSpeed = Math.hypot((shipData.vx || 0) - (pTarget.data.vx || 0), (shipData.vy || 0) - (pTarget.data.vy || 0));
+          if (preVec.distSq <= overlapR * overlapR && preRelSpeed < LANDING_SPEED_LIMIT) {
+            executeNpcPiratePlunder(ship, pTarget);
+            shipData.aiState = 'APPROACH';
+          } else {
+            const nav = steerNpcTowardPoint(ship, pTarget.sprite.x, pTarget.sprite.y, true, overlapR, delta, dtSec, wrapOriginX, wrapOriginY);
+            shipData.aiState = 'PLUNDER';
+            const postRelSpeed = Math.hypot((shipData.vx || 0) - (pTarget.data.vx || 0), (shipData.vy || 0) - (pTarget.data.vy || 0));
+            if (nav.dist <= overlapR && postRelSpeed < LANDING_SPEED_LIMIT) {
+              executeNpcPiratePlunder(ship, pTarget);
+              shipData.aiState = 'APPROACH';
+            }
+          }
+          continue;
+        }
+      }
 
       if (isMerchantShip(ship)) {
         updateMerchantNpc(ship, delta, delta * (60 / 1000), wrapOriginX, wrapOriginY, pendingSpaceRemovals);
