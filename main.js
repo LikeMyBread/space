@@ -9631,10 +9631,61 @@ function setup() {
     return false;
   }
 
+  function getSeizableJumpFuel(boarderShip, targetShip) {
+    if (!boarderShip || !boarderShip.data || !targetShip || !targetShip.data) return 0;
+    const targetFuel = Math.max(0, Math.floor(Number(targetShip.data.jumpFuel) || 0));
+    const boarderFuel = Math.max(0, Math.floor(Number(boarderShip.data.jumpFuel) || 0));
+    const boarderMaxFuel = Math.max(0, Math.floor(Number(boarderShip.data.maxJumpFuel) || 0));
+    const freeFuelSpace = Math.max(0, boarderMaxFuel - boarderFuel);
+    return Math.min(targetFuel, freeFuelSpace);
+  }
+
   function canShipPlunderTarget(boarderShip, targetShip) {
     if (!boarderShip || !targetShip || !targetShip.data) return false;
     if (targetShip.data.isDestroyed || !targetShip.data.isDisabled) return false;
-    return getSeizableCredits(targetShip) > 0 || hasPlunderableCargoFor(targetShip, boarderShip);
+    return (
+      getSeizableCredits(targetShip) > 0 ||
+      getSeizableJumpFuel(boarderShip, targetShip) > 0 ||
+      hasPlunderableCargoFor(targetShip, boarderShip)
+    );
+  }
+
+  function seizeJumpFuelFromShip(boarderShip, targetShip, quantity = 1) {
+    if (!boarderShip || !boarderShip.data || !targetShip || !targetShip.data) {
+      return { ok: false, reason: 'invalid', amount: 0 };
+    }
+    const qty = Math.floor(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, reason: 'quantity', amount: 0 };
+    }
+    const targetFuel = Math.max(0, Math.floor(Number(targetShip.data.jumpFuel) || 0));
+    if (targetFuel <= 0) {
+      return { ok: false, reason: 'none', amount: 0 };
+    }
+    const boarderFuel = Math.max(0, Math.floor(Number(boarderShip.data.jumpFuel) || 0));
+    const boarderMaxFuel = Math.max(0, Math.floor(Number(boarderShip.data.maxJumpFuel) || 0));
+    const freeFuelSpace = Math.max(0, boarderMaxFuel - boarderFuel);
+    if (freeFuelSpace <= 0) {
+      if (boarderShip === playerShip) {
+        showGameNotification('No room in your jump fuel cells.');
+      }
+      return { ok: false, reason: 'capacity', amount: 0 };
+    }
+    const amount = Math.min(qty, targetFuel, freeFuelSpace);
+    if (amount <= 0) {
+      return { ok: false, reason: 'none', amount: 0 };
+    }
+
+    targetShip.data.jumpFuel = targetFuel - amount;
+    boarderShip.data.jumpFuel = Math.min(boarderMaxFuel, boarderFuel + amount);
+
+    if (boarderShip === playerShip || targetShip === playerShip) {
+      updatePlayerStatusUI();
+    }
+    if (isBoarding && currentBoardedShip === targetShip) {
+      renderBoardingModal();
+    }
+    return { ok: true, amount };
   }
 
   function seizeCreditsFromShip(boarderShip, targetShip) {
@@ -9714,10 +9765,15 @@ function setup() {
 
   function seizeAllFromShip(boarderShip, targetShip) {
     if (!boarderShip || !targetShip || !targetShip.data) {
-      return { creditsTaken: 0, cargoTaken: [] };
+      return { creditsTaken: 0, fuelTaken: 0, cargoTaken: [] };
     }
     const credRes = seizeCreditsFromShip(boarderShip, targetShip);
     const creditsTaken = credRes.ok ? credRes.amount : 0;
+
+    const maxFuelTake = getSeizableJumpFuel(boarderShip, targetShip);
+    const fuelRes = maxFuelTake > 0 ? seizeJumpFuelFromShip(boarderShip, targetShip, maxFuelTake) : { ok: false, amount: 0 };
+    const fuelTaken = fuelRes.ok ? fuelRes.amount : 0;
+
     const cargoTaken = [];
 
     // Take highest value-per-kg cargo first
@@ -9741,7 +9797,7 @@ function setup() {
       }
     }
 
-    return { creditsTaken, cargoTaken };
+    return { creditsTaken, fuelTaken, cargoTaken };
   }
 
   function repairDisabledShip(targetShip, repairerShip = null) {
@@ -9771,7 +9827,7 @@ function setup() {
   }
 
   function executeNpcPiratePlunder(pirateShip, targetShip) {
-    if (!pirateShip || !targetShip || !targetShip.data) return { creditsTaken: 0, cargoTaken: [] };
+    if (!pirateShip || !targetShip || !targetShip.data) return { creditsTaken: 0, fuelTaken: 0, cargoTaken: [] };
     const result = seizeAllFromShip(pirateShip, targetShip);
     pirateShip.data.plunderTarget = null;
 
@@ -9781,11 +9837,17 @@ function setup() {
       if (result.creditsTaken > 0) {
         takenParts.push(`${result.creditsTaken.toLocaleString()} cr`);
       }
+      if (result.fuelTaken > 0) {
+        takenParts.push(`${result.fuelTaken} jump fuel`);
+      }
       if (result.cargoTaken.length > 0) {
         takenParts.push(formatCargoListForDialogue(result.cargoTaken));
       }
       if (takenParts.length > 0) {
-        showGameNotification(`Boarded by ${pirateName}! Seized ${takenParts.join(' and ')}.`);
+        const listStr = takenParts.length <= 2
+          ? takenParts.join(' and ')
+          : `${takenParts.slice(0, -1).join(', ')}, and ${takenParts[takenParts.length - 1]}`;
+        showGameNotification(`Boarded by ${pirateName}! Seized ${listStr}.`);
       } else {
         showGameNotification(`Boarded by ${pirateName}, but they found nothing left to seize.`);
       }
@@ -9945,9 +10007,13 @@ function setup() {
     const playerCargoMass = getShipCargoMass(playerShip);
     const playerCargoCap = getShipCargoCapacity(playerShip);
     const remainingSpace = Math.max(0, playerCargoCap - playerCargoMass);
+    const playerFuel = Math.max(0, Math.floor(Number(playerShip.data.jumpFuel) || 0));
+    const playerMaxFuel = Math.max(0, Math.floor(Number(playerShip.data.maxJumpFuel) || 0));
 
     const seizableCredits = getSeizableCredits(target);
-    const protectedCredits = target.data.boardingProtectedCredits != null ? target.data.boardingProtectedCredits : 0;
+    const targetFuel = Math.max(0, Math.floor(Number(target.data.jumpFuel) || 0));
+    const targetMaxFuel = Math.max(0, Math.floor(Number(target.data.maxJumpFuel) || 0));
+    const seizableFuel = getSeizableJumpFuel(playerShip, target);
     const targetCargoEntries = getShipCargoEntries(target);
     const targetCargoMass = getShipCargoMass(target);
 
@@ -9957,6 +10023,7 @@ function setup() {
     const factionEl = document.getElementById('boarding-faction-badge');
     const creditsEl = document.getElementById('boarding-player-credits');
     const cargoEl = document.getElementById('boarding-player-cargo');
+    const fuelEl = document.getElementById('boarding-player-fuel');
     const summaryEl = document.getElementById('boarding-choice-summary');
 
     if (titleEl) titleEl.textContent = shipName;
@@ -9968,14 +10035,15 @@ function setup() {
     }
     if (creditsEl) creditsEl.textContent = `${playerCredits.toLocaleString()} cr`;
     if (cargoEl) cargoEl.textContent = `${Math.round(playerCargoMass).toLocaleString()} / ${Math.round(playerCargoCap).toLocaleString()} kg`;
+    if (fuelEl) fuelEl.textContent = `${playerFuel} / ${playerMaxFuel}`;
 
     if (summaryEl) {
       const cargoInfo = targetCargoEntries.length > 0
         ? `${Math.round(targetCargoMass).toLocaleString()} kg of cargo (${targetCargoEntries.length} ${targetCargoEntries.length === 1 ? 'type' : 'types'})`
         : 'an empty cargo hold';
       summaryEl.textContent =
-        `Docking clamps engaged with the disabled ${shipName}. Scanners detect ${seizableCredits.toLocaleString()} cr in unsecured credits ` +
-        `(75% encrypted vault protected) and ${cargoInfo}. Choose whether to patch its hull up to ${minRepairArmor} armor so it can fly again, or board it to seize its loot.`;
+        `Docking clamps engaged with the disabled ${shipName}. Scanners detect ${seizableCredits.toLocaleString()} cr in unsecured credits, ` +
+        `${targetFuel} jump fuel, and ${cargoInfo}. Choose whether to repair its hull so it can fly again, or board it to seize what you can carry.`;
     }
 
     const previewCanvas = document.getElementById('boarding-ship-preview-canvas');
@@ -9986,7 +10054,7 @@ function setup() {
     if (targetListEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
       targetListEl.innerHTML = '';
 
-      // Credits Vault Row
+      // Unsecured Credits Row
       const credRow = document.createElement('div');
       credRow.className = 'trade-row';
       if (typeof credRow.setAttribute === 'function') credRow.setAttribute('data-plunder-credits', 'true');
@@ -9995,16 +10063,13 @@ function setup() {
       credInfo.className = 'trade-row-info';
       const credTitle = document.createElement('div');
       credTitle.className = 'trade-good-name';
-      credTitle.textContent = 'Unsecured Credits (25%)';
+      credTitle.textContent = 'Unsecured Credits';
       const credMeta = document.createElement('div');
       credMeta.className = 'trade-good-meta';
       const credPrice = document.createElement('span');
       credPrice.className = 'trade-price-tag';
       credPrice.textContent = `${seizableCredits.toLocaleString()} cr`;
-      const credSafe = document.createElement('span');
-      credSafe.textContent = `Protected: ${protectedCredits.toLocaleString()} cr`;
       credMeta.appendChild(credPrice);
-      credMeta.appendChild(credSafe);
       credInfo.appendChild(credTitle);
       credInfo.appendChild(credMeta);
 
@@ -10014,7 +10079,7 @@ function setup() {
       seizeCredBtn.id = 'boarding-seize-credits-btn';
       seizeCredBtn.type = 'button';
       seizeCredBtn.className = 'trade-btn';
-      seizeCredBtn.textContent = seizableCredits > 0 ? 'Seize' : 'Secured';
+      seizeCredBtn.textContent = seizableCredits > 0 ? 'Seize' : 'None';
       seizeCredBtn.disabled = seizableCredits <= 0;
       seizeCredBtn.addEventListener('click', (event) => {
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
@@ -10024,6 +10089,50 @@ function setup() {
       credRow.appendChild(credInfo);
       credRow.appendChild(credActions);
       targetListEl.appendChild(credRow);
+
+      // Jump Fuel Row
+      const fuelRow = document.createElement('div');
+      fuelRow.className = 'trade-row';
+      if (typeof fuelRow.setAttribute === 'function') fuelRow.setAttribute('data-plunder-fuel', 'true');
+
+      const fuelInfo = document.createElement('div');
+      fuelInfo.className = 'trade-row-info';
+      const fuelTitle = document.createElement('div');
+      fuelTitle.className = 'trade-good-name';
+      fuelTitle.textContent = 'Jump Fuel';
+      const fuelMeta = document.createElement('div');
+      fuelMeta.className = 'trade-good-meta';
+      fuelMeta.textContent = `Aboard: ${targetFuel} / ${targetMaxFuel}`;
+      fuelInfo.appendChild(fuelTitle);
+      fuelInfo.appendChild(fuelMeta);
+
+      const fuelActions = document.createElement('div');
+      fuelActions.className = 'trade-row-actions';
+      const takeOneFuelBtn = document.createElement('button');
+      takeOneFuelBtn.type = 'button';
+      takeOneFuelBtn.className = 'trade-btn';
+      takeOneFuelBtn.textContent = 'Take 1';
+      takeOneFuelBtn.disabled = seizableFuel < 1;
+      takeOneFuelBtn.addEventListener('click', (event) => {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        seizeJumpFuelFromShip(playerShip, target, 1);
+      });
+
+      const takeMaxFuelBtn = document.createElement('button');
+      takeMaxFuelBtn.type = 'button';
+      takeMaxFuelBtn.className = 'trade-btn';
+      takeMaxFuelBtn.textContent = 'Max';
+      takeMaxFuelBtn.disabled = seizableFuel < 1;
+      takeMaxFuelBtn.addEventListener('click', (event) => {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (seizableFuel > 0) seizeJumpFuelFromShip(playerShip, target, seizableFuel);
+      });
+
+      fuelActions.appendChild(takeOneFuelBtn);
+      fuelActions.appendChild(takeMaxFuelBtn);
+      fuelRow.appendChild(fuelInfo);
+      fuelRow.appendChild(fuelActions);
+      targetListEl.appendChild(fuelRow);
 
       // Target Cargo Rows
       if (targetCargoEntries.length === 0) {
@@ -10116,7 +10225,7 @@ function setup() {
 
     const seizeAllBtn = document.getElementById('boarding-seize-all-btn');
     if (seizeAllBtn) {
-      seizeAllBtn.disabled = !(seizableCredits > 0 || hasPlunderableCargoFor(target, playerShip));
+      seizeAllBtn.disabled = !(seizableCredits > 0 || seizableFuel > 0 || hasPlunderableCargoFor(target, playerShip));
     }
   }
 
@@ -11869,8 +11978,10 @@ function setup() {
     window.getMinNonDisabledArmor = getMinNonDisabledArmor;
     window.ensureBoardingCreditFloor = ensureBoardingCreditFloor;
     window.getSeizableCredits = getSeizableCredits;
+    window.getSeizableJumpFuel = getSeizableJumpFuel;
     window.canShipPlunderTarget = canShipPlunderTarget;
     window.seizeCreditsFromShip = seizeCreditsFromShip;
+    window.seizeJumpFuelFromShip = seizeJumpFuelFromShip;
     window.seizeCargoFromShip = seizeCargoFromShip;
     window.seizeAllFromShip = seizeAllFromShip;
     window.repairDisabledShip = repairDisabledShip;

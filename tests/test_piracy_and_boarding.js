@@ -358,9 +358,21 @@ global.requestAnimationFrame = () => {};
   W.recalculateShipPhysics(playerShip);
 
   assert.strictEqual(W.attemptLanding(), true);
+  // Verify choice summary mentions unsecured credits without exposing percentages or vault mechanics
+  const choiceText = document.getElementById('boarding-choice-summary').textContent;
+  assert(choiceText.toLowerCase().includes('unsecured credits'), 'Choice text should mention unsecured credits');
+  assert(!choiceText.includes('25%') && !choiceText.includes('75%') && !choiceText.toLowerCase().includes('encrypted'),
+    `Choice text should not explain percentages or vault mechanics, got "${choiceText}"`);
+
   document.getElementById('boarding-board-btn').click();
   assert.strictEqual(W.boardingViewMode, 'plunder', 'Clicking Board Ship switches to plunder view');
   assert.strictEqual(document.getElementById('boarding-panel-plunder').classList.contains('hidden'), false);
+
+  // Verify Unsecured Credits row has clean label without percentage/protected mechanics text
+  const credRowEl = document.getElementById('boarding-target-list').findByAttr('data-plunder-credits', 'true')[0];
+  assert(credRowEl, 'Unsecured Credits row must exist');
+  const credTitleText = credRowEl.children[0].children[0].textContent;
+  assert.strictEqual(credTitleText, 'Unsecured Credits', `Expected clean label "Unsecured Credits", got "${credTitleText}"`);
 
   // Seize credits -> takes exact 25% (1,000 cr), leaving 3,000 cr (75%) protected
   const targetListEl = document.getElementById('boarding-target-list');
@@ -371,6 +383,23 @@ global.requestAnimationFrame = () => {};
   assert.strictEqual(playerShip.data.credits, 3000, 'Player must gain 25% (1,000 cr)');
   assert.strictEqual(disabledBoat.data.credits, 3000, 'Target must retain 75% (3,000 cr) safely');
   assert.strictEqual(W.getSeizableCredits(disabledBoat), 0, 'Remaining 75% must have 0 seizable credits');
+
+  // Steal Jump Fuel: player Anvil has maxJumpFuel = 2; set current fuel to 0 and Boat to 6 -> take 1, then Max (takes 1 more -> 2/2 full)
+  playerShip.data.jumpFuel = 0;
+  disabledBoat.data.jumpFuel = 6;
+  W.renderBoardingModal();
+  const fuelRowEl = document.getElementById('boarding-target-list').findByAttr('data-plunder-fuel', 'true')[0];
+  assert(fuelRowEl, 'Jump Fuel row must exist in plunder window');
+  fuelRowEl.findButtons('Take 1')[0].click();
+  assert.strictEqual(playerShip.data.jumpFuel, 1, 'Taking 1 jump fuel increments player fuel');
+  assert.strictEqual(disabledBoat.data.jumpFuel, 5, 'Taking 1 jump fuel decrements target fuel');
+
+  const fuelRowEl2 = document.getElementById('boarding-target-list').findByAttr('data-plunder-fuel', 'true')[0];
+  fuelRowEl2.findButtons('Max')[0].click();
+  assert.strictEqual(playerShip.data.jumpFuel, 2, 'Taking Max fills player fuel cells to cap (2/2)');
+  assert.strictEqual(disabledBoat.data.jumpFuel, 4, 'Target retains remaining 4 fuel');
+  const fuelRowEl3 = document.getElementById('boarding-target-list').findByAttr('data-plunder-fuel', 'true')[0];
+  assert.strictEqual(fuelRowEl3.findButtons('Take 1')[0].disabled, true, 'Cannot steal more jump fuel once fuel cells are full');
 
   // Take cargo: Anvil has 200 kg capacity -> take 1 Water Ice (50 kg) + Max Exotic Crystals (3 * 50 kg = 150 kg -> 200 kg full!)
   const iceRow = document.getElementById('boarding-target-list').findByAttr('data-plunder-good', 'water_ice')[0];
@@ -446,10 +475,11 @@ global.requestAnimationFrame = () => {};
   assert.strictEqual(Object.keys(disabledVictim.data.cargo).length, 0, 'Victim cargo must be emptied');
   console.log('✓ Corsair Raiders & Nebula Fleet pirate priority (combat first, then plunder disabled hostiles) verified');
 
-  // Case 5B: Nebula Fleet pirate boards disabled PLAYER -> shows notification listing what was taken, 75% stays safe
+  // Case 5B: Nebula Fleet pirate boards disabled PLAYER -> steals credits, jump fuel, and cargo, showing notification
   W.ships.length = 0;
   playerShip.data.credits = 10000;
   playerShip.data.boardingProtectedCredits = null;
+  playerShip.data.jumpFuel = 2;
   playerShip.data.cargo = {
     food: { goodId: 'food', name: 'Food Rations', unitMass: 25, quantity: 4, avgPrice: 60 },
   };
@@ -460,10 +490,11 @@ global.requestAnimationFrame = () => {};
   playerShip.data.vy = 0;
   W.recalculateShipPhysics(playerShip);
 
-  W.spawnNpcShips(1, { hull: crabHull, paint: purplePaint }); // Nebula Fleet pirate
+  W.spawnNpcShips(1, { hull: crabHull, paint: purplePaint }); // Nebula Fleet pirate (maxJumpFuel = 4)
   const nebulaPirate = W.ships[0];
   nebulaPirate.data.hostileToPlayer = true;
   nebulaPirate.data.credits = 500;
+  nebulaPirate.data.jumpFuel = 1; // has room for 3 fuel -> can steal all 2 from player
   nebulaPirate.data.cargo = {};
   nebulaPirate.sprite.position.set(playerShip.sprite.x + 6, playerShip.sprite.y);
   nebulaPirate.data.vx = 0;
@@ -471,11 +502,13 @@ global.requestAnimationFrame = () => {};
 
   W.gameLoop(1);
   assert.strictEqual(playerShip.data.credits, 7500, 'Player must lose 25% (2,500 cr), keeping 75% (7,500 cr) safe');
+  assert.strictEqual(playerShip.data.jumpFuel, 0, 'Pirate with open fuel cell space must siphon player jump fuel');
+  assert.strictEqual(nebulaPirate.data.jumpFuel, 3, 'Pirate receives siphoned jump fuel');
   assert.strictEqual(Object.keys(playerShip.data.cargo).length, 0, 'Pirate must seize player cargo');
   const notifText = document.getElementById('game-notification').textContent;
   assert(
-    notifText.includes(nebulaPirate.data.shipName) && notifText.includes('2,500 cr') && notifText.includes('Food Rations'),
-    `Boarding notification must list pirate name, seized credits, and seized cargo; got "${notifText}"`
+    notifText.includes(nebulaPirate.data.shipName) && notifText.includes('2,500 cr') && notifText.includes('2 jump fuel') && notifText.includes('Food Rations'),
+    `Boarding notification must list pirate name, seized credits, jump fuel, and cargo; got "${notifText}"`
   );
 
   // Second pirate boarding the disabled player takes NOTHING from the protected 75%
