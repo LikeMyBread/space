@@ -56,7 +56,7 @@ const expectedHullTable = {
   Delta:    { jumpDrive: 0, fuelCells: 0, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 260 },
   Anvil:    { jumpDrive: 1, fuelCells: 2, reactor: 'small_reactor',  shield: 'medium_shield_generator', outfitMass: 1480 },
   Avocado:  { jumpDrive: 1, fuelCells: 6, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 1660 },
-  Crab:     { jumpDrive: 0, fuelCells: 0, reactor: 'medium_reactor', shield: 'small_shield_generator',  outfitMass: 680 },
+  Crab:     { jumpDrive: 1, fuelCells: 4, reactor: 'medium_reactor', shield: 'small_shield_generator',  outfitMass: 1880 },
   Skate:    { jumpDrive: 1, fuelCells: 3, reactor: 'small_reactor',  shield: 'small_shield_generator',  outfitMass: 1360 },
   Hammer:   { jumpDrive: 1, fuelCells: 3, reactor: 'small_reactor',  shield: 'medium_shield_generator', outfitMass: 1580 },
   Shadow:   { jumpDrive: 1, fuelCells: 4, reactor: 'medium_reactor', shield: 'medium_shield_generator', outfitMass: 2100 },
@@ -239,12 +239,12 @@ const enterWormhole = global.window.enterWormhole;
 const bodySelectEl = document.getElementById('body-select');
 const notifEl = document.getElementById('game-notification');
 
-// 4. Verify Jump Drive requirement for wormholes (Delta and Crab blocked, Anvil allowed)
+// 4. Verify Jump Drive requirement for wormholes (Delta blocked, Crab & Anvil allowed)
 const firstWh = global.window.wormholes[0];
 assert(firstWh, 'Starting system must have at least one wormhole');
 const startSystemId = global.window.currentSystemId;
 
-for (const nonJumpHull of ['Delta', 'Crab']) {
+for (const nonJumpHull of ['Delta']) {
   bodySelectEl.value = nonJumpHull;
   bodySelectEl.dispatch('change');
   assert.strictEqual(playerShip.data.hasJumpDrive, false, `${nonJumpHull} must not have a Jump Drive`);
@@ -269,7 +269,13 @@ for (const nonJumpHull of ['Delta', 'Crab']) {
   assert.strictEqual(refuelRes.ok, false, `Refueling ${nonJumpHull} must fail`);
   assert.strictEqual(refuelRes.reason, 'no_capacity', `Refueling ${nonJumpHull} failure reason must be no_capacity`);
 }
-console.log('✓ Delta and Crab lack Jump Drive & Fuel Cells, are blocked from wormholes, and cannot refuel');
+bodySelectEl.value = 'Crab';
+bodySelectEl.dispatch('change');
+assert.strictEqual(playerShip.data.hasJumpDrive, true, 'Crab must have a Jump Drive');
+assert.strictEqual(playerShip.data.maxJumpFuel, 4, 'Crab must have 4 max jump fuel');
+assert.strictEqual(playerShip.data.jumpFuel, 4, 'Crab must start with 4 jump fuel');
+assert.strictEqual(domMap.get('fuel-val').textContent, '4 / 4', 'Crab HUD must show 4 / 4 fuel');
+console.log('✓ Delta lacks Jump Drive & Fuel Cells (blocked from wormholes/refuel); Crab has Jump Drive & 4 Fuel Cells');
 
 // 5. Verify reactor energy generation, capacitor storage, 20/100 max shields, and 10x shield energy draw
 // 5a. Small Reactor (300W, 10kJ) + Small Shield Generator (20 max shields, 0.1/s, 1000 J/pt = 100W draw)

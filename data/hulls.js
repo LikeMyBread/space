@@ -113,11 +113,13 @@
     },
     {
       name: 'Crab',
-      hullClass: 'Light Freighter',
+      hullClass: 'Utility',
       mass: 2119, // kg
       cargoCapacity: 2400, // kg
       armor: 10,
       defaultOutfits: {
+        jump_drive: 1,
+        jump_fuel_cell: 4,
         medium_reactor: 1,
         small_shield_generator: 1,
       },

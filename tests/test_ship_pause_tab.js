@@ -63,8 +63,9 @@ for (const hull of hullsMod.HULLS_DATA) {
   assert(typeof hull.hullClass === 'string' && hull.hullClass.length > 0, `Hull ${hull.name} must define hullClass`);
 }
 assert.strictEqual(hullsMod.HULLS_DATA.find((h) => h.name === 'Avocado').hullClass, 'Utility', 'Avocado hullClass must be Utility');
+assert.strictEqual(hullsMod.HULLS_DATA.find((h) => h.name === 'Crab').hullClass, 'Utility', 'Crab hullClass must be Utility');
 assert.strictEqual(hullsMod.HULLS_DATA.find((h) => h.name === 'Boat').hullClass, 'Light Freighter', 'Boat hullClass must be Light Freighter');
-console.log('✓ All 10 hulls define hullClass metadata (Avocado: Utility, Boat: Light Freighter)');
+console.log('✓ All 10 hulls define hullClass metadata (Avocado & Crab: Utility, Boat: Light Freighter)');
 
 // 3. Setup headless mock DOM
 function createMockEl(tag, id = '') {
