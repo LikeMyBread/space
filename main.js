@@ -4573,10 +4573,15 @@ function setup() {
       npc.data.aiState = 'TAKING_OFF';
     } else if (ts.pendingAction === 'EMERGE_FROM_WORMHOLE') {
       const returnWh = wormholes.find((w) => w && w.data && w.data.targetSystemId === ts.pendingJumpFromSystemId) || wormholes[0];
-      const wx = returnWh && returnWh.sprite ? returnWh.sprite.x : (systemCenter.x + (record.worldX || 0));
-      const wy = returnWh && returnWh.sprite ? returnWh.sprite.y : (systemCenter.y + (record.worldY || 0));
+      const baseWx = returnWh && returnWh.sprite ? returnWh.sprite.x : (systemCenter.x + (record.worldX || 0));
+      const baseWy = returnWh && returnWh.sprite ? returnWh.sprite.y : (systemCenter.y + (record.worldY || 0));
+      // Slight radial scatter inside the wormhole aperture so ships emerging with the player don't stack on one pixel
+      const emergeAngle = Math.random() * Math.PI * 2;
+      const emergeDist = 18 + Math.random() * 24;
+      const wx = baseWx + Math.cos(emergeAngle) * emergeDist;
+      const wy = baseWy + Math.sin(emergeAngle) * emergeDist;
       npc.sprite.position.set(wx, wy);
-      orientShipForWormholeExit(npc, systemCenter.x - wx, systemCenter.y - wy);
+      orientShipForWormholeExit(npc, systemCenter.x - baseWx, systemCenter.y - baseWy);
       ts.activity = 'IN_FLIGHT';
       ts.pausedUntilDay = null;
       ts.pendingAction = null;
@@ -4661,7 +4666,7 @@ function setup() {
     updateShipCount();
   }
 
-  function simulateOffscreenMerchantDay(record, currentDay) {
+  function simulateOffscreenMerchantDay(record, currentDay, isFinalDay = false) {
     if (!record || record.isDestroyed || record.isDisabled || record.npcRole !== 'merchant') return;
     if (!record.tradeState) record.tradeState = createInitialTradeState();
     const ts = record.tradeState;
@@ -4673,8 +4678,9 @@ function setup() {
     }
     const plan = ts.plan;
 
-    // Helper: jump to next hop if valid
-    const performOffscreenWormholeJump = (destSysId) => {
+    // Helper: jump to next hop if valid (exitDay defaults to currentDay + 1 when the ship already spent
+    // this day taking off/emerging, or currentDay when the ship was already IN_FLIGHT heading to the wormhole)
+    const performOffscreenWormholeJump = (destSysId, exitDay = currentDay + 1) => {
       if (!destSysId || !record.hasJumpDrive) return false;
       const curFuel = Math.max(0, Math.floor(Number(record.jumpFuel) || 0));
       if (curFuel < WORMHOLE_FUEL_COST) return false;
@@ -4686,7 +4692,7 @@ function setup() {
       record.systemId = destSysId;
       ts.activity = 'JUMPING';
       ts.landedPlanetName = null;
-      ts.pausedUntilDay = currentDay + 1;
+      ts.pausedUntilDay = exitDay;
       ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
       ts.pendingJumpFromSystemId = fromSysId;
       record.worldX = 0;
@@ -4772,9 +4778,35 @@ function setup() {
       return;
     }
 
-    // Default: IN_FLIGHT off-screen -> arrive at target planet or enter wormhole
+    // Default: IN_FLIGHT off-screen -> arrive at target planet or jump through wormhole.
+    // Reaching & entering a wormhole while already IN_FLIGHT takes 0 days; exiting in the destination system takes THIS day (currentDay),
+    // matching the player's own 1-day wormhole cadence so an NPC heading for the same wormhole emerges alongside the player!
     if (plan && plan.targetSystemId && plan.targetSystemId !== record.systemId && plan.nextHopSystemId) {
-      if (!performOffscreenWormholeJump(plan.nextHopSystemId)) {
+      const destSysId = plan.nextHopSystemId;
+      if (performOffscreenWormholeJump(destSysId, currentDay)) {
+        // If emerging into the player's current system on the final day, leave as JUMPING (pausedUntilDay === currentDay)
+        // so onGalacticDayAdvanced immediately materializes it emerging from the return wormhole alongside the player!
+        if (isFinalDay && destSysId === currentSystemId) {
+          return;
+        }
+        // Otherwise complete its arrival in the remote destination system on currentDay
+        ts.pausedUntilDay = null;
+        ts.pendingAction = null;
+        ts.pendingJumpFromSystemId = null;
+        if (plan.targetSystemId === destSysId) {
+          performOffscreenLandingAndTrade(plan.targetPlanetName);
+        } else {
+          const nextPlan = planMerchantRoute(record, destSysId);
+          ts.plan = nextPlan;
+          if (nextPlan && nextPlan.targetSystemId === destSysId) {
+            performOffscreenLandingAndTrade(nextPlan.targetPlanetName);
+          } else if (nextPlan && nextPlan.nextHopSystemId) {
+            performOffscreenWormholeJump(nextPlan.nextHopSystemId, currentDay + 1);
+          } else {
+            performOffscreenLandingAndTrade(null);
+          }
+        }
+      } else {
         performOffscreenLandingAndTrade(null);
       }
     } else {
@@ -4834,7 +4866,8 @@ function setup() {
         ts.activity = 'JUMPING';
         ts.landAnimProgress = 0;
         ts.landedPlanetName = null;
-        ts.pausedUntilDay = completionDay + 1;
+        // Entering the wormhole completes on the departing day; emerging in destSysId takes completionDay (1 day total, same as player)
+        ts.pausedUntilDay = completionDay;
         ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
         ts.pendingJumpFromSystemId = currentSystemId;
 
@@ -4885,47 +4918,12 @@ function setup() {
       const stepDay = newDayCount - (steps - 1 - step);
       const isFinalDay = (step === steps - 1);
 
-      for (const rec of galaxyNpcRegistry.values()) {
-        if (!rec || rec.isDestroyed || rec.isDisabled) continue;
-
-        if (rec.systemId === currentSystemId) {
-          if (!isFinalDay) {
-            // Intermediate day of a multi-day skip: advance abstractly without churning PIXI sprites
-            if (rec.npcRole === 'merchant') {
-              simulateOffscreenMerchantDay(rec, stepDay);
-            } else if (
-              rec.tradeState &&
-              rec.tradeState.activity === 'REPAIRING' &&
-              (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
-            ) {
-              rec.tradeState.activity = 'IN_FLIGHT';
-              rec.tradeState.pausedUntilDay = null;
-              rec.tradeState.pendingAction = null;
-              rec.tradeState.landedPlanetName = null;
-            }
-          } else {
-            // Final day: materialize paused NPCs in the player's current system whose day wait elapsed
-            const ts = rec.tradeState;
-            if (!ts) continue;
-            if ((ts.activity === 'LANDED' || ts.activity === 'REPAIRING') && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
-              ts.activity = 'TAKING_OFF';
-              ts.landAnimProgress = 0;
-              ts.pausedUntilDay = null;
-              ts.pendingAction = null;
-              if (materializeRecordToLiveShip(rec)) {
-                wokeAny = true;
-              }
-            } else if (ts.activity === 'JUMPING' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
-              ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
-              if (materializeRecordToLiveShip(rec)) {
-                wokeAny = true;
-              }
-            }
-          }
-        } else {
-          // Off-screen system: advance 1 abstract day step
+      if (!isFinalDay) {
+        // Intermediate day of a multi-day skip: advance every persistent NPC abstractly without PIXI sprite churn
+        for (const rec of galaxyNpcRegistry.values()) {
+          if (!rec || rec.isDestroyed || rec.isDisabled) continue;
           if (rec.npcRole === 'merchant') {
-            simulateOffscreenMerchantDay(rec, stepDay);
+            simulateOffscreenMerchantDay(rec, stepDay, false);
           } else if (
             rec.tradeState &&
             rec.tradeState.activity === 'REPAIRING' &&
@@ -4935,6 +4933,47 @@ function setup() {
             rec.tradeState.pausedUntilDay = null;
             rec.tradeState.pendingAction = null;
             rec.tradeState.landedPlanetName = null;
+          }
+        }
+      } else {
+        // Final day — Pass A: advance off-screen NPCs first so any IN_FLIGHT merchant jumping INTO currentSystemId
+        // arrives with activity='JUMPING' and pausedUntilDay===newDayCount, ready to emerge alongside the player in Pass B!
+        for (const rec of galaxyNpcRegistry.values()) {
+          if (!rec || rec.isDestroyed || rec.isDisabled) continue;
+          if (rec.systemId === currentSystemId) continue;
+          if (rec.npcRole === 'merchant') {
+            simulateOffscreenMerchantDay(rec, stepDay, true);
+          } else if (
+            rec.tradeState &&
+            rec.tradeState.activity === 'REPAIRING' &&
+            (rec.tradeState.pausedUntilDay == null || stepDay >= rec.tradeState.pausedUntilDay)
+          ) {
+            rec.tradeState.activity = 'IN_FLIGHT';
+            rec.tradeState.pausedUntilDay = null;
+            rec.tradeState.pendingAction = null;
+            rec.tradeState.landedPlanetName = null;
+          }
+        }
+
+        // Final day — Pass B: materialize paused/arriving NPCs in the player's current system whose day wait elapsed
+        for (const rec of galaxyNpcRegistry.values()) {
+          if (!rec || rec.isDestroyed || rec.isDisabled) continue;
+          if (rec.systemId !== currentSystemId) continue;
+          const ts = rec.tradeState;
+          if (!ts) continue;
+          if ((ts.activity === 'LANDED' || ts.activity === 'REPAIRING') && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+            ts.activity = 'TAKING_OFF';
+            ts.landAnimProgress = 0;
+            ts.pausedUntilDay = null;
+            ts.pendingAction = null;
+            if (materializeRecordToLiveShip(rec)) {
+              wokeAny = true;
+            }
+          } else if (ts.activity === 'JUMPING' && (ts.pausedUntilDay == null || newDayCount >= ts.pausedUntilDay)) {
+            ts.pendingAction = 'EMERGE_FROM_WORMHOLE';
+            if (materializeRecordToLiveShip(rec)) {
+              wokeAny = true;
+            }
           }
         }
       }

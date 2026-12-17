@@ -594,12 +594,11 @@ global.requestAnimationFrame = () => {};
   W.departPlanet();
   assert.strictEqual(W.getGalacticDayCount(), dayStart + 1);
 
-  // Merchant A must have completed its flight to the wormhole and jumped to spiceNeighborId
+  // Merchant A must have completed its flight to the wormhole, jumped to spiceNeighborId, and landed/traded on that day (no 1-day lag!)
   assert.strictEqual(W.ships.some((s) => s.data.id === whMerchantId), false, 'Wormhole-bound merchant must leave Spice when day advances');
   const whRecAfterDay1 = W.galaxyNpcRegistry.get(whMerchantId);
   assert.strictEqual(whRecAfterDay1.systemId, spiceNeighborId, 'Wormhole-bound merchant must move to destination system');
-  assert.strictEqual(whRecAfterDay1.jumpFuel, 3, 'Wormhole-bound merchant must spend 1 jump fuel');
-  assert.strictEqual(whRecAfterDay1.tradeState.activity, 'JUMPING');
+  assert.strictEqual(whRecAfterDay1.tradeState.activity, 'LANDED', 'Off-screen jumped merchant must complete arrival in neighbor system on Day 1');
   assert.strictEqual(whRecAfterDay1.tradeState.pausedUntilDay, dayStart + 2);
 
   // Merchant B must have completed its flight to Pepper, traded, and docked until next day
@@ -614,15 +613,48 @@ global.requestAnimationFrame = () => {};
   W.departPlanet();
   assert.strictEqual(W.getGalacticDayCount(), dayStart + 2);
 
-  // Merchant A (off-screen in neighbor system) must now have emerged & landed/traded there
-  const whRecAfterDay2 = W.galaxyNpcRegistry.get(whMerchantId);
-  assert.strictEqual(whRecAfterDay2.tradeState.activity, 'LANDED', 'Jumped merchant must emerge & land in neighbor system on next day');
-
   // Merchant B (in Spice) must now wake up into TAKING_OFF from Pepper!
   const awakePlanetMerchant = W.ships.find((s) => s.data.id === planetMerchantId);
   assert(awakePlanetMerchant, 'Docked merchant on Pepper must launch on dayStart + 2');
   assert.strictEqual(awakePlanetMerchant.data.tradeState.activity, 'TAKING_OFF');
   console.log('✓ In-system merchants finish reaching wormholes/planets when player advances time by a day (never get stuck)');
+
+  // 13. Player and NPC merchant both heading to the SAME wormhole — player goes through FIRST:
+  // NPC must come through the wormhole into the destination system on the EXACT SAME day alongside the player!
+  W.ships.length = 0;
+  W.spawnNpcShips(1, { hull: crabHull, paint: bluePaint });
+  const racingMerchant = W.ships[W.ships.length - 1];
+  const racingMerchantId = racingMerchant.data.id;
+  const racingMerchantName = racingMerchant.data.shipName;
+  racingMerchant.sprite.position.set(spiceWh.sprite.x - 1200, spiceWh.sprite.y); // still approaching the wormhole behind player!
+  racingMerchant.data.jumpFuel = 4;
+  racingMerchant.data.credits = 15000;
+  racingMerchant.data.tradeState.activity = 'IN_FLIGHT';
+  racingMerchant.data.tradeState.plan = {
+    action: 'SELL',
+    targetSystemId: spiceNeighborId,
+    destSystemName: spiceNeighborSys.name,
+    targetPlanetName: spiceNeighborSys.planets[0].name,
+    nextHopSystemId: spiceNeighborId,
+  };
+
+  // Player enters the wormhole FIRST!
+  playerShip.data.hasJumpDrive = true;
+  playerShip.data.jumpFuel = 4;
+  const dayBeforeRaceJump = W.getGalacticDayCount();
+  const raceJumped = W.enterWormhole(spiceWh);
+  assert.strictEqual(raceJumped, true, 'Player jump through wormhole must succeed');
+  assert.strictEqual(W.currentSystemId, spiceNeighborId);
+  assert.strictEqual(W.getGalacticDayCount(), dayBeforeRaceJump + 1);
+
+  // Racing NPC must have emerged in spiceNeighborId on THIS SAME DAY right alongside the player!
+  const emergedCompanion = W.ships.find((s) => s.data.id === racingMerchantId);
+  assert(emergedCompanion, 'NPC heading for the same wormhole must emerge on the same day when player jumps first');
+  assert.strictEqual(emergedCompanion.data.shipName, racingMerchantName);
+  assert.strictEqual(emergedCompanion.data.jumpFuel, 3, 'NPC must have spent 1 jump fuel');
+  assert.strictEqual(emergedCompanion.data.tradeState.activity, 'IN_FLIGHT', 'Emerged NPC must be IN_FLIGHT');
+  assert(Math.hypot(emergedCompanion.data.vx, emergedCompanion.data.vy) > 10, 'Emerged NPC must exit moving inward at speed');
+  console.log(`✓ Same-wormhole race verified: player jumped first and ${racingMerchantName} emerged in ${spiceNeighborSys.name} on the exact same day`);
 
   console.log('\nALL NPC TRADING & PERSISTENCE TESTS PASSED!');
   process.exit(0);
