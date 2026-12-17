@@ -852,6 +852,281 @@
       padding: 28px 10px;
     }
 
+    /* Outfitter & Shipyard Views */
+    .outfit-section-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748b;
+      padding: 4px 2px 1px;
+      border-bottom: 1px solid #132238;
+      margin-top: 2px;
+    }
+
+    .outfit-section-label:first-child {
+      margin-top: 0;
+    }
+
+    .outfit-cat-badge {
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-radius: 3px;
+      padding: 1px 5px;
+      color: #7dd3fc;
+      background: #082f49;
+      border: 1px solid #0369a1;
+    }
+
+    .outfit-cat-badge.weapon {
+      color: #fca5a5;
+      background: #2f1014;
+      border-color: #b91c1c;
+    }
+
+    .outfit-cat-badge.propulsion {
+      color: #c4b5fd;
+      background: #23143d;
+      border-color: #7c3aed;
+    }
+
+    .shipyard-columns {
+      display: grid;
+      grid-template-columns: 0.95fr 1.15fr;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .shipyard-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: #0a1628;
+      border: 1px solid #15253e;
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+      text-align: left;
+      width: 100%;
+      box-sizing: border-box;
+      color: inherit;
+    }
+
+    .shipyard-row:hover {
+      background: #0e203b;
+      border-color: #2c4c76;
+    }
+
+    .shipyard-row.selected {
+      background: #102a49;
+      border-color: #38bdf8;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+    }
+
+    .shipyard-row-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .shipyard-thumb {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+      image-rendering: pixelated;
+      flex-shrink: 0;
+      background: #050b14;
+      border: 1px solid #15253e;
+      border-radius: 4px;
+      padding: 2px;
+      box-sizing: border-box;
+    }
+
+    .shipyard-current-badge {
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #34d399;
+      background: #06281e;
+      border: 1px solid #059669;
+      border-radius: 3px;
+      padding: 1px 5px;
+    }
+
+    .shipyard-detail-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      overflow-y: auto;
+      padding-right: 2px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .shipyard-detail-hero {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #0a1628;
+      border: 1px solid #15253e;
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    .shipyard-hero-img {
+      width: 52px;
+      height: 52px;
+      object-fit: contain;
+      image-rendering: pixelated;
+      background: #050b14;
+      border: 1px solid #1a2e4c;
+      border-radius: 6px;
+      padding: 4px;
+      box-sizing: border-box;
+      flex-shrink: 0;
+    }
+
+    .shipyard-hero-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .shipyard-hero-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f1f5f9;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .shipyard-hero-class {
+      font-size: 11px;
+      color: #38bdf8;
+    }
+
+    .shipyard-hero-sub {
+      font-size: 10px;
+      color: #94a3b8;
+    }
+
+    .shipyard-stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .shipyard-stat-cell {
+      background: #0a1628;
+      border: 1px solid #15253e;
+      border-radius: 5px;
+      padding: 5px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+    }
+
+    .shipyard-stat-label {
+      color: #94a3b8;
+    }
+
+    .shipyard-stat-val {
+      color: #f1f5f9;
+      font-weight: 700;
+    }
+
+    .shipyard-stat-val.warn {
+      color: #f87171;
+    }
+
+    .shipyard-stock-outfits {
+      background: #0a1628;
+      border: 1px solid #15253e;
+      border-radius: 5px;
+      padding: 6px 8px;
+      font-size: 10px;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
+    .shipyard-stock-outfits strong {
+      color: #7dd3fc;
+    }
+
+    .shipyard-pricing-box {
+      background: #081222;
+      border: 1px solid #1a2e4c;
+      border-radius: 6px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11px;
+    }
+
+    .shipyard-price-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #94a3b8;
+    }
+
+    .shipyard-price-line.total {
+      border-top: 1px solid #1a2e4c;
+      margin-top: 3px;
+      padding-top: 4px;
+      color: #f1f5f9;
+      font-weight: 700;
+    }
+
+    .shipyard-buy-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: auto;
+    }
+
+    .shipyard-buy-warning {
+      font-size: 10px;
+      color: #f87171;
+      flex: 1;
+    }
+
+    .btn-buy-ship {
+      background: #0f3d64;
+      color: #ffffff;
+      border: 1px solid #38bdf8;
+      border-radius: 5px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      flex-shrink: 0;
+    }
+
+    .btn-buy-ship:hover:not(:disabled) {
+      background: #0284c7;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+    }
+
+    .btn-buy-ship:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
     .planet-modal-footer {
       width: 100%;
       display: flex;
@@ -2065,6 +2340,8 @@
           <div class="planet-tabs" role="tablist">
             <button id="planet-tab-overview" class="planet-tab-btn active" type="button" role="tab" data-tab="overview">Overview</button>
             <button id="planet-tab-trade" class="planet-tab-btn" type="button" role="tab" data-tab="trade">Trade</button>
+            <button id="planet-tab-outfitter" class="planet-tab-btn" type="button" role="tab" data-tab="outfitter">Outfitter</button>
+            <button id="planet-tab-shipyard" class="planet-tab-btn" type="button" role="tab" data-tab="shipyard">Shipyard</button>
           </div>
           <div id="planet-panel-overview" class="planet-tab-panel" role="tabpanel">
             <div class="planet-modal-body">
@@ -2087,6 +2364,42 @@
                   <span>Avg Paid / Sell</span>
                 </div>
                 <div id="trade-player-list" class="trade-list"></div>
+              </div>
+            </div>
+          </div>
+          <div id="planet-panel-outfitter" class="planet-tab-panel hidden" role="tabpanel">
+            <div class="trade-columns">
+              <div id="outfitter-shop-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Available Outfits</span>
+                  <span>Price / Buy</span>
+                </div>
+                <div id="outfitter-shop-list" class="trade-list"></div>
+              </div>
+              <div id="outfitter-installed-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Installed Equipment</span>
+                  <span id="outfitter-ship-summary">Sell (75%)</span>
+                </div>
+                <div id="outfitter-installed-list" class="trade-list"></div>
+              </div>
+            </div>
+          </div>
+          <div id="planet-panel-shipyard" class="planet-tab-panel hidden" role="tabpanel">
+            <div class="shipyard-columns">
+              <div id="shipyard-list-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Shipyard Catalog</span>
+                  <span>Stock Price</span>
+                </div>
+                <div id="shipyard-list" class="trade-list"></div>
+              </div>
+              <div id="shipyard-detail-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Ship Specifications</span>
+                  <span id="shipyard-tradein-header">Trade-In: 75%</span>
+                </div>
+                <div id="shipyard-detail" class="shipyard-detail-body"></div>
               </div>
             </div>
           </div>
@@ -2151,8 +2464,8 @@
                 <div class="binding-keys"><kbd class="key-badge">Y</kbd></div>
               </div>
               <div class="binding-row">
-                <span class="binding-action">Planet Tabs (Overview / Trade) & Refuel</span>
-                <div class="binding-keys"><kbd class="key-badge">O</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">T</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">R</kbd></div>
+                <span class="binding-action">Planet Tabs (Overview / Trade / Outfitter / Shipyard) & Refuel</span>
+                <div class="binding-keys"><kbd class="key-badge">O</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">T</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">F</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">S</kbd> <span style="color:#64748b; font-size:11px;">/</span> <kbd class="key-badge">R</kbd></div>
               </div>
               <div class="binding-row">
                 <span class="binding-action">Open Galaxy Map (Flight or Planet)</span>

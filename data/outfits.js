@@ -23,6 +23,8 @@
       name: 'Jump Drive',
       category: 'Navigation',
       mass: 800, // kg
+      price: 15000, // credits
+      maxPerShip: 1,
       enablesJump: true,
       description: 'Required for wormhole jumps.',
     },
@@ -31,6 +33,7 @@
       name: 'Jump Fuel Cell',
       category: 'Navigation',
       mass: 100, // kg
+      price: 1200, // credits
       fuelCapacity: 1, // jump fuel units
       description: 'Storage container that holds one jump worth of fuel.',
     },
@@ -39,6 +42,7 @@
       name: 'Small Reactor',
       category: 'Power',
       mass: 180, // kg
+      price: 2500, // credits
       energyGeneration: 300, // W (J/s)
       energyCapacity: 10000, // J (10 kJ)
       description: 'Generates 300 W and holds 10 kJ.',
@@ -48,6 +52,7 @@
       name: 'Medium Reactor',
       category: 'Power',
       mass: 600, // kg
+      price: 9000, // credits
       energyGeneration: 1000, // W (J/s)
       energyCapacity: 80000, // J (80 kJ)
       description: 'Generates 1,000 W and holds 80 kJ.',
@@ -57,6 +62,7 @@
       name: 'Small Shield Generator',
       category: 'Defense',
       mass: 80, // kg
+      price: 2000, // credits
       shieldCapacity: 20, // maximum shield points provided
       shieldRegenRate: 0.1, // shield points / s
       shieldEnergyCost: 1000, // J per 1 point of shield restored
@@ -67,6 +73,7 @@
       name: 'Medium Shield Generator',
       category: 'Defense',
       mass: 300, // kg
+      price: 8500, // credits
       shieldCapacity: 100, // maximum shield points provided
       shieldRegenRate: 1, // shield points / s
       shieldEnergyCost: 800, // J per 1 point of shield restored

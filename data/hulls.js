@@ -20,6 +20,7 @@
     {
       name: 'Anvil',
       hullClass: 'Fighter',
+      price: 28000, // base hull credits
       mass: 1416, // kg
       cargoCapacity: 200, // kg
       armor: 10,
@@ -51,6 +52,7 @@
     {
       name: 'Avocado',
       hullClass: 'Utility',
+      price: 45000, // base hull credits
       mass: 3804, // kg
       cargoCapacity: 4500, // kg
       armor: 10,
@@ -82,6 +84,7 @@
     {
       name: 'Boat',
       hullClass: 'Light Freighter',
+      price: 110000, // base hull credits
       mass: 8977, // kg
       cargoCapacity: 13000, // kg
       armor: 40,
@@ -114,6 +117,7 @@
     {
       name: 'Crab',
       hullClass: 'Utility',
+      price: 32000, // base hull credits
       mass: 2119, // kg
       cargoCapacity: 2400, // kg
       armor: 10,
@@ -153,6 +157,7 @@
     {
       name: 'Delta',
       hullClass: 'Interceptor',
+      price: 12000, // base hull credits
       mass: 906, // kg
       cargoCapacity: 200, // kg
       armor: 10,
@@ -182,6 +187,7 @@
     {
       name: 'Hammer',
       hullClass: 'Heavy Fighter',
+      price: 85000, // base hull credits
       mass: 1743, // kg
       cargoCapacity: 100, // kg
       armor: 100,
@@ -237,6 +243,7 @@
     {
       name: 'Protogon',
       hullClass: 'Courier',
+      price: 52000, // base hull credits
       mass: 3643, // kg
       cargoCapacity: 2000, // kg
       armor: 10,
@@ -268,6 +275,7 @@
     {
       name: 'Shadow',
       hullClass: 'Heavy Interceptor',
+      price: 68000, // base hull credits
       mass: 2767, // kg
       cargoCapacity: 200, // kg
       armor: 10,
@@ -308,6 +316,7 @@
     {
       name: 'Shuttle',
       hullClass: 'Light Shuttle',
+      price: 16000, // base hull credits
       mass: 2050, // kg
       cargoCapacity: 1500, // kg
       armor: 10,
@@ -339,6 +348,7 @@
     {
       name: 'Skate',
       hullClass: 'Light Fighter',
+      price: 22000, // base hull credits
       mass: 1865, // kg
       cargoCapacity: 150, // kg
       armor: 10,

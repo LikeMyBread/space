@@ -27,11 +27,13 @@
   };
 
   const light_blaster = {
+    id: 'light_blaster',
     name: 'Light Blaster',
     rating: HARDPOINT_RATINGS.LIGHT, // Light class weapon
     mountType: WEAPON_MOUNT_TYPES.FIXED, // 'fixed' or 'turret'
     isTurret: false,
     mass: 50, // kg
+    price: 1800, // credits
     damage: 4,
     img: 'img/weapons/Blaster.png',
     size: 0,
@@ -55,10 +57,12 @@
 
   const light_blaster_turret = {
     ...light_blaster,
+    id: 'light_blaster_turret',
     name: 'Light Blaster Turret',
     mountType: WEAPON_MOUNT_TYPES.TURRET,
     isTurret: true,
     mass: 150, // kg
+    price: 4500, // credits
     img: 'img/weapons/Blaster Turret.png',
     attachmentPoint: { x: 9, y: 10 },
     projectileOrigin: { x: 9, y: 1 },

@@ -801,6 +801,20 @@ function handleKeydown(event) {
       }
       return;
     }
+    if (!hasModifier && (code === 'KeyF' || key === 'f' || event.keyCode === 70)) {
+      event.preventDefault();
+      if (typeof onPlanetTabRequested === 'function') {
+        onPlanetTabRequested('outfitter');
+      }
+      return;
+    }
+    if (!hasModifier && (code === 'KeyS' || key === 's' || event.keyCode === 83)) {
+      event.preventDefault();
+      if (typeof onPlanetTabRequested === 'function') {
+        onPlanetTabRequested('shipyard');
+      }
+      return;
+    }
     if (!hasModifier && (code === 'KeyL' || key === 'l' || event.keyCode === 76)) {
       event.preventDefault();
       if (typeof onLaunchPressed === 'function') {
@@ -1450,6 +1464,35 @@ function getDefaultWeaponsForHull(hull) {
     let chosen = WEAPONS_DATA.light_blaster;
     if (
       useTurretForTurretHardpoints &&
+      WEAPONS_DATA.light_blaster_turret &&
+      canMountWeaponOnHardpointLocal(WEAPONS_DATA.light_blaster_turret, hp)
+    ) {
+      chosen = WEAPONS_DATA.light_blaster_turret;
+    }
+    if (canMountWeaponOnHardpointLocal(chosen, hp)) {
+      result.push({
+        weapon: chosen,
+        hardpoint: hp,
+        lastFired: -Infinity,
+        turretLocalRotation: 0,
+        turretWorldRotation: 0,
+        turretInRange: false,
+        turretSprite: null,
+      });
+    }
+  }
+  return result;
+}
+
+function getStockWeaponsForHull(hull) {
+  if (!hull || !Array.isArray(hull.hardpoints)) return [];
+  const result = [];
+  for (let i = 0; i < hull.hardpoints.length; i++) {
+    const hp = hull.hardpoints[i];
+    const wantsTurret = !!(hp && (hp.allowsTurret || hp.rating === HARDPOINT_RATINGS.LIGHT_TURRET));
+    let chosen = WEAPONS_DATA.light_blaster;
+    if (
+      wantsTurret &&
       WEAPONS_DATA.light_blaster_turret &&
       canMountWeaponOnHardpointLocal(WEAPONS_DATA.light_blaster_turret, hp)
     ) {
@@ -5051,54 +5094,12 @@ function setup() {
     updateShipEngineVisuals(ship);
   }
 
-  function updatePlayerShipConfig({ hull, engine, paint, combatStrategy }) {
-    if (combatStrategy !== undefined) {
-      playerShip.data.combatStrategy = combatStrategy;
-      if (!hull && !engine && !paint) return;
-    }
-    if (hull) {
-      playerShip.data.hull = hull;
-      // Re-assign default weapons to all compatible hardpoints of the new hull
-      playerShip.data.weapons = getDefaultWeaponsForHull(hull);
-      const newMaxArmor = hull.armor != null ? hull.armor : 10;
-      const prevMaxArmor = playerShip.data.maxHullHealth || playerShip.data.maxArmor || 10;
-      const prevHealth = playerShip.data.hullHealth != null ? playerShip.data.hullHealth : prevMaxArmor;
-      if (prevHealth >= prevMaxArmor) {
-        playerShip.data.hullHealth = newMaxArmor;
-        playerShip.data.armor = newMaxArmor;
-      } else {
-        const ratio = prevMaxArmor > 0 ? (prevHealth / prevMaxArmor) : 1;
-        playerShip.data.hullHealth = Math.min(newMaxArmor, Math.max(0, ratio * newMaxArmor));
-        playerShip.data.armor = playerShip.data.hullHealth;
-      }
-      playerShip.data.maxHullHealth = newMaxArmor;
-      playerShip.data.maxArmor = newMaxArmor;
-
-      // Apply the new hull's default outfits, fuel capacity, reactor capacity, and shield capacity
-      const prevMaxShield = playerShip.data.maxShield != null ? playerShip.data.maxShield : DEFAULT_MAX_SHIELD;
-      const prevShield = playerShip.data.shield != null ? playerShip.data.shield : prevMaxShield;
-      playerShip.data.outfits = getDefaultOutfitsForHull(hull);
-      const newOutfitStats = computeOutfitsStatsLocal(playerShip.data.outfits);
-      if (prevShield >= prevMaxShield) {
-        playerShip.data.shield = newOutfitStats.maxShield;
-      } else {
-        const shieldRatio = prevMaxShield > 0 ? (prevShield / prevMaxShield) : 1;
-        playerShip.data.shield = Math.min(newOutfitStats.maxShield, Math.max(0, shieldRatio * newOutfitStats.maxShield));
-      }
-      playerShip.data.jumpFuel = newOutfitStats.maxJumpFuel;
-      playerShip.data.energy = newOutfitStats.maxEnergy;
-    }
-    if (engine) playerShip.data.engine = engine;
-    if (paint) {
-      playerShip.data.paint = paint;
-    }
-
+  function rebuildPlayerShipVisuals() {
     const currentHull = playerShip.data.hull;
     const currentEngine = playerShip.data.engine;
     const currentPaint = playerShip.data.paint;
 
     const currentEngineMounts = getEngineMounts(currentHull);
-    const currentEngineCount = currentEngineMounts.length || 1;
 
     // Recalculate acceleration, maxSpeed, stopping distance, and velocity clamp including cargo mass
     recalculateShipPhysics(playerShip);
@@ -5173,6 +5174,51 @@ function setup() {
     if (activePauseTab === 'ship') {
       renderPauseShipInfo();
     }
+  }
+
+  function updatePlayerShipConfig({ hull, engine, paint, combatStrategy }) {
+    if (combatStrategy !== undefined) {
+      playerShip.data.combatStrategy = combatStrategy;
+      if (!hull && !engine && !paint) return;
+    }
+    if (hull) {
+      playerShip.data.hull = hull;
+      // Re-assign default weapons to all compatible hardpoints of the new hull
+      playerShip.data.weapons = getDefaultWeaponsForHull(hull);
+      const newMaxArmor = hull.armor != null ? hull.armor : 10;
+      const prevMaxArmor = playerShip.data.maxHullHealth || playerShip.data.maxArmor || 10;
+      const prevHealth = playerShip.data.hullHealth != null ? playerShip.data.hullHealth : prevMaxArmor;
+      if (prevHealth >= prevMaxArmor) {
+        playerShip.data.hullHealth = newMaxArmor;
+        playerShip.data.armor = newMaxArmor;
+      } else {
+        const ratio = prevMaxArmor > 0 ? (prevHealth / prevMaxArmor) : 1;
+        playerShip.data.hullHealth = Math.min(newMaxArmor, Math.max(0, ratio * newMaxArmor));
+        playerShip.data.armor = playerShip.data.hullHealth;
+      }
+      playerShip.data.maxHullHealth = newMaxArmor;
+      playerShip.data.maxArmor = newMaxArmor;
+
+      // Apply the new hull's default outfits, fuel capacity, reactor capacity, and shield capacity
+      const prevMaxShield = playerShip.data.maxShield != null ? playerShip.data.maxShield : DEFAULT_MAX_SHIELD;
+      const prevShield = playerShip.data.shield != null ? playerShip.data.shield : prevMaxShield;
+      playerShip.data.outfits = getDefaultOutfitsForHull(hull);
+      const newOutfitStats = computeOutfitsStatsLocal(playerShip.data.outfits);
+      if (prevShield >= prevMaxShield) {
+        playerShip.data.shield = newOutfitStats.maxShield;
+      } else {
+        const shieldRatio = prevMaxShield > 0 ? (prevShield / prevMaxShield) : 1;
+        playerShip.data.shield = Math.min(newOutfitStats.maxShield, Math.max(0, shieldRatio * newOutfitStats.maxShield));
+      }
+      playerShip.data.jumpFuel = newOutfitStats.maxJumpFuel;
+      playerShip.data.energy = newOutfitStats.maxEnergy;
+    }
+    if (engine) playerShip.data.engine = engine;
+    if (paint) {
+      playerShip.data.paint = paint;
+    }
+
+    rebuildPlayerShipVisuals();
   }
 
   // Synchronize dropdown controls with player's loadout
@@ -5606,30 +5652,577 @@ function setup() {
     return Math.abs(val - Math.round(val)) < 0.05 ? String(Math.round(val)) : val.toFixed(1);
   }
 
+  const OUTFIT_SELL_RATIO = 0.75;
+  const SHIP_TRADE_IN_RATIO = 0.75;
+  let selectedShipyardHullName = null;
+
+  function getEngineDisplayName(engine) {
+    if (!engine) return 'Engine';
+    if (engine.displayName) return engine.displayName;
+    return engine.name === 'turbo_thruster' ? 'Turbo Thruster' : 'Standard Thruster';
+  }
+
+  function getWeaponByIdLocal(weaponId) {
+    if (!weaponId) return null;
+    if (WEAPONS_DATA && WEAPONS_DATA[weaponId]) {
+      return { id: weaponId, ...WEAPONS_DATA[weaponId], _ref: WEAPONS_DATA[weaponId] };
+    }
+    const keys = WEAPONS_DATA ? Object.keys(WEAPONS_DATA) : [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const w = WEAPONS_DATA[k];
+      if (w && (w.id === weaponId || w.name === weaponId)) {
+        return { id: k, ...w, _ref: w };
+      }
+    }
+    return null;
+  }
+
+  function getWeaponCanonicalId(weapon) {
+    if (!weapon) return null;
+    if (weapon.id && WEAPONS_DATA && WEAPONS_DATA[weapon.id]) return weapon.id;
+    const keys = WEAPONS_DATA ? Object.keys(WEAPONS_DATA) : [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const w = WEAPONS_DATA[k];
+      if (w === weapon || (w && w.name === weapon.name)) return k;
+    }
+    return weapon.id || weapon.name || null;
+  }
+
+  function getEngineByNameLocal(engineName) {
+    if (!engineName || !Array.isArray(ENGINES_DATA)) return null;
+    return ENGINES_DATA.find((e) => e && (e.name === engineName || e.displayName === engineName)) || null;
+  }
+
+  function getStockEngineForHull() {
+    return (Array.isArray(ENGINES_DATA) && ENGINES_DATA[0]) ? ENGINES_DATA[0] : null;
+  }
+
+  /**
+   * Availability hook for planet Outfitters.
+   * Currently returns all outfits, weapons, and engines everywhere;
+   * designed to later enforce planet/faction/tech availability rules.
+   */
+  function getPlanetAvailableOutfits(planet) {
+    const allOutfits = [];
+    for (let i = 0; i < OUTFIT_DISPLAY_ORDER.length; i++) {
+      const spec = getOutfitByIdLocal(OUTFIT_DISPLAY_ORDER[i]);
+      if (spec) allOutfits.push(spec);
+    }
+    const extraOutfitKeys = OUTFITS_DATA ? Object.keys(OUTFITS_DATA) : [];
+    for (let i = 0; i < extraOutfitKeys.length; i++) {
+      const k = extraOutfitKeys[i];
+      if (!OUTFIT_DISPLAY_ORDER.includes(k) && OUTFITS_DATA[k]) {
+        allOutfits.push(OUTFITS_DATA[k]);
+      }
+    }
+
+    const allWeapons = [];
+    const weaponKeys = WEAPONS_DATA ? Object.keys(WEAPONS_DATA) : [];
+    for (let i = 0; i < weaponKeys.length; i++) {
+      const id = weaponKeys[i];
+      const w = WEAPONS_DATA[id];
+      if (w) allWeapons.push({ id, ...w, _ref: w });
+    }
+
+    const allEngines = Array.isArray(ENGINES_DATA) ? ENGINES_DATA.slice() : [];
+
+    // Future-ready per-planet filter hooks (unused when undefined -> everything available)
+    const pData = planet && planet.data ? planet.data : null;
+    const outfitFilter = pData && Array.isArray(pData.availableOutfits) ? new Set(pData.availableOutfits) : null;
+    const weaponFilter = pData && Array.isArray(pData.availableWeapons) ? new Set(pData.availableWeapons) : null;
+    const engineFilter = pData && Array.isArray(pData.availableEngines) ? new Set(pData.availableEngines) : null;
+
+    return {
+      outfits: outfitFilter ? allOutfits.filter((o) => outfitFilter.has(o.id)) : allOutfits,
+      weapons: weaponFilter ? allWeapons.filter((w) => weaponFilter.has(w.id)) : allWeapons,
+      engines: engineFilter ? allEngines.filter((e) => engineFilter.has(e.name)) : allEngines,
+    };
+  }
+
+  /**
+   * Availability hook for planet Shipyards.
+   * Currently returns all hulls everywhere sorted by stock purchase price ascending;
+   * designed to later enforce planet/faction/tech availability rules.
+   */
+  function getPlanetAvailableShips(planet) {
+    const pData = planet && planet.data ? planet.data : null;
+    const shipFilter = pData && Array.isArray(pData.availableShips) ? new Set(pData.availableShips) : null;
+    const list = (Array.isArray(HULLS_DATA) ? HULLS_DATA : []).filter((h) => !shipFilter || shipFilter.has(h.name));
+    return list.slice().sort((a, b) => {
+      const pa = getHullStockPrice(a);
+      const pb = getHullStockPrice(b);
+      if (pa !== pb) return pa - pb;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }
+
+  function getOutfitSellPrice(outfitOrId) {
+    const spec = typeof outfitOrId === 'string' ? getOutfitByIdLocal(outfitOrId) : outfitOrId;
+    const price = spec && spec.price != null ? Number(spec.price) : 0;
+    return Math.round(price * OUTFIT_SELL_RATIO);
+  }
+
+  function getWeaponSellPrice(weaponOrId) {
+    const w = typeof weaponOrId === 'string' ? getWeaponByIdLocal(weaponOrId) : weaponOrId;
+    const price = w && w.price != null ? Number(w.price) : 0;
+    return Math.round(price * OUTFIT_SELL_RATIO);
+  }
+
+  function getEngineSwapCost(newEngine, ship = playerShip) {
+    const hull = ship && ship.data ? ship.data.hull : null;
+    const currentEngine = ship && ship.data ? ship.data.engine : null;
+    const engineCount = hull ? (getEngineMounts(hull).length || 1) : 1;
+    const buyPrice = Math.round(((newEngine && newEngine.price) || 0) * engineCount);
+    const tradeIn = Math.round(((currentEngine && currentEngine.price) || 0) * engineCount * OUTFIT_SELL_RATIO);
+    return {
+      engineCount,
+      buyPrice,
+      tradeIn,
+      netCost: buyPrice - tradeIn,
+    };
+  }
+
+  function getShipTotalValue(ship = playerShip) {
+    if (!ship || !ship.data) return 0;
+    const data = ship.data;
+    let total = 0;
+
+    if (data.hull && data.hull.price != null) {
+      total += Number(data.hull.price) || 0;
+    }
+    if (data.engine && data.engine.price != null) {
+      const mounts = data.hull ? getEngineMounts(data.hull) : [null];
+      const engineCount = Math.max(1, mounts.length);
+      total += (Number(data.engine.price) || 0) * engineCount;
+    }
+    if (Array.isArray(data.weapons)) {
+      for (let i = 0; i < data.weapons.length; i++) {
+        const slot = data.weapons[i];
+        if (slot && slot.weapon && slot.weapon.price != null) {
+          total += Number(slot.weapon.price) || 0;
+        }
+      }
+    }
+    if (data.outfits && typeof data.outfits === 'object') {
+      const keys = Object.keys(data.outfits);
+      for (let i = 0; i < keys.length; i++) {
+        const id = keys[i];
+        const qty = Number(data.outfits[id]) || 0;
+        if (qty <= 0) continue;
+        const spec = getOutfitByIdLocal(id);
+        if (spec && spec.price != null) {
+          total += (Number(spec.price) || 0) * qty;
+        }
+      }
+    }
+    return Math.round(total);
+  }
+
+  function getShipTradeInValue(ship = playerShip) {
+    return Math.round(getShipTotalValue(ship) * SHIP_TRADE_IN_RATIO);
+  }
+
+  function getHullStockStats(hull) {
+    if (!hull) return null;
+    const engine = getStockEngineForHull(hull);
+    const engineMounts = getEngineMounts(hull);
+    const engineCount = Math.max(1, engineMounts.length);
+    const outfits = getDefaultOutfitsForHull(hull);
+    const outfitStats = computeOutfitsStatsLocal(outfits);
+    const weapons = getStockWeaponsForHull(hull);
+
+    let weaponsMass = 0;
+    let weaponsPrice = 0;
+    for (let i = 0; i < weapons.length; i++) {
+      const w = weapons[i] && weapons[i].weapon;
+      if (w) {
+        weaponsMass += Number(w.mass) || 0;
+        weaponsPrice += Number(w.price) || 0;
+      }
+    }
+
+    let outfitsPrice = 0;
+    const outfitKeys = Object.keys(outfits);
+    for (let i = 0; i < outfitKeys.length; i++) {
+      const id = outfitKeys[i];
+      const qty = Number(outfits[id]) || 0;
+      const spec = getOutfitByIdLocal(id);
+      if (spec && qty > 0 && spec.price != null) {
+        outfitsPrice += (Number(spec.price) || 0) * qty;
+      }
+    }
+
+    const enginesMass = engine ? (Number(engine.mass) || 0) * engineCount : 0;
+    const enginesPrice = engine ? (Number(engine.price) || 0) * engineCount : 0;
+    const totalThrust = engine ? (Number(engine.thrust) || 0) * engineCount : 0;
+    const totalMass = (Number(hull.mass) || 0) + enginesMass + outfitStats.mass + weaponsMass;
+    const accel = totalMass > 0 ? (totalThrust * 1000) / totalMass : 0;
+    const maxSpeed = accel * ACCEL_LIMIT;
+    const stockPrice = Math.round((Number(hull.price) || 0) + enginesPrice + outfitsPrice + weaponsPrice);
+
+    return {
+      hull,
+      engine,
+      engineCount,
+      outfits,
+      weapons,
+      outfitStats,
+      totalThrust,
+      totalMass,
+      accel,
+      maxSpeed,
+      maxShield: outfitStats.maxShield,
+      maxEnergy: outfitStats.maxEnergy,
+      energyGeneration: outfitStats.energyGeneration,
+      maxJumpFuel: outfitStats.maxJumpFuel,
+      hasJumpDrive: outfitStats.hasJumpDrive,
+      stockPrice,
+    };
+  }
+
+  function getHullStockPrice(hull) {
+    const stats = getHullStockStats(hull);
+    return stats ? stats.stockPrice : 0;
+  }
+
+  function findOpenHardpointForWeapon(ship, weapon) {
+    if (!ship || !ship.data || !ship.data.hull || !Array.isArray(ship.data.hull.hardpoints)) {
+      return null;
+    }
+    const hardpoints = ship.data.hull.hardpoints;
+    const installed = Array.isArray(ship.data.weapons) ? ship.data.weapons : [];
+
+    for (let i = 0; i < hardpoints.length; i++) {
+      const hp = hardpoints[i];
+      const occupied = installed.some((slot) => {
+        if (!slot || !slot.hardpoint) return false;
+        if (slot.hardpoint === hp) return true;
+        if (slot.hardpoint.location && hp.location) {
+          return slot.hardpoint.location.x === hp.location.x && slot.hardpoint.location.y === hp.location.y;
+        }
+        return false;
+      });
+      if (!occupied && canMountWeaponOnHardpointLocal(weapon, hp)) {
+        return hp;
+      }
+    }
+    return null;
+  }
+
+  function hullHasCompatibleHardpoint(hull, weapon) {
+    if (!hull || !Array.isArray(hull.hardpoints)) return false;
+    for (let i = 0; i < hull.hardpoints.length; i++) {
+      if (canMountWeaponOnHardpointLocal(weapon, hull.hardpoints[i])) return true;
+    }
+    return false;
+  }
+
+  function formatOutfitSpecsShort(spec) {
+    if (!spec) return '';
+    const parts = [];
+    if (spec.enablesJump) parts.push('Wormhole jumps');
+    if (spec.fuelCapacity) parts.push(`+${spec.fuelCapacity} fuel cap`);
+    if (spec.energyGeneration) parts.push(`+${spec.energyGeneration} W`);
+    if (spec.energyCapacity) {
+      const kJ = spec.energyCapacity / 1000;
+      parts.push(`+${kJ % 1 === 0 ? kJ : kJ.toFixed(1)} kJ cap`);
+    }
+    if (spec.shieldCapacity) parts.push(`+${spec.shieldCapacity} kJ shield`);
+    if (spec.shieldRegenRate) parts.push(`+${spec.shieldRegenRate} kJ/s`);
+    if (spec.mass != null) parts.push(`${spec.mass.toLocaleString()} kg`);
+    return parts.join(' • ');
+  }
+
+  function buyOutfit(planet, outfitId, quantity = 1) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const qty = Math.floor(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, reason: 'quantity' };
+    }
+    const avail = getPlanetAvailableOutfits(targetPlanet);
+    const spec = avail.outfits.find((o) => o && o.id === outfitId);
+    if (!spec) {
+      return { ok: false, reason: 'unavailable' };
+    }
+
+    if (!playerShip.data.outfits || typeof playerShip.data.outfits !== 'object') {
+      playerShip.data.outfits = {};
+    }
+    const currentQty = Number(playerShip.data.outfits[outfitId]) || 0;
+    if (spec.maxPerShip != null && currentQty + qty > spec.maxPerShip) {
+      showGameNotification(`Maximum ${spec.maxPerShip} ${spec.name} allowed per ship.`);
+      return { ok: false, reason: 'max_installed' };
+    }
+
+    const unitPrice = Number(spec.price) || 0;
+    const totalCost = unitPrice * qty;
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < totalCost) {
+      showGameNotification(`Not enough credits to purchase ${spec.name}.`);
+      return { ok: false, reason: 'credits' };
+    }
+
+    playerShip.data.credits = credits - totalCost;
+    playerShip.data.outfits[outfitId] = currentQty + qty;
+    recalculateShipPhysics(playerShip);
+    updatePlayerStatusUI();
+    if (activePauseTab === 'ship') {
+      renderPauseShipInfo();
+    }
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, outfitId, quantity: qty, totalCost, credits: playerShip.data.credits };
+  }
+
+  function sellOutfit(planet, outfitId, quantity = 1) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data || !playerShip.data.outfits) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const qty = Math.floor(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, reason: 'quantity' };
+    }
+    const currentQty = Number(playerShip.data.outfits[outfitId]) || 0;
+    if (currentQty < qty) {
+      return { ok: false, reason: 'not_installed' };
+    }
+    const spec = getOutfitByIdLocal(outfitId);
+    if (!spec) {
+      return { ok: false, reason: 'invalid' };
+    }
+
+    const unitRevenue = getOutfitSellPrice(spec);
+    const totalRevenue = unitRevenue * qty;
+    playerShip.data.credits = (playerShip.data.credits != null ? playerShip.data.credits : 0) + totalRevenue;
+    const remaining = currentQty - qty;
+    if (remaining <= 0) {
+      delete playerShip.data.outfits[outfitId];
+    } else {
+      playerShip.data.outfits[outfitId] = remaining;
+    }
+
+    recalculateShipPhysics(playerShip);
+    updatePlayerStatusUI();
+    if (activePauseTab === 'ship') {
+      renderPauseShipInfo();
+    }
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, outfitId, quantity: qty, totalRevenue, credits: playerShip.data.credits };
+  }
+
+  function buyWeapon(planet, weaponId) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const avail = getPlanetAvailableOutfits(targetPlanet);
+    const entry = avail.weapons.find((w) => w && w.id === weaponId);
+    if (!entry) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    const weaponRef = entry._ref || WEAPONS_DATA[weaponId] || entry;
+    const openHp = findOpenHardpointForWeapon(playerShip, weaponRef);
+    if (!openHp) {
+      const compatible = hullHasCompatibleHardpoint(playerShip.data.hull, weaponRef);
+      if (!compatible) {
+        showGameNotification(`${entry.name} requires a compatible hardpoint.`);
+        return { ok: false, reason: 'incompatible_hardpoint' };
+      }
+      showGameNotification('No open compatible hardpoint available. Sell a weapon first.');
+      return { ok: false, reason: 'no_hardpoint' };
+    }
+
+    const totalCost = Number(entry.price) || 0;
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < totalCost) {
+      showGameNotification(`Not enough credits to purchase ${entry.name}.`);
+      return { ok: false, reason: 'credits' };
+    }
+
+    playerShip.data.credits = credits - totalCost;
+    if (!Array.isArray(playerShip.data.weapons)) {
+      playerShip.data.weapons = [];
+    }
+    playerShip.data.weapons.push({
+      weapon: weaponRef,
+      hardpoint: openHp,
+      lastFired: -Infinity,
+      turretLocalRotation: 0,
+      turretWorldRotation: 0,
+      turretInRange: false,
+      turretSprite: null,
+    });
+
+    rebuildPlayerShipVisuals();
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, weaponId, totalCost, credits: playerShip.data.credits };
+  }
+
+  function sellWeapon(planet, weaponId) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data || !Array.isArray(playerShip.data.weapons)) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const targetWeapon = getWeaponByIdLocal(weaponId);
+    if (!targetWeapon) {
+      return { ok: false, reason: 'invalid' };
+    }
+    let idx = -1;
+    for (let i = playerShip.data.weapons.length - 1; i >= 0; i--) {
+      const slot = playerShip.data.weapons[i];
+      if (!slot || !slot.weapon) continue;
+      if (getWeaponCanonicalId(slot.weapon) === targetWeapon.id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) {
+      return { ok: false, reason: 'not_installed' };
+    }
+
+    const totalRevenue = getWeaponSellPrice(targetWeapon);
+    playerShip.data.weapons.splice(idx, 1);
+    playerShip.data.credits = (playerShip.data.credits != null ? playerShip.data.credits : 0) + totalRevenue;
+
+    rebuildPlayerShipVisuals();
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, weaponId: targetWeapon.id, totalRevenue, credits: playerShip.data.credits };
+  }
+
+  function buyEngine(planet, engineName) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const avail = getPlanetAvailableOutfits(targetPlanet);
+    const newEngine = avail.engines.find((e) => e && e.name === engineName);
+    if (!newEngine) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    if (playerShip.data.engine && playerShip.data.engine.name === newEngine.name) {
+      return { ok: false, reason: 'already_installed' };
+    }
+
+    const swap = getEngineSwapCost(newEngine, playerShip);
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < swap.netCost) {
+      showGameNotification(`Not enough credits to install ${getEngineDisplayName(newEngine)}.`);
+      return { ok: false, reason: 'credits', netCost: swap.netCost };
+    }
+
+    playerShip.data.credits = credits - swap.netCost;
+    playerShip.data.engine = newEngine;
+    if (engineSelect) {
+      engineSelect.value = newEngine.name;
+    }
+
+    rebuildPlayerShipVisuals();
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, engineName: newEngine.name, ...swap, credits: playerShip.data.credits };
+  }
+
+  function buyShip(planet, hullName) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const availShips = getPlanetAvailableShips(targetPlanet);
+    const hull = availShips.find((h) => h && h.name === hullName);
+    if (!hull) {
+      return { ok: false, reason: 'unavailable' };
+    }
+
+    const currentCargoMass = getShipCargoMass(playerShip);
+    const newCargoCap = hull.cargoCapacity != null ? Number(hull.cargoCapacity) : 0;
+    if (currentCargoMass > newCargoCap) {
+      showGameNotification(`Sell excess cargo first (${Math.round(currentCargoMass)} kg exceeds ${hull.name}'s ${newCargoCap} kg hold).`);
+      return { ok: false, reason: 'cargo_overflow', currentCargoMass, cargoCapacity: newCargoCap };
+    }
+
+    const stock = getHullStockStats(hull);
+    const shipPrice = stock.stockPrice;
+    const tradeIn = getShipTradeInValue(playerShip);
+    const netCost = shipPrice - tradeIn;
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < netCost) {
+      showGameNotification(`Not enough credits to purchase the ${hull.name}.`);
+      return { ok: false, reason: 'credits', shipPrice, tradeIn, netCost, credits };
+    }
+
+    playerShip.data.credits = credits - netCost;
+    playerShip.data.hull = hull;
+    playerShip.data.engine = stock.engine;
+    playerShip.data.weapons = stock.weapons;
+    playerShip.data.outfits = { ...stock.outfits };
+
+    const newMaxArmor = hull.armor != null ? hull.armor : 10;
+    playerShip.data.hullHealth = newMaxArmor;
+    playerShip.data.maxHullHealth = newMaxArmor;
+    playerShip.data.armor = newMaxArmor;
+    playerShip.data.maxArmor = newMaxArmor;
+    playerShip.data.isDisabled = false;
+    playerShip.data.shieldHitTimer = 0;
+    playerShip.data.shieldDownDelay = 0;
+    playerShip.data.shield = stock.maxShield;
+    playerShip.data.energy = stock.maxEnergy;
+    playerShip.data.jumpFuel = stock.maxJumpFuel;
+
+    if (bodySelect) {
+      bodySelect.value = hull.name;
+    }
+    if (engineSelect && stock.engine) {
+      engineSelect.value = stock.engine.name;
+    }
+
+    rebuildPlayerShipVisuals();
+    showGameNotification(`Purchased ${hull.name} (${hull.hullClass || 'Ship'})!`);
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return { ok: true, hullName: hull.name, shipPrice, tradeIn, netCost, credits: playerShip.data.credits };
+  }
+
   function setPlanetTab(tabName) {
-    const normalized = tabName === 'trade' ? 'trade' : 'overview';
+    const validTabs = ['overview', 'trade', 'outfitter', 'shipyard'];
+    const normalized = validTabs.includes(tabName) ? tabName : 'overview';
     activePlanetTab = normalized;
 
-    const overviewBtn = document.getElementById('planet-tab-overview');
-    const tradeBtn = document.getElementById('planet-tab-trade');
-    const overviewPanel = document.getElementById('planet-panel-overview');
-    const tradePanel = document.getElementById('planet-panel-trade');
+    const tabIds = {
+      overview: ['planet-tab-overview', 'planet-panel-overview'],
+      trade: ['planet-tab-trade', 'planet-panel-trade'],
+      outfitter: ['planet-tab-outfitter', 'planet-panel-outfitter'],
+      shipyard: ['planet-tab-shipyard', 'planet-panel-shipyard'],
+    };
 
-    if (overviewBtn) {
-      if (normalized === 'overview') overviewBtn.classList.add('active');
-      else overviewBtn.classList.remove('active');
-    }
-    if (tradeBtn) {
-      if (normalized === 'trade') tradeBtn.classList.add('active');
-      else tradeBtn.classList.remove('active');
-    }
-    if (overviewPanel) {
-      if (normalized === 'overview') overviewPanel.classList.remove('hidden');
-      else overviewPanel.classList.add('hidden');
-    }
-    if (tradePanel) {
-      if (normalized === 'trade') tradePanel.classList.remove('hidden');
-      else tradePanel.classList.add('hidden');
+    for (let i = 0; i < validTabs.length; i++) {
+      const t = validTabs[i];
+      const [btnId, panelId] = tabIds[t];
+      const btn = document.getElementById(btnId);
+      const panel = document.getElementById(panelId);
+      const isActive = (normalized === t);
+      if (btn && btn.classList) {
+        if (isActive) btn.classList.add('active');
+        else btn.classList.remove('active');
+      }
+      if (panel && panel.classList) {
+        if (isActive) panel.classList.remove('hidden');
+        else panel.classList.add('hidden');
+      }
     }
 
     if (currentLandedPlanet) {
@@ -5992,6 +6585,682 @@ function setup() {
         }
       }
     }
+
+    renderOutfitterTab(planet);
+    renderShipyardTab(planet);
+  }
+
+  function renderOutfitterTab(planet) {
+    if (!planet || !planet.data || !playerShip || !playerShip.data) return;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+
+    const credits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+    const hull = playerShip.data.hull;
+    const hardpointsCount = hull && Array.isArray(hull.hardpoints) ? hull.hardpoints.length : 0;
+    const mountedWeaponsCount = Array.isArray(playerShip.data.weapons) ? playerShip.data.weapons.length : 0;
+    const avail = getPlanetAvailableOutfits(planet);
+
+    const summaryEl = document.getElementById('outfitter-ship-summary');
+    if (summaryEl) {
+      const totalMass = Math.round(getShipTotalMass(playerShip));
+      summaryEl.textContent = `HP: ${mountedWeaponsCount}/${hardpointsCount} • ${totalMass.toLocaleString()} kg`;
+    }
+
+    // Left column: Available Outfits, Weapons, and Engines
+    const shopListEl = document.getElementById('outfitter-shop-list');
+    if (shopListEl) {
+      shopListEl.innerHTML = '';
+      const hasAny = avail.outfits.length > 0 || avail.weapons.length > 0 || avail.engines.length > 0;
+      if (!hasAny) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No outfits available at this location.';
+        shopListEl.appendChild(empty);
+      } else {
+        const addSectionLabel = (text) => {
+          const lbl = document.createElement('div');
+          lbl.className = 'outfit-section-label';
+          lbl.textContent = text;
+          shopListEl.appendChild(lbl);
+        };
+
+        // 1. Ship Systems (Outfits)
+        if (avail.outfits.length > 0) {
+          addSectionLabel('Ship Systems');
+          for (let i = 0; i < avail.outfits.length; i++) {
+            const spec = avail.outfits[i];
+            const ownedQty = Number((playerShip.data.outfits && playerShip.data.outfits[spec.id]) || 0);
+            const atMax = spec.maxPerShip != null && ownedQty >= spec.maxPerShip;
+            const price = Number(spec.price) || 0;
+
+            const row = document.createElement('div');
+            row.className = 'trade-row';
+            if (typeof row.setAttribute === 'function') row.setAttribute('data-outfit-id', spec.id);
+
+            const info = document.createElement('div');
+            info.className = 'trade-row-info';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'trade-good-name';
+            nameEl.textContent = spec.name;
+
+            const meta = document.createElement('div');
+            meta.className = 'trade-good-meta';
+
+            const catBadge = document.createElement('span');
+            catBadge.className = 'outfit-cat-badge';
+            catBadge.textContent = spec.category || 'System';
+
+            const priceSpan = document.createElement('span');
+            priceSpan.className = 'trade-price-tag';
+            priceSpan.textContent = `${price.toLocaleString()} cr`;
+
+            const specsSpan = document.createElement('span');
+            specsSpan.textContent = formatOutfitSpecsShort(spec);
+
+            meta.appendChild(catBadge);
+            meta.appendChild(priceSpan);
+            meta.appendChild(specsSpan);
+            info.appendChild(nameEl);
+            info.appendChild(meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'trade-row-actions';
+
+            const buyBtn = document.createElement('button');
+            buyBtn.type = 'button';
+            buyBtn.className = 'trade-btn';
+            buyBtn.textContent = atMax ? 'Installed' : 'Buy';
+            buyBtn.disabled = atMax || credits < price;
+            buyBtn.addEventListener('click', (event) => {
+              if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+              buyOutfit(planet, spec.id, 1);
+            });
+
+            actions.appendChild(buyBtn);
+            row.appendChild(info);
+            row.appendChild(actions);
+            shopListEl.appendChild(row);
+          }
+        }
+
+        // 2. Weapons
+        if (avail.weapons.length > 0) {
+          addSectionLabel('Weapons');
+          for (let i = 0; i < avail.weapons.length; i++) {
+            const w = avail.weapons[i];
+            const wRef = w._ref || WEAPONS_DATA[w.id] || w;
+            const price = Number(w.price) || 0;
+            const openHp = findOpenHardpointForWeapon(playerShip, wRef);
+            const compatible = hullHasCompatibleHardpoint(hull, wRef);
+
+            const row = document.createElement('div');
+            row.className = 'trade-row';
+            if (typeof row.setAttribute === 'function') row.setAttribute('data-weapon-id', w.id);
+
+            const info = document.createElement('div');
+            info.className = 'trade-row-info';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'trade-good-name';
+            nameEl.textContent = w.name;
+
+            const meta = document.createElement('div');
+            meta.className = 'trade-good-meta';
+
+            const catBadge = document.createElement('span');
+            catBadge.className = 'outfit-cat-badge weapon';
+            catBadge.textContent = w.isTurret ? 'Light Turret' : 'Light Fixed';
+
+            const priceSpan = document.createElement('span');
+            priceSpan.className = 'trade-price-tag';
+            priceSpan.textContent = `${price.toLocaleString()} cr`;
+
+            const specsSpan = document.createElement('span');
+            const dmg = w.damage != null ? w.damage : 0;
+            const rate = w.fireRate != null ? w.fireRate : 1;
+            const mass = w.mass != null ? w.mass : 0;
+            specsSpan.textContent = `${dmg} dmg • ${rate}/s • ${mass} kg`;
+
+            meta.appendChild(catBadge);
+            meta.appendChild(priceSpan);
+            meta.appendChild(specsSpan);
+            info.appendChild(nameEl);
+            info.appendChild(meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'trade-row-actions';
+
+            const buyBtn = document.createElement('button');
+            buyBtn.type = 'button';
+            buyBtn.className = 'trade-btn';
+            if (!compatible) {
+              buyBtn.textContent = 'Need Turret';
+              buyBtn.disabled = true;
+            } else if (!openHp) {
+              buyBtn.textContent = 'No Slot';
+              buyBtn.disabled = true;
+            } else {
+              buyBtn.textContent = 'Buy';
+              buyBtn.disabled = credits < price;
+            }
+            buyBtn.addEventListener('click', (event) => {
+              if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+              buyWeapon(planet, w.id);
+            });
+
+            actions.appendChild(buyBtn);
+            row.appendChild(info);
+            row.appendChild(actions);
+            shopListEl.appendChild(row);
+          }
+        }
+
+        // 3. Engines (Propulsion)
+        if (avail.engines.length > 0) {
+          addSectionLabel('Propulsion');
+          for (let i = 0; i < avail.engines.length; i++) {
+            const eng = avail.engines[i];
+            const isCurrent = !!(playerShip.data.engine && playerShip.data.engine.name === eng.name);
+            const swap = getEngineSwapCost(eng, playerShip);
+            const totalThrust = (eng.thrust || 0) * swap.engineCount;
+            const totalMass = (eng.mass || 0) * swap.engineCount;
+
+            const row = document.createElement('div');
+            row.className = 'trade-row';
+            if (typeof row.setAttribute === 'function') row.setAttribute('data-engine-name', eng.name);
+
+            const info = document.createElement('div');
+            info.className = 'trade-row-info';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'trade-good-name';
+            nameEl.textContent = swap.engineCount > 1
+              ? `${getEngineDisplayName(eng)} (×${swap.engineCount})`
+              : getEngineDisplayName(eng);
+
+            const meta = document.createElement('div');
+            meta.className = 'trade-good-meta';
+
+            const catBadge = document.createElement('span');
+            catBadge.className = 'outfit-cat-badge propulsion';
+            catBadge.textContent = eng.reversible ? 'Reversible' : 'Forward Only';
+
+            const priceSpan = document.createElement('span');
+            priceSpan.className = 'trade-price-tag';
+            if (isCurrent) {
+              priceSpan.textContent = `${swap.buyPrice.toLocaleString()} cr`;
+            } else if (swap.netCost >= 0) {
+              priceSpan.textContent = `Swap: ${swap.netCost.toLocaleString()} cr`;
+            } else {
+              priceSpan.textContent = `Refund: +${Math.abs(swap.netCost).toLocaleString()} cr`;
+            }
+
+            const specsSpan = document.createElement('span');
+            specsSpan.textContent = `${totalThrust} kN • ${totalMass.toLocaleString()} kg`;
+
+            meta.appendChild(catBadge);
+            meta.appendChild(priceSpan);
+            meta.appendChild(specsSpan);
+            info.appendChild(nameEl);
+            info.appendChild(meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'trade-row-actions';
+
+            const buyBtn = document.createElement('button');
+            buyBtn.type = 'button';
+            buyBtn.className = 'trade-btn';
+            buyBtn.textContent = isCurrent ? 'Installed' : 'Install';
+            buyBtn.disabled = isCurrent || credits < swap.netCost;
+            buyBtn.addEventListener('click', (event) => {
+              if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+              buyEngine(planet, eng.name);
+            });
+
+            actions.appendChild(buyBtn);
+            row.appendChild(info);
+            row.appendChild(actions);
+            shopListEl.appendChild(row);
+          }
+        }
+      }
+    }
+
+    // Right column: Currently Installed Equipment on Player Ship
+    const installedListEl = document.getElementById('outfitter-installed-list');
+    if (installedListEl) {
+      installedListEl.innerHTML = '';
+      let renderedCount = 0;
+
+      // Installed Engine
+      if (playerShip.data.engine) {
+        const eng = playerShip.data.engine;
+        const engCount = hull ? (getEngineMounts(hull).length || 1) : 1;
+        const row = document.createElement('div');
+        row.className = 'trade-row';
+
+        const info = document.createElement('div');
+        info.className = 'trade-row-info';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'trade-good-name';
+        nameEl.textContent = `${getEngineDisplayName(eng)} ×${engCount}`;
+
+        const meta = document.createElement('div');
+        meta.className = 'trade-good-meta';
+        meta.textContent = `${(eng.thrust || 0) * engCount} kN • ${((eng.mass || 0) * engCount).toLocaleString()} kg • Swap in shop`;
+
+        info.appendChild(nameEl);
+        info.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'trade-row-actions';
+        const badge = document.createElement('span');
+        badge.className = 'outfit-cat-badge propulsion';
+        badge.textContent = 'Equipped';
+        actions.appendChild(badge);
+
+        row.appendChild(info);
+        row.appendChild(actions);
+        installedListEl.appendChild(row);
+        renderedCount++;
+      }
+
+      // Installed Weapons (grouped by canonical id)
+      const weaponCounts = new Map();
+      const installedWeapons = Array.isArray(playerShip.data.weapons) ? playerShip.data.weapons : [];
+      for (let i = 0; i < installedWeapons.length; i++) {
+        const slot = installedWeapons[i];
+        if (!slot || !slot.weapon) continue;
+        const wId = getWeaponCanonicalId(slot.weapon);
+        if (!weaponCounts.has(wId)) {
+          weaponCounts.set(wId, { id: wId, weapon: slot.weapon, count: 0 });
+        }
+        weaponCounts.get(wId).count += 1;
+      }
+      for (const entry of weaponCounts.values()) {
+        const sellVal = getWeaponSellPrice(entry.weapon);
+        const totalMass = Math.round((Number(entry.weapon.mass) || 0) * entry.count);
+
+        const row = document.createElement('div');
+        row.className = 'trade-row';
+        if (typeof row.setAttribute === 'function') row.setAttribute('data-installed-weapon', entry.id);
+
+        const info = document.createElement('div');
+        info.className = 'trade-row-info';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'trade-good-name';
+        nameEl.textContent = `${entry.weapon.name} ×${entry.count}`;
+
+        const meta = document.createElement('div');
+        meta.className = 'trade-good-meta';
+        const sellSpan = document.createElement('span');
+        sellSpan.className = 'trade-price-tag';
+        sellSpan.textContent = `Sell: ${sellVal.toLocaleString()} cr`;
+        const massSpan = document.createElement('span');
+        massSpan.textContent = `${totalMass.toLocaleString()} kg`;
+        meta.appendChild(sellSpan);
+        meta.appendChild(massSpan);
+
+        info.appendChild(nameEl);
+        info.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'trade-row-actions';
+        const sellBtn = document.createElement('button');
+        sellBtn.type = 'button';
+        sellBtn.className = 'trade-btn';
+        sellBtn.textContent = 'Sell 1';
+        sellBtn.addEventListener('click', (event) => {
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+          sellWeapon(planet, entry.id);
+        });
+        actions.appendChild(sellBtn);
+
+        row.appendChild(info);
+        row.appendChild(actions);
+        installedListEl.appendChild(row);
+        renderedCount++;
+      }
+
+      // Installed System Outfits
+      const installedOutfits = (playerShip.data.outfits && typeof playerShip.data.outfits === 'object')
+        ? playerShip.data.outfits
+        : {};
+      const orderedIds = [];
+      for (let i = 0; i < OUTFIT_DISPLAY_ORDER.length; i++) {
+        const id = OUTFIT_DISPLAY_ORDER[i];
+        if ((Number(installedOutfits[id]) || 0) > 0) orderedIds.push(id);
+      }
+      const extraIds = Object.keys(installedOutfits);
+      for (let i = 0; i < extraIds.length; i++) {
+        const id = extraIds[i];
+        if ((Number(installedOutfits[id]) || 0) > 0 && !orderedIds.includes(id)) {
+          orderedIds.push(id);
+        }
+      }
+
+      for (let i = 0; i < orderedIds.length; i++) {
+        const id = orderedIds[i];
+        const qty = Number(installedOutfits[id]) || 0;
+        const spec = getOutfitByIdLocal(id);
+        if (!spec || qty <= 0) continue;
+
+        const sellVal = getOutfitSellPrice(spec);
+        const totalMass = Math.round((Number(spec.mass) || 0) * qty);
+
+        const row = document.createElement('div');
+        row.className = 'trade-row';
+        if (typeof row.setAttribute === 'function') row.setAttribute('data-installed-outfit', id);
+
+        const info = document.createElement('div');
+        info.className = 'trade-row-info';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'trade-good-name';
+        nameEl.textContent = `${spec.name} ×${qty}`;
+
+        const meta = document.createElement('div');
+        meta.className = 'trade-good-meta';
+        const sellSpan = document.createElement('span');
+        sellSpan.className = 'trade-price-tag';
+        sellSpan.textContent = `Sell: ${sellVal.toLocaleString()} cr`;
+        const massSpan = document.createElement('span');
+        massSpan.textContent = `${totalMass.toLocaleString()} kg`;
+        meta.appendChild(sellSpan);
+        meta.appendChild(massSpan);
+
+        info.appendChild(nameEl);
+        info.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'trade-row-actions';
+        const sellBtn = document.createElement('button');
+        sellBtn.type = 'button';
+        sellBtn.className = 'trade-btn';
+        sellBtn.textContent = 'Sell 1';
+        sellBtn.addEventListener('click', (event) => {
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+          sellOutfit(planet, id, 1);
+        });
+        actions.appendChild(sellBtn);
+
+        row.appendChild(info);
+        row.appendChild(actions);
+        installedListEl.appendChild(row);
+        renderedCount++;
+      }
+
+      if (renderedCount === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No outfits installed.';
+        installedListEl.appendChild(empty);
+      }
+    }
+  }
+
+  function renderShipyardTab(planet) {
+    if (!planet || !planet.data || !playerShip || !playerShip.data) return;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+
+    const credits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+    const currentHullName = playerShip.data.hull ? playerShip.data.hull.name : null;
+    const tradeIn = getShipTradeInValue(playerShip);
+    const currentCargoMass = getShipCargoMass(playerShip);
+    const availShips = getPlanetAvailableShips(planet);
+
+    const tradeInHeader = document.getElementById('shipyard-tradein-header');
+    if (tradeInHeader) {
+      tradeInHeader.textContent = `Trade-In: ${tradeIn.toLocaleString()} cr`;
+    }
+
+    if (
+      !selectedShipyardHullName ||
+      !availShips.some((h) => h && h.name === selectedShipyardHullName)
+    ) {
+      selectedShipyardHullName = (availShips.find((h) => h && h.name === currentHullName) || availShips[0] || {}).name || null;
+    }
+
+    // Left column: Shipyard catalog list
+    const listEl = document.getElementById('shipyard-list');
+    if (listEl) {
+      listEl.innerHTML = '';
+      if (availShips.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No ships available at this location.';
+        listEl.appendChild(empty);
+      } else {
+        for (let i = 0; i < availShips.length; i++) {
+          const hull = availShips[i];
+          const stockPrice = getHullStockPrice(hull);
+          const isSelected = hull.name === selectedShipyardHullName;
+          const isCurrent = hull.name === currentHullName;
+
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = isSelected ? 'shipyard-row selected' : 'shipyard-row';
+          if (typeof row.setAttribute === 'function') row.setAttribute('data-hull-name', hull.name);
+
+          const left = document.createElement('div');
+          left.className = 'shipyard-row-left';
+
+          const thumb = document.createElement('img');
+          thumb.className = 'shipyard-thumb';
+          thumb.src = hull.img || '';
+          thumb.alt = hull.name;
+
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+
+          const nameEl = document.createElement('div');
+          nameEl.className = 'trade-good-name';
+          nameEl.textContent = hull.name;
+
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+          const classSpan = document.createElement('span');
+          classSpan.textContent = hull.hullClass || 'Ship';
+          meta.appendChild(classSpan);
+          if (isCurrent) {
+            const curBadge = document.createElement('span');
+            curBadge.className = 'shipyard-current-badge';
+            curBadge.textContent = 'Current';
+            meta.appendChild(curBadge);
+          }
+
+          info.appendChild(nameEl);
+          info.appendChild(meta);
+          left.appendChild(thumb);
+          left.appendChild(info);
+
+          const priceSpan = document.createElement('span');
+          priceSpan.className = 'trade-price-tag';
+          priceSpan.textContent = `${stockPrice.toLocaleString()} cr`;
+
+          row.appendChild(left);
+          row.appendChild(priceSpan);
+          row.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            selectedShipyardHullName = hull.name;
+            renderShipyardTab(planet);
+          });
+          listEl.appendChild(row);
+        }
+      }
+    }
+
+    // Right column: Selected ship specs & Buy button
+    const detailEl = document.getElementById('shipyard-detail');
+    if (detailEl) {
+      detailEl.innerHTML = '';
+      const selectedHull = availShips.find((h) => h && h.name === selectedShipyardHullName);
+      if (!selectedHull) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'Select a ship to view specifications.';
+        detailEl.appendChild(empty);
+        return;
+      }
+
+      const stock = getHullStockStats(selectedHull);
+      const netCost = stock.stockPrice - tradeIn;
+      const newCargoCap = selectedHull.cargoCapacity != null ? Number(selectedHull.cargoCapacity) : 0;
+      const cargoOverflow = currentCargoMass > newCargoCap;
+      const canAfford = credits >= netCost;
+      const isCurrent = selectedHull.name === currentHullName;
+
+      // Hero card
+      const hero = document.createElement('div');
+      hero.className = 'shipyard-detail-hero';
+
+      const heroImg = document.createElement('img');
+      heroImg.className = 'shipyard-hero-img';
+      heroImg.src = selectedHull.img || '';
+      heroImg.alt = selectedHull.name;
+
+      const heroMeta = document.createElement('div');
+      heroMeta.className = 'shipyard-hero-meta';
+
+      const heroName = document.createElement('div');
+      heroName.className = 'shipyard-hero-name';
+      heroName.textContent = selectedHull.name;
+      if (isCurrent) {
+        const badge = document.createElement('span');
+        badge.className = 'shipyard-current-badge';
+        badge.textContent = 'Current Hull';
+        heroName.appendChild(badge);
+      }
+
+      const heroClass = document.createElement('div');
+      heroClass.className = 'shipyard-hero-class';
+      heroClass.textContent = selectedHull.hullClass || 'Ship';
+
+      const heroSub = document.createElement('div');
+      heroSub.className = 'shipyard-hero-sub';
+      heroSub.textContent = `Hardpoints: ${formatHullHardpointsSummary(selectedHull)} • Engines: ${stock.engineCount}×`;
+
+      heroMeta.appendChild(heroName);
+      heroMeta.appendChild(heroClass);
+      heroMeta.appendChild(heroSub);
+      hero.appendChild(heroImg);
+      hero.appendChild(heroMeta);
+      detailEl.appendChild(hero);
+
+      // Stats grid
+      const grid = document.createElement('div');
+      grid.className = 'shipyard-stats-grid';
+      const addStat = (label, val, warn = false) => {
+        const cell = document.createElement('div');
+        cell.className = 'shipyard-stat-cell';
+        const l = document.createElement('span');
+        l.className = 'shipyard-stat-label';
+        l.textContent = label;
+        const v = document.createElement('span');
+        v.className = warn ? 'shipyard-stat-val warn' : 'shipyard-stat-val';
+        v.textContent = val;
+        cell.appendChild(l);
+        cell.appendChild(v);
+        grid.appendChild(cell);
+      };
+
+      addStat('Hull / Stock Mass', `${selectedHull.mass.toLocaleString()} / ${Math.round(stock.totalMass).toLocaleString()} kg`);
+      addStat('Cargo Capacity', `${newCargoCap.toLocaleString()} kg`, cargoOverflow);
+      addStat('Armor / Shields', `${selectedHull.armor != null ? selectedHull.armor : 10} / ${stock.maxShield} kJ`);
+      addStat('Speed / Accel', `${Math.round(stock.maxSpeed)} px/s • ${stock.accel.toFixed(1)}`);
+      addStat('Power Gen / Cap', `${stock.energyGeneration} W / ${Math.round(stock.maxEnergy / 1000)} kJ`);
+      addStat('Jump Capability', stock.hasJumpDrive ? `Yes (${stock.maxJumpFuel} fuel)` : 'No Jump Drive');
+      detailEl.appendChild(grid);
+
+      // Stock outfits summary
+      const stockBox = document.createElement('div');
+      stockBox.className = 'shipyard-stock-outfits';
+      const stockParts = [];
+      if (stock.engine) {
+        stockParts.push(`${stock.engineCount}× ${getEngineDisplayName(stock.engine)}`);
+      }
+      const wCounts = new Map();
+      for (let i = 0; i < stock.weapons.length; i++) {
+        const wName = stock.weapons[i] && stock.weapons[i].weapon ? stock.weapons[i].weapon.name : null;
+        if (wName) wCounts.set(wName, (wCounts.get(wName) || 0) + 1);
+      }
+      for (const [wName, cnt] of wCounts.entries()) {
+        stockParts.push(`${cnt}× ${wName}`);
+      }
+      for (let i = 0; i < OUTFIT_DISPLAY_ORDER.length; i++) {
+        const id = OUTFIT_DISPLAY_ORDER[i];
+        const qty = Number(stock.outfits[id]) || 0;
+        const spec = getOutfitByIdLocal(id);
+        if (spec && qty > 0) {
+          stockParts.push(qty > 1 ? `${qty}× ${spec.name}` : spec.name);
+        }
+      }
+      const strongLbl = document.createElement('strong');
+      strongLbl.textContent = 'Stock Loadout: ';
+      stockBox.appendChild(strongLbl);
+      const stockText = document.createElement('span');
+      stockText.textContent = stockParts.join(', ');
+      stockBox.appendChild(stockText);
+      detailEl.appendChild(stockBox);
+
+      // Pricing & Trade-in box
+      const pricingBox = document.createElement('div');
+      pricingBox.className = 'shipyard-pricing-box';
+
+      const addPriceLine = (label, valueText, isTotal = false, valueClass = '') => {
+        const line = document.createElement('div');
+        line.className = isTotal ? 'shipyard-price-line total' : 'shipyard-price-line';
+        const l = document.createElement('span');
+        l.textContent = label;
+        const v = document.createElement('span');
+        if (valueClass) v.className = valueClass;
+        v.textContent = valueText;
+        line.appendChild(l);
+        line.appendChild(v);
+        pricingBox.appendChild(line);
+      };
+
+      addPriceLine(`${selectedHull.name} (Stock)`, `${stock.stockPrice.toLocaleString()} cr`);
+      addPriceLine(`Trade-In (${currentHullName || 'Current Ship'})`, `-${tradeIn.toLocaleString()} cr`, false, 'profit-pos');
+      if (netCost >= 0) {
+        addPriceLine('Net Cost', `${netCost.toLocaleString()} cr`, true, canAfford ? 'trade-price-tag' : 'profit-neg');
+      } else {
+        addPriceLine('Net Credit Refund', `+${Math.abs(netCost).toLocaleString()} cr`, true, 'profit-pos');
+      }
+      detailEl.appendChild(pricingBox);
+
+      // Buy bar
+      const buyBar = document.createElement('div');
+      buyBar.className = 'shipyard-buy-bar';
+
+      const warnEl = document.createElement('span');
+      warnEl.className = 'shipyard-buy-warning';
+      if (cargoOverflow) {
+        warnEl.textContent = `Cargo (${Math.round(currentCargoMass)} kg) exceeds ${newCargoCap} kg hold.`;
+      } else if (!canAfford) {
+        warnEl.textContent = `Need ${(netCost - credits).toLocaleString()} more credits.`;
+      } else {
+        warnEl.textContent = '';
+      }
+
+      const buyBtn = document.createElement('button');
+      buyBtn.id = 'shipyard-buy-btn';
+      buyBtn.type = 'button';
+      buyBtn.className = 'btn-buy-ship';
+      buyBtn.textContent = `Buy ${selectedHull.name}`;
+      buyBtn.disabled = cargoOverflow || !canAfford;
+      buyBtn.addEventListener('click', (event) => {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        buyShip(planet, selectedHull.name);
+      });
+
+      buyBar.appendChild(warnEl);
+      buyBar.appendChild(buyBtn);
+      detailEl.appendChild(buyBar);
+    }
   }
 
   function landOnPlanet(planet) {
@@ -6037,6 +7306,7 @@ function setup() {
       }
     }
 
+    selectedShipyardHullName = null;
     setPlanetTab('overview');
     renderPlanetModal();
 
@@ -7320,6 +8590,22 @@ function setup() {
     });
   }
 
+  const planetTabOutfitterBtn = document.getElementById('planet-tab-outfitter');
+  if (planetTabOutfitterBtn) {
+    planetTabOutfitterBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPlanetTab('outfitter');
+    });
+  }
+
+  const planetTabShipyardBtn = document.getElementById('planet-tab-shipyard');
+  if (planetTabShipyardBtn) {
+    planetTabShipyardBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPlanetTab('shipyard');
+    });
+  }
+
   const planetModal = document.getElementById('planet-modal');
   if (planetModal) {
     planetModal.addEventListener('click', (event) => {
@@ -7596,6 +8882,26 @@ function setup() {
     window.sellCargo = sellCargo;
     window.refuelShip = refuelShip;
     window.renderPlanetModal = renderPlanetModal;
+    window.renderOutfitterTab = renderOutfitterTab;
+    window.renderShipyardTab = renderShipyardTab;
+    window.getPlanetAvailableOutfits = getPlanetAvailableOutfits;
+    window.getPlanetAvailableShips = getPlanetAvailableShips;
+    window.OUTFIT_SELL_RATIO = OUTFIT_SELL_RATIO;
+    window.SHIP_TRADE_IN_RATIO = SHIP_TRADE_IN_RATIO;
+    window.getOutfitSellPrice = getOutfitSellPrice;
+    window.getWeaponSellPrice = getWeaponSellPrice;
+    window.getEngineSwapCost = getEngineSwapCost;
+    window.getShipTotalValue = getShipTotalValue;
+    window.getShipTradeInValue = getShipTradeInValue;
+    window.getHullStockStats = getHullStockStats;
+    window.getHullStockPrice = getHullStockPrice;
+    window.getStockWeaponsForHull = getStockWeaponsForHull;
+    window.buyOutfit = buyOutfit;
+    window.sellOutfit = sellOutfit;
+    window.buyWeapon = buyWeapon;
+    window.sellWeapon = sellWeapon;
+    window.buyEngine = buyEngine;
+    window.buyShip = buyShip;
     window.getShipCargoMass = getShipCargoMass;
     window.getShipCargoCapacity = getShipCargoCapacity;
     window.getShipCargoEntries = getShipCargoEntries;
