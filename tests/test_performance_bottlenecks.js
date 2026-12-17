@@ -507,6 +507,30 @@ function runTests() {
     console.log(`  NPC update phase scaled    ${npcRatio.toFixed(1)}x`);
   }
 
+  // Verify peaceful factions with no hostiles present perform ZERO findNearestHostile scans
+  const greenPaint = W.FACTION_PAINTS.find((p) => p.name === 'Green');
+  const goldPaint = W.FACTION_PAINTS.find((p) => p.name === 'Gold');
+  W.setFactionRelation('Green', 'Gold', 60, 'allies');
+  W.ships.length = 0;
+  projectiles.length = 0;
+  W.isGodMode = true;
+  W.spawnNpcShips(150, { paint: greenPaint });
+  W.spawnNpcShips(150, { paint: goldPaint });
+  W.resetPerfStats();
+  W.setPerfProfiling(true);
+  for (let f = 0; f < 10; f++) {
+    simNow += 16.6667;
+    W.gameLoop(1);
+  }
+  const peacefulStats = W.getPerfStats();
+  W.setPerfProfiling(false);
+  assert.strictEqual(
+    peacefulStats.countersTotal.nearestHostileCalls,
+    0,
+    `300 peaceful ships with no hostiles present must perform 0 findNearestHostile scans, got ${peacefulStats.countersTotal.nearestHostileCalls}`
+  );
+  console.log(`✓ Peaceful-system regression check: 300 ships with no hostiles performed 0 findNearestHostile scans (${peacefulStats.phases.totalFrame.avgMs.toFixed(3)} ms/frame)`);
+
   // Verify resetPerfStats zeroes counters cleanly
   W.resetPerfStats();
   const cleared = W.getPerfStats();

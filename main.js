@@ -4181,46 +4181,83 @@ function setup() {
     }
   }
 
-  function findNearestHostile(ship, allCombatants, includeDisabled = true) {
-    if (!ship || !ship.data) return null;
+  function findNearestHostile(ship, allCombatants, includeDisabled = true, factionEntry = null) {
+    if (!ship || !ship.data || !ship.sprite) return null;
     if (perfProfilingEnabled) {
       perfState.counters.nearestHostileCalls++;
-      perfState.counters.nearestHostileScans += allCombatants ? allCombatants.length : 0;
     }
     const originX = playerShip && playerShip.sprite ? playerShip.sprite.x : GAME_WIDTH / 2;
     const originY = playerShip && playerShip.sprite ? playerShip.sprite.y : GAME_HEIGHT / 2;
-    let nearestTarget = null;
-    let nearestDistSq = Infinity;
+    const sx = ship.sprite.x;
+    const sy = ship.sprite.y;
+    let nearestActive = null;
+    let nearestActiveDistSq = Infinity;
+    let nearestDisabled = null;
+    let nearestDisabledDistSq = Infinity;
 
-    // First pass: active hostile ships (not disabled, not destroyed)
-    for (let i = 0; i < allCombatants.length; i++) {
-      const cand = allCombatants[i];
-      if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed || cand.data.isDisabled) continue;
-      if (!areShipsHostile(ship, cand)) continue;
-
-      const distSq = getShortestWrappedDistSq(ship.sprite.x, ship.sprite.y, cand.sprite.x, cand.sprite.y, originX, originY);
-      if (distSq < nearestDistSq) {
-        nearestDistSq = distSq;
-        nearestTarget = cand;
+    const considerCandidate = (cand) => {
+      const distSq = getShortestWrappedDistSq(sx, sy, cand.sprite.x, cand.sprite.y, originX, originY);
+      if (cand.data.isDisabled) {
+        if (includeDisabled && distSq < nearestDisabledDistSq) {
+          nearestDisabledDistSq = distSq;
+          nearestDisabled = cand;
+        }
+      } else if (distSq < nearestActiveDistSq) {
+        nearestActiveDistSq = distSq;
+        nearestActive = cand;
       }
-    }
+    };
 
-    // Second pass: if no active enemies, check disabled hostiles (when allowed)
-    if (!nearestTarget && includeDisabled) {
-      for (let i = 0; i < allCombatants.length; i++) {
-        const cand = allCombatants[i];
-        if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed) continue;
-        if (!areShipsHostile(ship, cand)) continue;
-
-        const distSq = getShortestWrappedDistSq(ship.sprite.x, ship.sprite.y, cand.sprite.x, cand.sprite.y, originX, originY);
-        if (distSq < nearestDistSq) {
-          nearestDistSq = distSq;
-          nearestTarget = cand;
+    // Fast path: use per-frame hostile-faction buckets when provided for an NPC ship
+    if (factionEntry && ship !== playerShip) {
+      let scanned = 0;
+      const hostileArrays = factionEntry.hostileNpcArrays;
+      for (let a = 0; a < hostileArrays.length; a++) {
+        const arr = hostileArrays[a];
+        scanned += arr.length;
+        for (let i = 0; i < arr.length; i++) {
+          const cand = arr[i];
+          if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed) continue;
+          if (!includeDisabled && cand.data.isDisabled) continue;
+          considerCandidate(cand);
         }
       }
+
+      if ((factionEntry.factionHostileToPlayer || ship.data.hostileToPlayer) && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
+        scanned++;
+        if ((includeDisabled || !playerShip.data.isDisabled) && areShipsHostile(ship, playerShip)) {
+          considerCandidate(playerShip);
+        }
+      }
+
+      const lastAtk = ship.data.lastAttacker;
+      if (lastAtk && lastAtk !== ship && lastAtk !== playerShip && lastAtk.sprite && lastAtk.data && !lastAtk.data.isDestroyed) {
+        scanned++;
+        if ((includeDisabled || !lastAtk.data.isDisabled) && areShipsHostile(ship, lastAtk)) {
+          considerCandidate(lastAtk);
+        }
+      }
+
+      if (perfProfilingEnabled) {
+        perfState.counters.nearestHostileScans += scanned;
+      }
+      return nearestActive || (includeDisabled ? nearestDisabled : null);
     }
 
-    return nearestTarget;
+    // General single-pass fallback (e.g., player X-key targeting or standalone calls)
+    if (!allCombatants) return null;
+    if (perfProfilingEnabled) {
+      perfState.counters.nearestHostileScans += allCombatants.length;
+    }
+    for (let i = 0; i < allCombatants.length; i++) {
+      const cand = allCombatants[i];
+      if (!cand || cand === ship || !cand.data || !cand.sprite || cand.data.isDestroyed) continue;
+      if (!includeDisabled && cand.data.isDisabled) continue;
+      if (!areShipsHostile(ship, cand)) continue;
+      considerCandidate(cand);
+    }
+
+    return nearestActive || (includeDisabled ? nearestDisabled : null);
   }
 
   function getStrategyDisplayName(strategy, subState) {
@@ -4388,7 +4425,7 @@ function setup() {
     }
   }
 
-  function updateNpcCombat(ship, delta, dt, allCombatants, shipByIdMap = null) {
+  function updateNpcCombat(ship, delta, dt, allCombatants, shipByIdMap = null, factionEntry = null) {
     if (!ship || !ship.data || !ship.sprite || ship.data.isDestroyed) return;
     const shipData = ship.data;
     const shipSprite = ship.sprite;
@@ -4470,7 +4507,7 @@ function setup() {
           shipData.retreatShieldsRecovered = false;
           shipData.justRendezvoused = true;
           shipData.aiState = 'COMBAT';
-          shipData.combatTarget = findNearestHostile(ship, allCombatants);
+          shipData.combatTarget = findNearestHostile(ship, allCombatants, true, factionEntry);
           if (!shipData.combatStrategy) {
             shipData.combatStrategy = getRandomCombatStrategy();
           }
@@ -4564,7 +4601,7 @@ function setup() {
           shipData.isEnergyRetreating = false;
           shipData.retreatShieldsRecovered = false;
           shipData.aiState = 'COMBAT';
-          shipData.combatTarget = findNearestHostile(ship, allCombatants);
+          shipData.combatTarget = findNearestHostile(ship, allCombatants, true, factionEntry);
         } else {
           shipData.aiState = 'RETREAT';
           shipData.strategySubState = 'FLEEING';
@@ -4622,14 +4659,14 @@ function setup() {
     // Acquire or re-validate hostile target
     let target = shipData.combatTarget;
     if (!target || !target.sprite || !target.data || target.data.isDestroyed || !areShipsHostile(ship, target)) {
-      target = findNearestHostile(ship, allCombatants);
+      target = findNearestHostile(ship, allCombatants, true, factionEntry);
       shipData.combatTarget = target;
     } else {
       // Independent memoryless Poisson check (expected average ~1/minute per ship):
       // randomly re-evaluate and switch to the nearest non-disabled hostile ship.
       const retargetProb = getCombatRetargetProbability(delta);
       if (retargetProb > 0 && Math.random() < retargetProb) {
-        const nearestActive = findNearestHostile(ship, allCombatants, false);
+        const nearestActive = findNearestHostile(ship, allCombatants, false, factionEntry);
         if (nearestActive) {
           target = nearestActive;
           shipData.combatTarget = target;
@@ -8846,6 +8883,24 @@ function setup() {
   const collisionBucketPool = [];
   const collisionSeamShips = [];
   const activeShipsById = new Map();
+  const activeShipsByFaction = new Map();
+  const factionBucketPool = [];
+  const factionHostileIndex = new Map();
+
+  function shipHasPotentialHostiles(ship, factionEntry) {
+    if (!ship || !ship.data) return false;
+    if (ship === playerShip) return true;
+    if (factionEntry && factionEntry.hasAnyFactionHostile) return true;
+    if (ship.data.hostileToPlayer && !isGodMode && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
+      return true;
+    }
+    const lastAtk = ship.data.lastAttacker;
+    if (lastAtk && lastAtk !== ship && lastAtk.sprite && lastAtk.data && !lastAtk.data.isDestroyed) {
+      return true;
+    }
+    return false;
+  }
+
   let currentGameFrame = 0;
   let collisionGridBuiltFrame = -1;
   let lastCollisionGridInfo = null;
@@ -9196,13 +9251,69 @@ function setup() {
       tMark = tNow;
     }
 
-    // Build O(1) active ship lookup map by ID for stored leader resolution this frame
+    // Build O(1) active ship lookup map by ID and per-faction hostile buckets once per frame
     activeShipsById.clear();
+    for (const arr of activeShipsByFaction.values()) {
+      arr.length = 0;
+      factionBucketPool.push(arr);
+    }
+    activeShipsByFaction.clear();
+    factionHostileIndex.clear();
+
     for (let i = 0; i < allShips.length; i++) {
       const s = allShips[i];
-      if (s && s.data && !s.data.isDestroyed) {
-        activeShipsById.set(s.data.id, s);
+      if (!s || !s.data || s.data.isDestroyed) continue;
+      activeShipsById.set(s.data.id, s);
+      if (s !== playerShip) {
+        const fname = getShipFactionName(s);
+        if (fname) {
+          let arr = activeShipsByFaction.get(fname);
+          if (!arr) {
+            arr = factionBucketPool.length > 0 ? factionBucketPool.pop() : [];
+            activeShipsByFaction.set(fname, arr);
+          }
+          arr.push(s);
+        }
       }
+    }
+
+    const playerAliveAndTargetable = !!(
+      playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed && !isGodMode
+    );
+    const playerFactionForFrame = playerAliveAndTargetable ? getShipFactionName(playerShip) : null;
+    const presentFactions = Array.from(activeShipsByFaction.keys());
+    for (let fi = 0; fi < presentFactions.length; fi++) {
+      const factionA = presentFactions[fi];
+      const hostileNpcArrays = [];
+      for (let fj = 0; fj < presentFactions.length; fj++) {
+        if (fi === fj) continue;
+        const factionB = presentFactions[fj];
+        const rel = getLiveFactionRelation(factionA, factionB);
+        if (rel && rel.status === 'war') {
+          hostileNpcArrays.push(activeShipsByFaction.get(factionB));
+        }
+      }
+      let factionHostileToPlayer = false;
+      if (playerAliveAndTargetable) {
+        if (systemHostileFactions.has(factionA)) {
+          factionHostileToPlayer = true;
+        } else {
+          const pRel = getLiveFactionRelation('Player', factionA);
+          if (pRel && (pRel.status === 'wanted' || pRel.status === 'hunted')) {
+            factionHostileToPlayer = true;
+          } else if (playerFactionForFrame && playerFactionForFrame !== factionA) {
+            const wRel = getLiveFactionRelation(factionA, playerFactionForFrame);
+            if (wRel && wRel.status === 'war') {
+              factionHostileToPlayer = true;
+            }
+          }
+        }
+      }
+      factionHostileIndex.set(factionA, {
+        hostileNpcArrays,
+        factionHostileToPlayer,
+        hasAnyFactionHostile: hostileNpcArrays.length > 0 || factionHostileToPlayer,
+      });
     }
 
     for (let i = ships.length - 1; i >= 0; i--) {
@@ -9242,13 +9353,15 @@ function setup() {
 
       // Dynamic diplomacy-driven combat: ships engage automatically when hostile targets exist
       // (factions at war, provoked ships/factions, or hostile player standing) or while retreating.
+      const shipFaction = getShipFactionName(ship);
+      const factionEntry = shipFaction ? (factionHostileIndex.get(shipFaction) || null) : null;
       let activeTarget = shipData.combatTarget;
       if (activeTarget && (!activeTarget.sprite || !activeTarget.data || activeTarget.data.isDestroyed || !areShipsHostile(ship, activeTarget))) {
         activeTarget = null;
         shipData.combatTarget = null;
       }
-      if (!activeTarget && !shipData.isRetreating) {
-        activeTarget = findNearestHostile(ship, allShips);
+      if (!activeTarget && !shipData.isRetreating && shipHasPotentialHostiles(ship, factionEntry)) {
+        activeTarget = findNearestHostile(ship, allShips, true, factionEntry);
         if (activeTarget) {
           shipData.combatTarget = activeTarget;
         }
@@ -9259,7 +9372,7 @@ function setup() {
         if (!shipData.combatStrategy) {
           shipData.combatStrategy = getRandomCombatStrategy();
         }
-        updateNpcCombat(ship, delta, delta * (60 / 1000), allShips, activeShipsById);
+        updateNpcCombat(ship, delta, delta * (60 / 1000), allShips, activeShipsById, factionEntry);
         continue;
       }
 
