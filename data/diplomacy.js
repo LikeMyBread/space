@@ -334,6 +334,39 @@
     };
   }
 
+  /**
+   * Updates all of the Player's diplomatic relationships to match those of `factionName`:
+   * - Sets ('Player', factionName) to 100 with 'member' standing.
+   * - For every other faction, sets ('Player', other) score to match (factionName, other).score
+   *   with the corresponding non-member player standing.
+   */
+  function syncPlayerDiplomacyWithFaction(state, factionName) {
+    if (!state || !factionName) return null;
+    const targetKey = resolveEntityKey(state, factionName);
+    if (!targetKey || targetKey === PLAYER_DIPLOMACY_ID || !state[targetKey]) return null;
+
+    const updated = {};
+    updated[targetKey] = setFactionRelation(
+      state,
+      PLAYER_DIPLOMACY_ID,
+      targetKey,
+      DIPLOMACY_MAX_SCORE,
+      PLAYER_STANDING.MEMBER
+    );
+
+    const keys = Object.keys(state);
+    for (let i = 0; i < keys.length; i++) {
+      const otherKey = keys[i];
+      if (otherKey === PLAYER_DIPLOMACY_ID || otherKey === targetKey) continue;
+      const factionRel = getFactionRelation(state, targetKey, otherKey);
+      const copiedScore = factionRel ? factionRel.score : 0;
+      const standing = getPlayerStandingForScore(copiedScore, false);
+      updated[otherKey] = setFactionRelation(state, PLAYER_DIPLOMACY_ID, otherKey, copiedScore, standing);
+    }
+
+    return updated;
+  }
+
   function setFactionRelation(state, factionA, factionB, score, status) {
     if (!state) return null;
     const nameA = resolveEntityKey(state, factionA);
@@ -394,5 +427,6 @@
     getWarringFactions,
     setFactionRelation,
     applyPlayerReputationChange,
+    syncPlayerDiplomacyWithFaction,
   };
 });

@@ -777,6 +777,7 @@ async function runTests() {
         hullName: 'Anvil',
         paintName: 'Blue',
         systemId: remoteSys.id,
+        shield: 30,
         worldX: -180 + (i % 5) * 40,
         worldY: -80 + Math.floor(i / 5) * 160,
       }));
@@ -785,6 +786,7 @@ async function runTests() {
         hullName: 'Anvil',
         paintName: 'Red',
         systemId: remoteSys.id,
+        shield: 30,
         worldX: 180 - (i % 5) * 40,
         worldY: -80 + Math.floor(i / 5) * 160,
       }));

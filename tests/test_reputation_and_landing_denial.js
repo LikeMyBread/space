@@ -602,6 +602,19 @@ async function runTests() {
     assert.strictEqual(W.attemptLanding(), true, 'Restoring reputation to 0 must restore landing permission');
     W.departPlanet();
 
+    // Joining Orange (Corsair Raiders, -70 with Gold) syncs Player-Gold to -70 and denies landing in Spice!
+    W.setPlayerFactionByPaint(orangePaint);
+    assert.strictEqual(W.getFactionRelation('Player', 'Gold').score, -70, 'Joining Orange must sync Player-Gold to -70');
+    assert.strictEqual(W.canShipLandOnPlanet(W.playerShip, sugarPlanet, W.currentSystemId).allowed, false, 'Gold planet must deny Orange-faction player');
+    assert.strictEqual(W.attemptLanding(), false, 'attemptLanding must fail after joining faction hostile to governing Gold');
+
+    // Joining Blue (+55 with Gold) syncs Player-Gold to +55 and restores landing in Spice!
+    W.setPlayerFactionByPaint(bluePaint);
+    assert.strictEqual(W.getFactionRelation('Player', 'Gold').score, 55, 'Joining Blue must sync Player-Gold to +55');
+    assert.strictEqual(W.attemptLanding(), true, 'Joining Blue (+55 with Gold) must restore landing permission in Spice');
+    W.departPlanet();
+    W.setPlayerFactionByPaint(NEUTRAL_PAINT);
+
     console.log('✓ 4. Planets governed by factions with negative opinion refuse player landing clearance (and allow again at >= 0)');
   }
 

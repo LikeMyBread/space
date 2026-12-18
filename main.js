@@ -3567,6 +3567,20 @@ function setup() {
         }
         return { targetFaction, delta: d, previousScore: prev ? prev.score : 0, newRelation, warSpillovers };
       };
+  const syncPlayerDiplomacyWithFactionFn = typeof globalThis.syncPlayerDiplomacyWithFaction === 'function'
+    ? globalThis.syncPlayerDiplomacyWithFaction
+    : (state, factionName) => {
+        if (!state || !factionName || factionName === 'Player' || !state[factionName]) return null;
+        const updated = {};
+        updated[factionName] = setRelationFn(state, 'Player', factionName, 100, 'member');
+        for (const otherKey of Object.keys(state)) {
+          if (otherKey === 'Player' || otherKey === factionName) continue;
+          const fRel = getRelationFn(state, factionName, otherKey);
+          const score = fRel ? fRel.score : 0;
+          updated[otherKey] = setRelationFn(state, 'Player', otherKey, score, getPlayerStandingForScoreFn(score, false));
+        }
+        return updated;
+      };
 
   const diplomacyState = createDiplomacyFn(FACTION_PAINTS);
   const systemHostileFactions = new Set();
@@ -8674,12 +8688,11 @@ function setup() {
       }
     }
 
-    // Selecting a faction color joins that faction (Member standing)
+    // Selecting a faction color joins that faction (Member standing) and updates
+    // all of the player's diplomatic relationships to match the joined faction's relations.
     if (nextFaction) {
       systemHostileFactions.delete(nextFaction);
-      const curRel = getLiveFactionRelation('Player', nextFaction);
-      const nextScore = Math.max(curRel ? curRel.score : 0, 75);
-      setLiveFactionRelation('Player', nextFaction, nextScore, 'member');
+      syncPlayerDiplomacyWithFactionFn(diplomacyState, nextFaction);
       for (let i = 0; i < ships.length; i++) {
         const s = ships[i];
         if (s && s.data && getShipFactionName(s) === nextFaction) {

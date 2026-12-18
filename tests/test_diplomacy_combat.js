@@ -294,8 +294,8 @@ global.window.loadSystem('pepper', 'spice');
 assert.strictEqual(global.window.systemHostileFactions.size, 0, 'System-local hostile factions must clear on system transition');
 console.log('✓ System transition clears system-local provocation');
 
-// --- 5. Selecting a faction paint joins that faction (and Neutral leaves it) ---
-console.log('5. Testing faction membership via #paint-select customization menu...');
+// --- 5. Selecting a faction paint joins that faction (syncing diplomacy) and Neutral leaves it ---
+console.log('5. Testing faction membership & diplomacy sync via #paint-select customization menu...');
 ships.length = 0;
 paintSelect.value = 'Blue';
 paintSelect.dispatch('change');
@@ -303,24 +303,57 @@ paintSelect.dispatch('change');
 assert.strictEqual(playerShip.data.paint.name, 'Blue', 'Player paint must update to Blue');
 const blueRel = global.window.getFactionRelation('Player', 'Blue');
 assert.strictEqual(blueRel.status, 'member', 'Choosing Blue paint must join Cobalt Federation (Member standing in Diplomacy)');
+assert.strictEqual(blueRel.score, 100, 'Joining Blue must set Player-Blue score to 100');
 
-const newRed = buildShip(null, null, paintOf('Red')); // Red is at war with Blue
-const newCyan = buildShip(null, null, paintOf('Cyan')); // Cyan is allied with Blue
-const newBlue = buildShip(null, null, paintOf('Blue')); // Same faction as player
+// Every other faction's player relationship must match Blue's live diplomatic relationship
+for (const fp of paintsMod.FACTION_PAINTS) {
+  if (fp.name === 'Blue') continue;
+  const expectedScore = global.window.getFactionRelation('Blue', fp.name).score;
+  const expectedStanding = diplomacyMod.getPlayerStandingForScore(expectedScore, false);
+  const actual = global.window.getFactionRelation('Player', fp.name);
+  assert.strictEqual(
+    actual.score,
+    expectedScore,
+    `Joining Blue must sync Player-${fp.name} score to Blue-${fp.name} (${expectedScore}), got ${actual.score}`
+  );
+  assert.strictEqual(
+    actual.status,
+    expectedStanding,
+    `Joining Blue must sync Player-${fp.name} standing to ${expectedStanding}, got ${actual.status}`
+  );
+}
+
+const newRed = buildShip(null, null, paintOf('Red')); // Red is at war with Blue (-75)
+const newCyan = buildShip(null, null, paintOf('Cyan')); // Cyan is allied with Blue (+80)
+const newBlue = buildShip(null, null, paintOf('Blue')); // Same faction as player (+100)
 ships.push(newRed, newCyan, newBlue);
 
 assert.strictEqual(areShipsHostile(newRed, playerShip), true, 'Red (at war with Blue) must be hostile to Blue-faction player');
 assert.strictEqual(areShipsHostile(newCyan, playerShip), false, 'Cyan (allied with Blue) must be friendly to Blue-faction player');
 assert.strictEqual(areShipsHostile(newBlue, playerShip), false, 'Blue (same faction) must be friendly to Blue-faction player');
 
-// Switching back to Neutral leaves the faction
+// Switching directly to Red clears Blue Member standing and adopts Red's diplomatic relationships
+paintSelect.value = 'Red';
+paintSelect.dispatch('change');
+assert.strictEqual(playerShip.data.paint.name, 'Red', 'Player paint must update to Red');
+assert.strictEqual(global.window.getFactionRelation('Player', 'Red').status, 'member');
+assert.strictEqual(global.window.getFactionRelation('Player', 'Red').score, 100);
+assert.strictEqual(global.window.getFactionRelation('Player', 'Blue').score, -75, 'Joining Red must set Player-Blue to -75');
+assert.strictEqual(global.window.getFactionRelation('Player', 'Blue').status, 'hunted', 'Joining Red must set Player-Blue to Hunted');
+assert.strictEqual(global.window.getFactionRelation('Player', 'Purple').score, 65, 'Joining Red must set Player-Purple to +65');
+assert.strictEqual(areShipsHostile(newRed, playerShip), false, 'Red must be friendly after joining Red');
+assert.strictEqual(areShipsHostile(newBlue, playerShip), true, 'Blue must be hostile after joining Red');
+
+// Switching back to Neutral leaves the faction (clears Member standing, keeps synced diplomacy scores)
 paintSelect.value = 'Neutral';
 paintSelect.dispatch('change');
 assert.strictEqual(playerShip.data.paint.name, 'Neutral', 'Player can switch back to Neutral paint');
-const blueRelAfter = global.window.getFactionRelation('Player', 'Blue');
-assert.notStrictEqual(blueRelAfter.status, 'member', 'Switching to Neutral must clear Blue Member standing');
-assert.strictEqual(areShipsHostile(newRed, playerShip), false, 'Red must no longer be hostile once player returns to Neutral');
-console.log('✓ Paint menu cleanly joins factions (updating diplomacy & war hostility) and returns to Neutral');
+const redRelAfter = global.window.getFactionRelation('Player', 'Red');
+assert.notStrictEqual(redRelAfter.status, 'member', 'Switching to Neutral must clear Red Member standing');
+assert.strictEqual(redRelAfter.status, 'hero', 'Leaving Red at +100 converts Member standing to Hero');
+assert.strictEqual(global.window.getFactionRelation('Player', 'Blue').score, -75, 'Leaving faction keeps updated diplomatic scores');
+assert.strictEqual(areShipsHostile(newBlue, playerShip), true, 'Blue remains hostile at -75 Hunted even after returning to Neutral');
+console.log('✓ Paint menu joins factions (syncing all player diplomacy to match joined faction) and cleanly returns to Neutral');
 
 console.log('\nALL DIPLOMACY COMBAT, NEUTRAL PAINT & PROVOCATION TESTS PASSED! ⚔️🛡️');
 process.exit(0);
