@@ -535,9 +535,15 @@ async function runTests() {
     assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -2, 'Second repair same day must not grant Blue rep again');
     assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1, 'Second repair same day must not penalize Red again');
 
-    // Advancing to the next galactic day allows reputation actions against this ship to count again
+    // Advancing to the next galactic day clears the daily reputation action log so actions against this ship count again
+    assert(
+      W.dailyPlayerRepLog.some((e) => e.shipId === farmTarget.data.id && e.actionKey === 'disable'),
+      'dailyPlayerRepLog must record affected ship ID and action'
+    );
+    assert.strictEqual(farmTarget.data.playerRepActionDays, undefined, 'Individual ships must not carry per-ship reputation day maps');
     W.galaxyNpcRegistry.clear();
     W.advanceGalacticDate(1);
+    assert.strictEqual(W.dailyPlayerRepLog.length, 0, 'dailyPlayerRepLog must clear when galactic day advances');
     farmTarget.data.hostileToPlayer = true;
     farmTarget.data.shield = 0;
     farmTarget.data.hullHealth = 12;

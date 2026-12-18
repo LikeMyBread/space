@@ -3592,23 +3592,36 @@ function setup() {
     return result;
   }
 
+  // Daily log of player reputation actions against specific ship IDs (cleared each galactic day).
+  const dailyPlayerRepActions = new Set();
+  const dailyPlayerRepLog = [];
+
   /**
    * Applies a player reputation change for a specific action against a specific ship
    * at most once per galactic day per ship (preventing disable/repair or re-provoke farming).
    */
   function applyPlayerShipReputationAction(targetShip, actionKey, delta) {
     if (!targetShip || !targetShip.data || targetShip === playerShip || !actionKey) return null;
+    const shipId = targetShip.data.id;
+    if (shipId == null) return null;
     const targetFaction = getShipFactionName(targetShip);
     if (!targetFaction) return null;
-    const today = getSimDayCount();
-    if (!targetShip.data.playerRepActionDays || typeof targetShip.data.playerRepActionDays !== 'object') {
-      targetShip.data.playerRepActionDays = {};
-    }
-    if (targetShip.data.playerRepActionDays[actionKey] === today) {
+    const key = `${shipId}:${actionKey}`;
+    if (dailyPlayerRepActions.has(key)) {
       return null;
     }
-    targetShip.data.playerRepActionDays[actionKey] = today;
-    return adjustPlayerReputationForFaction(targetFaction, delta);
+    dailyPlayerRepActions.add(key);
+    const result = adjustPlayerReputationForFaction(targetFaction, delta);
+    if (result) {
+      dailyPlayerRepLog.push({
+        day: getSimDayCount(),
+        shipId,
+        actionKey,
+        faction: targetFaction,
+        delta: Number(delta),
+      });
+    }
+    return result;
   }
 
   function getPlanetGoverningFaction(planetOrData, systemId = null) {
@@ -4766,7 +4779,6 @@ function setup() {
       hasFixedStrategy: !!d.hasFixedStrategy,
       hostileToPlayer: !!d.hostileToPlayer,
       playerDamageDealt: d.playerDamageDealt || 0,
-      playerRepActionDays: d.playerRepActionDays ? { ...d.playerRepActionDays } : {},
       worldX,
       worldY,
       vx: d.vx || 0,
@@ -4886,7 +4898,6 @@ function setup() {
     npc.data.hasFixedStrategy = !!record.hasFixedStrategy;
     npc.data.hostileToPlayer = !!record.hostileToPlayer;
     npc.data.playerDamageDealt = record.playerDamageDealt || 0;
-    npc.data.playerRepActionDays = record.playerRepActionDays ? { ...record.playerRepActionDays } : {};
     npc.data.tradeState = createInitialTradeState(record.tradeState ? {
       ...record.tradeState,
       plan: record.tradeState.plan ? { ...record.tradeState.plan } : null,
@@ -5257,7 +5268,6 @@ function setup() {
         lastAttacker: null,
         hostileToPlayer: !!record.hostileToPlayer,
         playerDamageDealt: record.playerDamageDealt || 0,
-        playerRepActionDays: record.playerRepActionDays ? { ...record.playerRepActionDays } : {},
         aiState: 'APPROACH',
         strategySubState: null,
         formationLeader: null,
@@ -6139,9 +6149,11 @@ function setup() {
   }
 
   function onGalacticDayAdvanced(deltaDays, newDayCount) {
-    // 1. Replenish shared live planet market stock across the galaxy
+    // 1. Replenish shared live planet market stock across the galaxy & clear daily player reputation log
     replenishAllPlanetMarkets(deltaDays);
     lastOffscreenBattleReports.length = 0;
+    dailyPlayerRepActions.clear();
+    dailyPlayerRepLog.length = 0;
 
     const steps = Math.max(1, Math.trunc(deltaDays || 1));
     const firstStepDay = newDayCount - (steps - 1);
@@ -13207,6 +13219,7 @@ function setup() {
     window.REPUTATION_DELTAS = REPUTATION_DELTAS_LOCAL;
     window.getWarringFactions = (faction) => getWarringFactionsFn(diplomacyState, faction);
     window.adjustPlayerReputationForFaction = adjustPlayerReputationForFaction;
+    window.dailyPlayerRepLog = dailyPlayerRepLog;
     window.getPlanetGoverningFaction = getPlanetGoverningFaction;
     window.canShipLandOnPlanet = canShipLandOnPlanet;
     window.renderDiplomacyTable = renderDiplomacyTable;
