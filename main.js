@@ -3531,6 +3531,43 @@ function setup() {
         return map[status] || 'Peace';
       };
 
+  const REPUTATION_DELTAS_LOCAL = (typeof globalThis.REPUTATION_DELTAS === 'object' && globalThis.REPUTATION_DELTAS)
+    ? globalThis.REPUTATION_DELTAS
+    : {
+        ATTACK_PROVOKE: -1,
+        DISABLE_SHIP: -2,
+        BOARD_SHIP: -1,
+        REPAIR_SHIP: 1,
+        DESTROY_SHIP: -5,
+      };
+  const getWarringFactionsFn = typeof globalThis.getWarringFactions === 'function'
+    ? globalThis.getWarringFactions
+    : (state, faction) => {
+        const raw = typeof faction === 'string' ? faction : (faction && faction.name);
+        if (!state || !raw || raw === 'Player') return [];
+        const key = state[raw] ? raw : Object.keys(state).find((k) => k.toLowerCase() === raw.toLowerCase());
+        if (!key || !state[key]) return [];
+        return Object.keys(state[key]).filter((k) => k !== key && k !== 'Player' && state[key][k] && state[key][k].status === 'war');
+      };
+  const applyPlayerReputationChangeFn = typeof globalThis.applyPlayerReputationChange === 'function'
+    ? globalThis.applyPlayerReputationChange
+    : (state, targetFaction, delta) => {
+        if (!state || !targetFaction || !Number.isFinite(Number(delta)) || Number(delta) === 0) return null;
+        const d = Number(delta);
+        const prev = getRelationFn(state, 'Player', targetFaction);
+        const newRelation = setRelationFn(state, 'Player', targetFaction, (prev ? prev.score : 0) + d);
+        const warDelta = Math.round((-d * 0.5) * 100) / 100;
+        const warring = getWarringFactionsFn(state, targetFaction);
+        const warSpillovers = [];
+        for (let i = 0; i < warring.length; i++) {
+          const rival = warring[i];
+          const rPrev = getRelationFn(state, 'Player', rival);
+          const rNew = setRelationFn(state, 'Player', rival, (rPrev ? rPrev.score : 0) + warDelta);
+          warSpillovers.push({ faction: rival, delta: warDelta, previousScore: rPrev ? rPrev.score : 0, newRelation: rNew });
+        }
+        return { targetFaction, delta: d, previousScore: prev ? prev.score : 0, newRelation, warSpillovers };
+      };
+
   const diplomacyState = createDiplomacyFn(FACTION_PAINTS);
   const systemHostileFactions = new Set();
 
@@ -3544,6 +3581,97 @@ function setup() {
       renderDiplomacyTable();
     }
     return updated;
+  }
+
+  function adjustPlayerReputationForFaction(targetFaction, delta) {
+    if (!targetFaction || !Number.isFinite(Number(delta)) || Number(delta) === 0) return null;
+    const result = applyPlayerReputationChangeFn(diplomacyState, targetFaction, Number(delta));
+    if (result && activePauseTab === 'diplomacy' && typeof renderDiplomacyTable === 'function') {
+      renderDiplomacyTable();
+    }
+    return result;
+  }
+
+  function getPlanetGoverningFaction(planetOrData, systemId = null) {
+    const pData = planetOrData && planetOrData.data ? planetOrData.data : planetOrData;
+    const rawFromPlanet = pData && pData.faction ? pData.faction : null;
+    let rawFaction = rawFromPlanet;
+    if (!rawFaction) {
+      const sysId = systemId || getSimSystemId();
+      const sys = getSystemByIdLocal(sysId);
+      rawFaction = sys && sys.faction ? sys.faction : null;
+    }
+    if (!rawFaction) return null;
+    const cached = factionNameByPaintName.get(rawFaction);
+    if (cached !== undefined) return cached;
+    const lower = String(rawFaction).toLowerCase();
+    const cachedLower = factionNameByPaintName.get(lower);
+    return cachedLower !== undefined ? cachedLower : null;
+  }
+
+  function getEntityFactionForLanding(shipOrRecord) {
+    if (!shipOrRecord) return { isPlayer: false, faction: null };
+    if (
+      shipOrRecord === 'Player' ||
+      shipOrRecord === playerShip ||
+      shipOrRecord.isPlayer ||
+      (shipOrRecord.data && shipOrRecord.data.isPlayer)
+    ) {
+      return {
+        isPlayer: true,
+        faction: playerShip ? getShipFactionName(playerShip) : null,
+      };
+    }
+    if (shipOrRecord.data) {
+      return { isPlayer: false, faction: getShipFactionName(shipOrRecord) };
+    }
+    if (shipOrRecord.paint) {
+      return { isPlayer: false, faction: getShipFactionName({ data: shipOrRecord }) };
+    }
+    if (shipOrRecord.paintName) {
+      return { isPlayer: false, faction: getRecordFactionName(shipOrRecord) };
+    }
+    return { isPlayer: false, faction: null };
+  }
+
+  /**
+   * Checks whether a ship (player or NPC) is permitted to land on a planet.
+   * Planets governed by a faction with a negative opinion (score < 0) refuse permission to land.
+   */
+  function canShipLandOnPlanet(shipOrRecord, planetOrData, systemId = null) {
+    const planetFaction = getPlanetGoverningFaction(planetOrData, systemId);
+    if (!planetFaction) {
+      return { allowed: true, faction: null, score: 0 };
+    }
+    const entity = getEntityFactionForLanding(shipOrRecord);
+    if (entity.isPlayer) {
+      const playerRel = getLiveFactionRelation('Player', planetFaction);
+      const playerScore = playerRel ? playerRel.score : 0;
+      if (playerScore < 0) {
+        return { allowed: false, faction: planetFaction, score: playerScore, reason: 'negative_player_reputation' };
+      }
+      if (entity.faction && entity.faction !== planetFaction) {
+        const factionRel = getLiveFactionRelation(planetFaction, entity.faction);
+        if (factionRel && factionRel.score < 0) {
+          return { allowed: false, faction: planetFaction, score: factionRel.score, reason: 'negative_faction_relation' };
+        }
+      }
+      return { allowed: true, faction: planetFaction, score: playerScore };
+    }
+
+    const npcFaction = entity.faction;
+    if (!npcFaction) {
+      return { allowed: true, faction: planetFaction, score: 0 };
+    }
+    if (npcFaction === planetFaction) {
+      return { allowed: true, faction: planetFaction, score: 100 };
+    }
+    const rel = getLiveFactionRelation(planetFaction, npcFaction);
+    const score = rel ? rel.score : 0;
+    if (score < 0) {
+      return { allowed: false, faction: planetFaction, score, reason: 'negative_faction_relation' };
+    }
+    return { allowed: true, faction: planetFaction, score };
   }
 
   function getPaintByName(name) {
@@ -4219,6 +4347,7 @@ function setup() {
           const destPlanet = destPlanets[p];
           if (!destPlanet) continue;
           if (destEntry.systemId === originSystemId && destPlanet.name === originPlanetData.name) continue;
+          if (!canShipLandOnPlanet(stateObj, destPlanet, destEntry.systemId).allowed) continue;
           const sellPrice = getMarketPriceOnPlanetData(destPlanet, item.goodId);
           const profitPerUnit = sellPrice - item.price;
           if (profitPerUnit <= 0) continue;
@@ -4279,6 +4408,7 @@ function setup() {
           const destPlanet = destPlanets[p];
           if (!destPlanet) continue;
           if (excludePlanetName && destEntry.systemId === systemId && destPlanet.name === excludePlanetName) continue;
+          if (!canShipLandOnPlanet(stateObj, destPlanet, destEntry.systemId).allowed) continue;
           let expectedProfit = 0;
           let expectedRevenue = 0;
           for (let c = 0; c < cargoKeys.length; c++) {
@@ -4318,6 +4448,7 @@ function setup() {
           const destPlanet = destPlanets[p];
           if (!destPlanet || !destPlanet.settled) continue;
           if (excludePlanetName && destEntry.systemId === systemId && destPlanet.name === excludePlanetName) continue;
+          if (!canShipLandOnPlanet(stateObj, destPlanet, destEntry.systemId).allowed) continue;
           return {
             action: 'REFUEL',
             targetSystemId: destEntry.systemId,
@@ -4342,6 +4473,7 @@ function setup() {
         const buyPlanet = buyPlanets[p];
         if (!buyPlanet) continue;
         if (excludePlanetName && buyEntry.systemId === systemId && buyPlanet.name === excludePlanetName) continue;
+        if (!canShipLandOnPlanet(stateObj, buyPlanet, buyEntry.systemId).allowed) continue;
         // Estimate jump capacity once landed on buyPlanet (settled planets can refuel!)
         const projectedFuel = (hasJumpDrive && buyPlanet.settled) ? maxJumpFuel : Math.max(0, jumpFuel - buyEntry.hops);
         const outbound = findBestOutboundGoodFromPlanet(
@@ -4374,7 +4506,7 @@ function setup() {
     }
     if (bestBuyPlan) return bestBuyPlan;
 
-    // 4. Fallback: pick another planet in reachable systems to visit
+    // 4. Fallback: pick another permitted planet in reachable systems to visit
     for (let r = 0; r < reachable.length; r++) {
       const entry = reachable[r];
       const pList = Array.isArray(entry.system.planets) ? entry.system.planets : [];
@@ -4382,6 +4514,7 @@ function setup() {
         const pl = pList[p];
         if (!pl) continue;
         if (excludePlanetName && entry.systemId === systemId && pl.name === excludePlanetName) continue;
+        if (!canShipLandOnPlanet(stateObj, pl, entry.systemId).allowed) continue;
         return {
           action: 'ROAM',
           targetSystemId: entry.systemId,
@@ -4395,9 +4528,34 @@ function setup() {
       }
     }
 
-    // Last resort: local primary planet
+    // 4b. If surrounded by systems that refuse landing, search wider for a friendly/neutral port to jump toward
+    if (hasJumpDrive && jumpFuel >= WORMHOLE_FUEL_COST) {
+      const wider = findReachableSystemsBFS(systemId, Math.max(maxHops, 8));
+      for (let r = 0; r < wider.length; r++) {
+        const entry = wider[r];
+        if (!entry.firstHopSystemId) continue;
+        const pList = Array.isArray(entry.system.planets) ? entry.system.planets : [];
+        for (let p = 0; p < pList.length; p++) {
+          const pl = pList[p];
+          if (!pl) continue;
+          if (!canShipLandOnPlanet(stateObj, pl, entry.systemId).allowed) continue;
+          return {
+            action: 'ROAM',
+            targetSystemId: entry.systemId,
+            destSystemName: entry.system.name,
+            targetPlanetName: pl.name,
+            nextHopSystemId: entry.firstHopSystemId,
+            goodId: null,
+            goodName: null,
+            expectedProfit: 0,
+          };
+        }
+      }
+    }
+
+    // Last resort: local primary planet (only if landing permission is granted)
     const fallbackPlanet = curSys.planets && curSys.planets[0];
-    if (fallbackPlanet) {
+    if (fallbackPlanet && canShipLandOnPlanet(stateObj, fallbackPlanet, curSys.id).allowed) {
       return {
         action: 'ROAM',
         targetSystemId: curSys.id,
@@ -5698,10 +5856,13 @@ function setup() {
       return true;
     };
 
-    // Helper: land and trade on a planet in record.systemId
+    // Helper: land and trade on a planet in record.systemId (only if governing faction permits landing)
     const performOffscreenLandingAndTrade = (planetName) => {
       const planetData = getPlanetDataInSystem(record.systemId, planetName);
       if (!planetData) return false;
+      if (!canShipLandOnPlanet(record, planetData, record.systemId).allowed) {
+        return false;
+      }
       executeNpcPlanetTrade(record, planetData, record.systemId, null);
       ts.activity = 'LANDED';
       ts.landedPlanetName = planetData.name;
@@ -5829,6 +5990,13 @@ function setup() {
     const finishLandingAtPlanet = (planetName) => {
       const planetData = getPlanetDataInSystem(currentSystemId, planetName);
       if (!planetData) return false;
+      if (!canShipLandOnPlanet(ship, planetData, currentSystemId).allowed) {
+        ts.activity = 'IN_FLIGHT';
+        ts.landAnimProgress = 0;
+        ts.landedPlanetName = null;
+        ts.plan = planMerchantRoute(ship.data, currentSystemId, planetData.name);
+        return false;
+      }
       executeNpcPlanetTrade(ship.data, planetData, currentSystemId, ship);
       ts.activity = 'LANDED';
       ts.landAnimProgress = 1;
@@ -6350,9 +6518,19 @@ function setup() {
       return;
     }
 
-    // Destination is a planet in the current system -> fly to planet, slow below LANDING_SPEED_LIMIT inside radius, and land
+    // Destination is a planet in the current system -> check landing permission, fly to planet, slow below LANDING_SPEED_LIMIT inside radius, and land
     const targetPlanet = simPlanets.find((p) => p && p.data && p.data.name === plan.targetPlanetName) || simPlanets[0];
     if (!targetPlanet) return;
+    if (!canShipLandOnPlanet(ship, targetPlanet, simSystemId).allowed) {
+      // Governing faction refuses permission to land: replan toward a permitted destination
+      ts.plan = planMerchantRoute(shipData, simSystemId, targetPlanet.data && targetPlanet.data.name);
+      if (shipData.engineLitSprite) shipData.engineLitSprite.visible = false;
+      if (shipData.engineReverseSprite) shipData.engineReverseSprite.visible = false;
+      shipSprite.x -= (getSimCameraVx() - shipData.vx) * dt || 0;
+      shipSprite.y -= (getSimCameraVy() - shipData.vy) * dt || 0;
+      wrapPositionAroundOrigin(shipSprite, wrapOriginX, wrapOriginY);
+      return;
+    }
     const pPos = getPlanetScreenPos(targetPlanet);
     const planetRadius = (targetPlanet.data && targetPlanet.data.radius) || 100;
 
@@ -8657,6 +8835,13 @@ function setup() {
           return;
         }
         provokeFactionAndAllies(targetShip, allShips);
+        if (!targetShip.data.playerProvokeRepApplied) {
+          targetShip.data.playerProvokeRepApplied = true;
+          const provokedFaction = getShipFactionName(targetShip);
+          if (provokedFaction) {
+            adjustPlayerReputationForFaction(provokedFaction, REPUTATION_DELTAS_LOCAL.ATTACK_PROVOKE);
+          }
+        }
       }
     } else {
       // NPC-vs-NPC friendly fire check: ignore hits from same faction
@@ -10470,7 +10655,15 @@ function setup() {
   }
 
   function landOnPlanet(planet) {
-    if (!planet) return;
+    if (!planet) return false;
+    const landingPerm = canShipLandOnPlanet(playerShip, planet, currentSystemId);
+    if (!landingPerm.allowed) {
+      const pName = (planet.data && planet.data.name) || 'This planet';
+      const paintObj = landingPerm.faction ? FACTION_PAINTS.find((p) => p.name === landingPerm.faction) : null;
+      const factionLabel = paintObj ? paintObj.label : (landingPerm.faction || 'Local');
+      showGameNotification(`Landing clearance denied by ${pName} (${factionLabel} authorities refuse docking).`);
+      return false;
+    }
     isLanded = true;
     currentLandedPlanet = planet;
 
@@ -10520,6 +10713,7 @@ function setup() {
       modal.classList.remove('hidden');
     }
     focusDefaultModalButton('planet-depart-btn');
+    return true;
   }
 
   function departPlanet() {
@@ -10894,6 +11088,7 @@ function setup() {
     if (!targetShip || !targetShip.data || targetShip.data.isDestroyed) {
       return { ok: false, reason: 'invalid' };
     }
+    const wasDisabled = !!targetShip.data.isDisabled;
     const minOperational = getMinNonDisabledArmor(targetShip);
     if ((targetShip.data.hullHealth || 0) < minOperational) {
       targetShip.data.hullHealth = minOperational;
@@ -10901,13 +11096,21 @@ function setup() {
     targetShip.data.armor = targetShip.data.hullHealth;
     targetShip.data.isDisabled = false;
     targetShip.data.disabledSinceDay = null;
+    targetShip.data.playerBoardedWhileDisabled = false;
     targetShip.data.aiState = 'APPROACH';
 
     if (repairerShip === playerShip && targetShip !== playerShip) {
       targetShip.data.hostileToPlayer = false;
       targetShip.data.playerDamageDealt = 0;
+      targetShip.data.playerProvokeRepApplied = false;
       if (targetShip.data.combatTarget === playerShip) {
         targetShip.data.combatTarget = null;
+      }
+      if (wasDisabled) {
+        const repairedFaction = getShipFactionName(targetShip);
+        if (repairedFaction) {
+          adjustPlayerReputationForFaction(repairedFaction, REPUTATION_DELTAS_LOCAL.REPAIR_SHIP);
+        }
       }
     }
 
@@ -11057,6 +11260,19 @@ function setup() {
 
   function setBoardingViewMode(mode) {
     boardingViewMode = mode === 'plunder' ? 'plunder' : 'choice';
+    if (
+      boardingViewMode === 'plunder' &&
+      currentBoardedShip &&
+      currentBoardedShip.data &&
+      currentBoardedShip !== playerShip &&
+      !currentBoardedShip.data.playerBoardedWhileDisabled
+    ) {
+      currentBoardedShip.data.playerBoardedWhileDisabled = true;
+      const boardedFaction = getShipFactionName(currentBoardedShip);
+      if (boardedFaction) {
+        adjustPlayerReputationForFaction(boardedFaction, REPUTATION_DELTAS_LOCAL.BOARD_SHIP);
+      }
+    }
     const contentEl = document.getElementById('boarding-modal-content');
     const choicePanel = document.getElementById('boarding-panel-choice');
     const plunderPanel = document.getElementById('boarding-panel-plunder');
@@ -11430,8 +11646,7 @@ function setup() {
       return false;
     }
 
-    landOnPlanet(targetPlanet);
-    return true;
+    return landOnPlanet(targetPlanet);
   }
 
   function getHailDisposition(ship) {
@@ -12930,6 +13145,7 @@ function setup() {
     window.spawnNpcShips = spawnNpcShips;
     window.clonePlayerShip = clonePlayerShip;
     window.ships = ships;
+    window.projectiles = projectiles;
     window.planets = planets;
     window.wormholes = wormholes;
     window.systemCenter = systemCenter;
@@ -12978,6 +13194,11 @@ function setup() {
     window.diplomacyState = diplomacyState;
     window.getFactionRelation = getLiveFactionRelation;
     window.setFactionRelation = setLiveFactionRelation;
+    window.REPUTATION_DELTAS = REPUTATION_DELTAS_LOCAL;
+    window.getWarringFactions = (faction) => getWarringFactionsFn(diplomacyState, faction);
+    window.adjustPlayerReputationForFaction = adjustPlayerReputationForFaction;
+    window.getPlanetGoverningFaction = getPlanetGoverningFaction;
+    window.canShipLandOnPlanet = canShipLandOnPlanet;
     window.renderDiplomacyTable = renderDiplomacyTable;
     window.getShipOutfitsList = getShipOutfitsList;
     window.renderPauseShipInfo = renderPauseShipInfo;
@@ -14501,15 +14722,34 @@ function setup() {
 
         // If projectile has also reached inner hull hitbox in the same frame, impact armor
         if (distSq <= hullRadius * hullRadius) {
+          const wasDisabled = !!targetShip.data.isDisabled;
+          const wasDestroyed = !!targetShip.data.isDestroyed;
+          const attackerIsPlayer = !activeSimCtx && playerShip && (
+            proj.parentShip === playerShip ||
+            proj.ship === playerShip ||
+            (playerShip.data && proj.shipId === playerShip.data.id)
+          );
           const hullDmg = proj.damage;
           targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
           targetShip.data.armor = targetShip.data.hullHealth;
           handleShipHit(targetShip, proj, allShips, absorbed + hullDmg);
           const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
           if (targetShip.data.hullHealth <= 0) {
+            if (!wasDestroyed && attackerIsPlayer && targetShip !== playerShip) {
+              const victimFaction = getShipFactionName(targetShip);
+              if (victimFaction) {
+                adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DESTROY_SHIP);
+              }
+            }
             destroyShip(targetShip);
           } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
             markShipDisabled(targetShip);
+            if (!wasDisabled && attackerIsPlayer && targetShip !== playerShip) {
+              const victimFaction = getShipFactionName(targetShip);
+              if (victimFaction) {
+                adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DISABLE_SHIP);
+              }
+            }
           }
           return 2; // consumed
         }
@@ -14520,6 +14760,13 @@ function setup() {
       }
     } else {
       // Collision with inner hull hitbox: shields are down, absorb damage into hull
+      const wasDisabled = !!targetShip.data.isDisabled;
+      const wasDestroyed = !!targetShip.data.isDestroyed;
+      const attackerIsPlayer = !activeSimCtx && playerShip && (
+        proj.parentShip === playerShip ||
+        proj.ship === playerShip ||
+        (playerShip.data && proj.shipId === playerShip.data.id)
+      );
       const hullDmg = proj.damage;
       targetShip.data.hullHealth = Math.max(0, targetShip.data.hullHealth - hullDmg);
       targetShip.data.armor = targetShip.data.hullHealth;
@@ -14527,9 +14774,21 @@ function setup() {
       handleShipHit(targetShip, proj, allShips, hullDmg);
       const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
       if (targetShip.data.hullHealth <= 0) {
+        if (!wasDestroyed && attackerIsPlayer && targetShip !== playerShip) {
+          const victimFaction = getShipFactionName(targetShip);
+          if (victimFaction) {
+            adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DESTROY_SHIP);
+          }
+        }
         destroyShip(targetShip);
       } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
         markShipDisabled(targetShip);
+        if (!wasDisabled && attackerIsPlayer && targetShip !== playerShip) {
+          const victimFaction = getShipFactionName(targetShip);
+          if (victimFaction) {
+            adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DISABLE_SHIP);
+          }
+        }
       }
       return 2; // consumed
     }

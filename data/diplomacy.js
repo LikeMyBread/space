@@ -61,10 +61,20 @@
     PLAYER_STANDING.HUNTED,
   ]);
 
+  const REPUTATION_DELTAS = {
+    ATTACK_PROVOKE: -1,
+    DISABLE_SHIP: -2,
+    BOARD_SHIP: -1,
+    REPAIR_SHIP: 1,
+    DESTROY_SHIP: -5,
+  };
+  const WAR_RIVAL_REPUTATION_MULTIPLIER = -0.5;
+
   function clampDiplomacyScore(score) {
     const num = Number(score);
     if (!Number.isFinite(num)) return 0;
-    return Math.max(DIPLOMACY_MIN_SCORE, Math.min(DIPLOMACY_MAX_SCORE, Math.round(num)));
+    const rounded = Math.round(num * 100) / 100;
+    return Math.max(DIPLOMACY_MIN_SCORE, Math.min(DIPLOMACY_MAX_SCORE, rounded));
   }
 
   function isPlayerPair(nameA, nameB) {
@@ -268,6 +278,62 @@
     return allies;
   }
 
+  function getWarringFactions(state, faction) {
+    const name = resolveEntityKey(state, faction);
+    if (!state || !name || !state[name] || name === PLAYER_DIPLOMACY_ID) return [];
+    const enemies = [];
+    const others = Object.keys(state[name]);
+    for (let i = 0; i < others.length; i++) {
+      const other = others[i];
+      if (other === name || other === PLAYER_DIPLOMACY_ID) continue;
+      if (state[name][other] && state[name][other].status === DIPLOMACY_STATUS.WAR) {
+        enemies.push(other);
+      }
+    }
+    return enemies;
+  }
+
+  /**
+   * Applies a player reputation delta against `targetFaction`, plus the opposite
+   * effect at half magnitude (`-delta / 2`) against every faction currently at war
+   * with `targetFaction`.
+   */
+  function applyPlayerReputationChange(state, targetFaction, delta) {
+    if (!state || !targetFaction || !Number.isFinite(Number(delta))) return null;
+    const numericDelta = Number(delta);
+    if (numericDelta === 0) return null;
+    const factionKey = resolveEntityKey(state, targetFaction);
+    if (!factionKey || factionKey === PLAYER_DIPLOMACY_ID || !state[factionKey]) return null;
+
+    const prevRel = getFactionRelation(state, PLAYER_DIPLOMACY_ID, factionKey);
+    const prevScore = prevRel ? prevRel.score : 0;
+    const newRelation = setFactionRelation(state, PLAYER_DIPLOMACY_ID, factionKey, prevScore + numericDelta);
+
+    const warDelta = Math.round((numericDelta * WAR_RIVAL_REPUTATION_MULTIPLIER) * 100) / 100;
+    const warringFactions = getWarringFactions(state, factionKey);
+    const warSpillovers = [];
+    for (let i = 0; i < warringFactions.length; i++) {
+      const rival = warringFactions[i];
+      const rivalPrev = getFactionRelation(state, PLAYER_DIPLOMACY_ID, rival);
+      const rivalPrevScore = rivalPrev ? rivalPrev.score : 0;
+      const rivalNew = setFactionRelation(state, PLAYER_DIPLOMACY_ID, rival, rivalPrevScore + warDelta);
+      warSpillovers.push({
+        faction: rival,
+        delta: warDelta,
+        previousScore: rivalPrevScore,
+        newRelation: rivalNew,
+      });
+    }
+
+    return {
+      targetFaction: factionKey,
+      delta: numericDelta,
+      previousScore: prevScore,
+      newRelation,
+      warSpillovers,
+    };
+  }
+
   function setFactionRelation(state, factionA, factionB, score, status) {
     if (!state) return null;
     const nameA = resolveEntityKey(state, factionA);
@@ -309,6 +375,8 @@
   return {
     DIPLOMACY_MIN_SCORE,
     DIPLOMACY_MAX_SCORE,
+    REPUTATION_DELTAS,
+    WAR_RIVAL_REPUTATION_MULTIPLIER,
     PLAYER_DIPLOMACY_ID,
     PLAYER_DIPLOMACY_ENTITY,
     DIPLOMACY_STATUS,
@@ -323,6 +391,8 @@
     createInitialDiplomacyState,
     getFactionRelation,
     getAlliedFactions,
+    getWarringFactions,
     setFactionRelation,
+    applyPlayerReputationChange,
   };
 });
