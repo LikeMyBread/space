@@ -622,6 +622,7 @@ global.requestAnimationFrame = () => {};
   // 13. Player and NPC merchant both heading to the SAME wormhole — player goes through FIRST:
   // NPC must come through the wormhole into the destination system on the EXACT SAME day alongside the player!
   W.ships.length = 0;
+  W.galaxyNpcRegistry.clear();
   W.spawnNpcShips(1, { hull: crabHull, paint: bluePaint });
   const racingMerchant = W.ships[W.ships.length - 1];
   const racingMerchantId = racingMerchant.data.id;

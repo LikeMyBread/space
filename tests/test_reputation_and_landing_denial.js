@@ -477,6 +477,88 @@ async function runTests() {
   }
 
   // =========================================================================
+  // 3B. ONCE-PER-DAY-PER-SHIP CAP (PREVENTS DISABLE/REPAIR LOOP FARMING)
+  // =========================================================================
+  {
+    resetPlayerScores();
+    const farmTarget = W.buildShip(anvilHull, ENGINES_DATA[0], bluePaint);
+    farmTarget.sprite.position.set(600, 300);
+    farmTarget.data.shield = 0;
+    farmTarget.data.hullHealth = 12;
+    farmTarget.data.armor = 12;
+    farmTarget.data.maxHullHealth = 40;
+    farmTarget.data.maxArmor = 40;
+    farmTarget.data.hostileToPlayer = true;
+    W.ships.push(farmTarget);
+
+    // First disable today: Blue -2, Red +1
+    spawnDirectPlayerBolt(W, farmTarget, 6);
+    simNowMs += 16;
+    tickerCallback(1);
+    assert.strictEqual(farmTarget.data.isDisabled, true);
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -2);
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1);
+
+    // First board today: Blue -3, Red +1.5
+    W.openBoardingModal(farmTarget);
+    W.setBoardingViewMode('plunder');
+    W.closeBoardingModal();
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -3);
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1.5);
+
+    // First repair today: Blue -2, Red +1
+    W.repairDisabledShip(farmTarget, W.playerShip);
+    assert.strictEqual(farmTarget.data.isDisabled, false);
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -2);
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1);
+
+    // Second disable, second board, and second repair on the SAME ship on the SAME day must all have ZERO reputation effect!
+    farmTarget.data.hostileToPlayer = true;
+    farmTarget.data.shield = 0;
+    farmTarget.data.hullHealth = 12;
+    farmTarget.data.armor = 12;
+    spawnDirectPlayerBolt(W, farmTarget, 6);
+    simNowMs += 16;
+    tickerCallback(1);
+    assert.strictEqual(farmTarget.data.isDisabled, true, 'Second disable still physically disables the ship');
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -2, 'Second disable same day must not hurt Blue again');
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1, 'Second disable same day must not grant Red war favor again');
+
+    W.openBoardingModal(farmTarget);
+    W.setBoardingViewMode('plunder');
+    W.closeBoardingModal();
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -2, 'Second board same day must not change Blue rep');
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1, 'Second board same day must not change Red rep');
+
+    W.repairDisabledShip(farmTarget, W.playerShip);
+    assert.strictEqual(farmTarget.data.isDisabled, false, 'Second repair still physically repairs the ship');
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -2, 'Second repair same day must not grant Blue rep again');
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1, 'Second repair same day must not penalize Red again');
+
+    // Advancing to the next galactic day allows reputation actions against this ship to count again
+    W.galaxyNpcRegistry.clear();
+    W.advanceGalacticDate(1);
+    farmTarget.data.hostileToPlayer = true;
+    farmTarget.data.shield = 0;
+    farmTarget.data.hullHealth = 12;
+    farmTarget.data.armor = 12;
+    spawnDirectPlayerBolt(W, farmTarget, 6);
+    simNowMs += 16;
+    tickerCallback(1);
+    assert.strictEqual(farmTarget.data.isDisabled, true);
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -4, 'Disabling on a new day must apply -2 to Blue');
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 2, 'Disabling on a new day must apply +1 to Red');
+
+    W.repairDisabledShip(farmTarget, W.playerShip);
+    assert.strictEqual(W.getFactionRelation('Player', 'Blue').score, -3, 'Repairing on a new day must apply +1 to Blue');
+    assert.strictEqual(W.getFactionRelation('Player', 'Red').score, 1.5, 'Repairing on a new day must apply -0.5 to Red');
+
+    W.ships.length = 0;
+    W.projectiles.length = 0;
+    console.log('✓ 3B. Each reputation change applies at most once per galactic day per ship (blocks disable/repair/board farming)');
+  }
+
+  // =========================================================================
   // 4. PLANET LANDING REFUSAL — PLAYER (NEGATIVE OPINION REFUSES LANDING)
   // =========================================================================
   {

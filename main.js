@@ -3592,6 +3592,25 @@ function setup() {
     return result;
   }
 
+  /**
+   * Applies a player reputation change for a specific action against a specific ship
+   * at most once per galactic day per ship (preventing disable/repair or re-provoke farming).
+   */
+  function applyPlayerShipReputationAction(targetShip, actionKey, delta) {
+    if (!targetShip || !targetShip.data || targetShip === playerShip || !actionKey) return null;
+    const targetFaction = getShipFactionName(targetShip);
+    if (!targetFaction) return null;
+    const today = getSimDayCount();
+    if (!targetShip.data.playerRepActionDays || typeof targetShip.data.playerRepActionDays !== 'object') {
+      targetShip.data.playerRepActionDays = {};
+    }
+    if (targetShip.data.playerRepActionDays[actionKey] === today) {
+      return null;
+    }
+    targetShip.data.playerRepActionDays[actionKey] = today;
+    return adjustPlayerReputationForFaction(targetFaction, delta);
+  }
+
   function getPlanetGoverningFaction(planetOrData, systemId = null) {
     const pData = planetOrData && planetOrData.data ? planetOrData.data : planetOrData;
     const rawFromPlanet = pData && pData.faction ? pData.faction : null;
@@ -4747,6 +4766,7 @@ function setup() {
       hasFixedStrategy: !!d.hasFixedStrategy,
       hostileToPlayer: !!d.hostileToPlayer,
       playerDamageDealt: d.playerDamageDealt || 0,
+      playerRepActionDays: d.playerRepActionDays ? { ...d.playerRepActionDays } : {},
       worldX,
       worldY,
       vx: d.vx || 0,
@@ -4866,6 +4886,7 @@ function setup() {
     npc.data.hasFixedStrategy = !!record.hasFixedStrategy;
     npc.data.hostileToPlayer = !!record.hostileToPlayer;
     npc.data.playerDamageDealt = record.playerDamageDealt || 0;
+    npc.data.playerRepActionDays = record.playerRepActionDays ? { ...record.playerRepActionDays } : {};
     npc.data.tradeState = createInitialTradeState(record.tradeState ? {
       ...record.tradeState,
       plan: record.tradeState.plan ? { ...record.tradeState.plan } : null,
@@ -5236,6 +5257,7 @@ function setup() {
         lastAttacker: null,
         hostileToPlayer: !!record.hostileToPlayer,
         playerDamageDealt: record.playerDamageDealt || 0,
+        playerRepActionDays: record.playerRepActionDays ? { ...record.playerRepActionDays } : {},
         aiState: 'APPROACH',
         strategySubState: null,
         formationLeader: null,
@@ -8835,13 +8857,7 @@ function setup() {
           return;
         }
         provokeFactionAndAllies(targetShip, allShips);
-        if (!targetShip.data.playerProvokeRepApplied) {
-          targetShip.data.playerProvokeRepApplied = true;
-          const provokedFaction = getShipFactionName(targetShip);
-          if (provokedFaction) {
-            adjustPlayerReputationForFaction(provokedFaction, REPUTATION_DELTAS_LOCAL.ATTACK_PROVOKE);
-          }
-        }
+        applyPlayerShipReputationAction(targetShip, 'attack', REPUTATION_DELTAS_LOCAL.ATTACK_PROVOKE);
       }
     } else {
       // NPC-vs-NPC friendly fire check: ignore hits from same faction
@@ -11107,10 +11123,7 @@ function setup() {
         targetShip.data.combatTarget = null;
       }
       if (wasDisabled) {
-        const repairedFaction = getShipFactionName(targetShip);
-        if (repairedFaction) {
-          adjustPlayerReputationForFaction(repairedFaction, REPUTATION_DELTAS_LOCAL.REPAIR_SHIP);
-        }
+        applyPlayerShipReputationAction(targetShip, 'repair', REPUTATION_DELTAS_LOCAL.REPAIR_SHIP);
       }
     }
 
@@ -11268,10 +11281,7 @@ function setup() {
       !currentBoardedShip.data.playerBoardedWhileDisabled
     ) {
       currentBoardedShip.data.playerBoardedWhileDisabled = true;
-      const boardedFaction = getShipFactionName(currentBoardedShip);
-      if (boardedFaction) {
-        adjustPlayerReputationForFaction(boardedFaction, REPUTATION_DELTAS_LOCAL.BOARD_SHIP);
-      }
+      applyPlayerShipReputationAction(currentBoardedShip, 'board', REPUTATION_DELTAS_LOCAL.BOARD_SHIP);
     }
     const contentEl = document.getElementById('boarding-modal-content');
     const choicePanel = document.getElementById('boarding-panel-choice');
@@ -14736,19 +14746,13 @@ function setup() {
           const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
           if (targetShip.data.hullHealth <= 0) {
             if (!wasDestroyed && attackerIsPlayer && targetShip !== playerShip) {
-              const victimFaction = getShipFactionName(targetShip);
-              if (victimFaction) {
-                adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DESTROY_SHIP);
-              }
+              applyPlayerShipReputationAction(targetShip, 'destroy', REPUTATION_DELTAS_LOCAL.DESTROY_SHIP);
             }
             destroyShip(targetShip);
           } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
             markShipDisabled(targetShip);
             if (!wasDisabled && attackerIsPlayer && targetShip !== playerShip) {
-              const victimFaction = getShipFactionName(targetShip);
-              if (victimFaction) {
-                adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DISABLE_SHIP);
-              }
+              applyPlayerShipReputationAction(targetShip, 'disable', REPUTATION_DELTAS_LOCAL.DISABLE_SHIP);
             }
           }
           return 2; // consumed
@@ -14775,19 +14779,13 @@ function setup() {
       const maxA = targetShip.data.maxHullHealth || targetShip.data.maxArmor || 10;
       if (targetShip.data.hullHealth <= 0) {
         if (!wasDestroyed && attackerIsPlayer && targetShip !== playerShip) {
-          const victimFaction = getShipFactionName(targetShip);
-          if (victimFaction) {
-            adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DESTROY_SHIP);
-          }
+          applyPlayerShipReputationAction(targetShip, 'destroy', REPUTATION_DELTAS_LOCAL.DESTROY_SHIP);
         }
         destroyShip(targetShip);
       } else if (targetShip.data.hullHealth <= maxA * DISABLED_ARMOR_THRESHOLD) {
         markShipDisabled(targetShip);
         if (!wasDisabled && attackerIsPlayer && targetShip !== playerShip) {
-          const victimFaction = getShipFactionName(targetShip);
-          if (victimFaction) {
-            adjustPlayerReputationForFaction(victimFaction, REPUTATION_DELTAS_LOCAL.DISABLE_SHIP);
-          }
+          applyPlayerShipReputationAction(targetShip, 'disable', REPUTATION_DELTAS_LOCAL.DISABLE_SHIP);
         }
       }
       return 2; // consumed
