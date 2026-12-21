@@ -13,9 +13,21 @@ const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>'))
 assert(html.includes('id="touch-controls-layer" class="hidden"'), '#touch-controls-layer must start hidden by default');
 assert(html.includes('id="touch-joystick-base"'), 'Draggable joystick base must exist');
 assert(html.includes('id="touch-joystick-knob"'), 'Draggable joystick knob must exist');
+assert(html.includes('id="touch-left-controls"'), 'Left-side touch control stack must exist');
+assert(html.includes('id="touch-fire-btn"'), 'Bottom-left fire touch button must exist');
+assert(html.includes('id="touch-interact-btn"'), 'Context-sensitive interact touch button must exist');
+assert(html.includes('id="touch-target-prev-btn"'), 'Previous target (<) touch button must exist');
+assert(html.includes('id="touch-target-hostile-btn"'), 'Target nearest enemy touch button must exist');
+assert(html.includes('id="touch-target-next-btn"'), 'Next target (>) touch button must exist');
 assert(!html.includes('id="touch-thrust-cluster"'), 'Removed #touch-thrust-cluster must not exist');
 assert(!html.includes('id="touch-thrust-btn"'), 'Removed forward touch thrust button must not exist');
 assert(!html.includes('id="touch-reverse-btn"'), 'Removed reverse touch thrust button must not exist');
+
+// Verify vertical stacking order on bottom-left: target row -> interact -> fire
+const posTargetRow = html.indexOf('id="touch-target-row"');
+const posInteractBtn = html.indexOf('id="touch-interact-btn"');
+const posFireBtn = html.indexOf('id="touch-fire-btn"');
+assert(posTargetRow > 0 && posTargetRow < posInteractBtn && posInteractBtn < posFireBtn, 'Left touch controls must stack top-to-bottom: targeting row -> context interact -> fire button');
 
 // Verify elements live inside #game-container
 const posGame = html.indexOf('id="game-container"');
@@ -211,7 +223,7 @@ global.app = {
 
 const runCode = new Function(`
   ${code}
-  return { setup, ENGINES_DATA };
+  return { setup, ENGINES_DATA, FACTION_PAINTS, buildShip, isFiring };
 `);
 const exp = runCode();
 exp.setup();
@@ -451,6 +463,141 @@ console.log('✓ Joystick turns toward input direction and fires forward engines
 
   joystickBase.dispatch('pointerup', { pointerId: 30 });
   console.log('✓ Tap-to-thrust removed: center press stays idle without firing engines');
+}
+
+// 7. Bottom-left Fire button fires primary weapons & works simultaneously with joystick (multi-touch)
+{
+  const fireBtn = domMap.get('touch-fire-btn');
+  let fireBubbled = true;
+  playerShip.data.energy = playerShip.data.maxEnergy || 10000;
+  const projCountBefore = global.window.projectiles ? global.window.projectiles.length : 0;
+
+  fireBtn.dispatch('pointerdown', {
+    pointerId: 50,
+    stopPropagation: () => { fireBubbled = false; },
+    preventDefault: () => {},
+  });
+  assert.strictEqual(fireBubbled, false, 'Fire button pointerdown must stop propagation');
+  assert.strictEqual(exp.isFiring(), true, 'Holding fire touch button must engage isFiring()');
+  assert.strictEqual(fireBtn.classList.contains('active'), true);
+
+  // Also drag joystick with a second finger (#51) at the same time
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 51,
+    clientX: 916 + 34,
+    clientY: 516,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  tickerFn({ deltaTime: 1 });
+  const projCountAfter = global.window.projectiles ? global.window.projectiles.length : 0;
+  assert(projCountAfter > projCountBefore, `Holding fire touch button must spawn primary weapon projectile (before=${projCountBefore}, after=${projCountAfter})`);
+
+  // Releasing joystick finger #51 must NOT cancel fire finger #50
+  joystickBase.dispatch('pointerup', { pointerId: 51 });
+  assert.strictEqual(exp.isFiring(), true, 'Releasing joystick must not interrupt simultaneous fire button hold');
+
+  fireBtn.dispatch('pointerup', { pointerId: 50 });
+  assert.strictEqual(exp.isFiring(), false, 'Releasing fire touch button must stop firing');
+  assert.strictEqual(fireBtn.classList.contains('active'), false);
+  console.log('✓ Bottom-left Fire touch button & multi-touch independence with joystick verified');
+}
+
+// 8. Context-sensitive Interact button changes label/icon by target & triggers same E-key behavior
+{
+  const interactBtn = domMap.get('touch-interact-btn');
+  const interactLabel = domMap.get('touch-interact-label');
+  const iconPlanet = domMap.get('touch-interact-icon-planet');
+  const iconWormhole = domMap.get('touch-interact-icon-wormhole');
+  const iconBoard = domMap.get('touch-interact-icon-board');
+  const iconHail = domMap.get('touch-interact-icon-hail');
+
+  // Ensure we have a friendly ship, a disabled ship, a planet, and a wormhole
+  const activeShip = exp.buildShip(null, null, exp.FACTION_PAINTS[0]);
+  activeShip.data.shipName = 'CSV Envoy';
+  activeShip.sprite.position.set(playerShip.sprite.x + 200, playerShip.sprite.y);
+  const disabledShip = exp.buildShip(null, null, exp.FACTION_PAINTS[1]);
+  disabledShip.data.shipName = 'CSV Hulk';
+  disabledShip.data.isDisabled = true;
+  disabledShip.sprite.position.set(playerShip.sprite.x + 250, playerShip.sprite.y);
+  global.window.ships.push(activeShip, disabledShip);
+
+  // Planet -> "Land"
+  const planet = global.window.planets[0];
+  assert(planet, 'Expected at least one planet in system');
+  global.window.currentTargetId = planet.data.id;
+  global.window.drawTargetView();
+  assert.strictEqual(interactLabel.textContent, 'Land', 'Targeting a planet must label interact button "Land"');
+  assert.strictEqual(interactBtn.classList.contains('context-planet'), true);
+  assert.strictEqual(iconPlanet.classList.contains('hidden'), false);
+  assert.strictEqual(iconHail.classList.contains('hidden'), true);
+
+  // Wormhole -> "Jump"
+  if (global.window.wormholes && global.window.wormholes.length > 0) {
+    global.window.currentTargetId = global.window.wormholes[0].data.id;
+    global.window.drawTargetView();
+    assert.strictEqual(interactLabel.textContent, 'Jump', 'Targeting a wormhole must label interact button "Jump"');
+    assert.strictEqual(interactBtn.classList.contains('context-wormhole'), true);
+    assert.strictEqual(iconWormhole.classList.contains('hidden'), false);
+  }
+
+  // Disabled ship -> "Board"
+  global.window.currentTargetId = disabledShip.data.id;
+  global.window.drawTargetView();
+  assert.strictEqual(interactLabel.textContent, 'Board', 'Targeting a disabled ship must label interact button "Board"');
+  assert.strictEqual(interactBtn.classList.contains('context-disabled_ship'), true);
+  assert.strictEqual(iconBoard.classList.contains('hidden'), false);
+
+  // Non-disabled ship -> "Hail", and tapping triggers hail modal (same as E key)
+  global.window.currentTargetId = activeShip.data.id;
+  global.window.drawTargetView();
+  assert.strictEqual(interactLabel.textContent, 'Hail', 'Targeting an active ship must label interact button "Hail"');
+  assert.strictEqual(interactBtn.classList.contains('context-ship'), true);
+  assert.strictEqual(iconHail.classList.contains('hidden'), false);
+
+  const hailModal = domMap.get('hail-modal');
+  hailModal.classList.add('hidden');
+  interactBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(hailModal.classList.contains('hidden'), false, 'Tapping Interact button while targeting an active ship must open Hail modal (same as E key)');
+  global.window.closeHailModal();
+  console.log('✓ Context-sensitive Interact touch button (Land / Jump / Board / Hail + E-key behavior) verified');
+}
+
+// 9. Three targeting buttons (< previous, nearest hostile, > next)
+{
+  const prevBtn = domMap.get('touch-target-prev-btn');
+  const hostileBtn = domMap.get('touch-target-hostile-btn');
+  const nextBtn = domMap.get('touch-target-next-btn');
+
+  // Set player faction to Red so Blue enemy is hostile
+  playerShip.data.paint = exp.FACTION_PAINTS[0];
+  global.window.ships.length = 0;
+
+  const friendly = exp.buildShip(null, null, exp.FACTION_PAINTS[0]);
+  friendly.sprite.position.set(playerShip.sprite.x + 80, playerShip.sprite.y);
+  const nearHostile = exp.buildShip(null, null, exp.FACTION_PAINTS[1]); // Blue at war with Red
+  nearHostile.sprite.position.set(playerShip.sprite.x + 180, playerShip.sprite.y);
+  const farHostile = exp.buildShip(null, null, exp.FACTION_PAINTS[1]);
+  farHostile.sprite.position.set(playerShip.sprite.x + 500, playerShip.sprite.y);
+  global.window.ships.push(friendly, nearHostile, farHostile);
+
+  // Start on friendly
+  global.window.currentTargetId = friendly.data.id;
+  assert.strictEqual(global.window.getCurrentTarget().data.id, friendly.data.id);
+
+  // Next (>) advances to next target
+  nextBtn.dispatch('click', { stopPropagation: () => {} });
+  const afterNextId = global.window.getCurrentTarget().data.id;
+  assert.notStrictEqual(afterNextId, friendly.data.id, 'Next (>) button must advance to the next target');
+
+  // Previous (<) returns back to friendly
+  prevBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(global.window.getCurrentTarget().data.id, friendly.data.id, 'Previous (<) button must cycle back to the previous target');
+
+  // Nearest Enemy button targets nearHostile (ignoring closer friendly)
+  hostileBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(global.window.getCurrentTarget().data.id, nearHostile.data.id, 'Nearest Enemy button must select nearest hostile ship');
+  console.log('✓ Three targeting touch buttons (< previous, nearest enemy, > next) verified');
 }
 
 console.log('\nALL MOBILE TOUCHSCREEN JOYSTICK TESTS PASSED!');

@@ -1066,6 +1066,9 @@ const JOYSTICK_REVERSE_CONE_RAD = (45 * Math.PI) / 180;
 
 const touchControlState = {
   enabled: false,
+  firing: false,
+  firePointerId: null,
+  interactContext: 'none',
   joystickActive: false,
   joystickDx: 0,
   joystickDy: 0,
@@ -1096,6 +1099,8 @@ function detectTouchscreenDevice() {
 }
 
 function resetTouchControls() {
+  touchControlState.firing = false;
+  touchControlState.firePointerId = null;
   touchControlState.joystickActive = false;
   touchControlState.joystickDx = 0;
   touchControlState.joystickDy = 0;
@@ -1105,7 +1110,9 @@ function resetTouchControls() {
   touchControlState.joystickPointerId = null;
 
   if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+    const fireBtn = document.getElementById('touch-fire-btn');
     const knob = document.getElementById('touch-joystick-knob');
+    if (fireBtn && fireBtn.classList) fireBtn.classList.remove('active');
     if (knob) {
       if (knob.classList) knob.classList.remove('active');
       if (knob.style) knob.style.transform = 'translate(-50%, -50%)';
@@ -1140,7 +1147,7 @@ function isTurningRight() {
 }
 
 function isFiring() {
-  return !!(keyState['Space'] || keyState[' '] || keyState['space'] || keyState[32]);
+  return !!(keyState['Space'] || keyState[' '] || keyState['space'] || keyState[32] || touchControlState.firing);
 }
 
 let app;
@@ -3972,6 +3979,73 @@ function setup() {
     }
   }
 
+  let lastTouchInteractContext = null;
+
+  function getTouchInteractContextInfo(target) {
+    if (!target || !target.data || target.data.isDestroyed) {
+      return { mode: 'none', label: 'Interact', iconId: null };
+    }
+    if (target.data.isPlanet) {
+      return { mode: 'planet', label: 'Land', iconId: 'touch-interact-icon-planet' };
+    }
+    if (target.data.isWormhole) {
+      return { mode: 'wormhole', label: 'Jump', iconId: 'touch-interact-icon-wormhole' };
+    }
+    if (target.data.isDisabled) {
+      return { mode: 'disabled_ship', label: 'Board', iconId: 'touch-interact-icon-board' };
+    }
+    return { mode: 'ship', label: 'Hail', iconId: 'touch-interact-icon-hail' };
+  }
+
+  function updateTouchInteractButton(targetOverride) {
+    let target = targetOverride;
+    if (target === undefined) {
+      try {
+        target = typeof getCurrentTarget === 'function' ? getCurrentTarget() : null;
+      } catch (_err) {
+        target = null;
+      }
+    }
+    const info = getTouchInteractContextInfo(target);
+    touchControlState.interactContext = info.mode;
+    if (info.mode === lastTouchInteractContext) return info;
+    lastTouchInteractContext = info.mode;
+
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return info;
+    const btn = document.getElementById('touch-interact-btn');
+    const labelEl = document.getElementById('touch-interact-label');
+    const allContexts = ['context-none', 'context-planet', 'context-wormhole', 'context-disabled_ship', 'context-ship'];
+    const allIconIds = [
+      'touch-interact-icon-planet',
+      'touch-interact-icon-wormhole',
+      'touch-interact-icon-board',
+      'touch-interact-icon-hail',
+    ];
+    if (btn) {
+      if (btn.classList) {
+        for (const cls of allContexts) btn.classList.remove(cls);
+        btn.classList.add(`context-${info.mode}`);
+      }
+      if (typeof btn.setAttribute === 'function') {
+        btn.setAttribute('aria-label', info.label);
+        btn.setAttribute('title', info.label);
+      } else {
+        btn.title = info.label;
+      }
+    }
+    if (labelEl) {
+      labelEl.textContent = info.label;
+    }
+    for (const iconId of allIconIds) {
+      const iconEl = document.getElementById(iconId);
+      if (iconEl && iconEl.classList) {
+        if (iconId === info.iconId) iconEl.classList.remove('hidden');
+        else iconEl.classList.add('hidden');
+      }
+    }
+    return info;
+  }
+
   function setTouchControlsEnabled(enabled) {
     const next = !!enabled;
     touchControlState.enabled = next;
@@ -3990,14 +4064,114 @@ function setup() {
         else containerEl.classList.remove('touch-controls-active');
       }
     }
+    updateTouchInteractButton();
     return touchControlState.enabled;
   }
 
   function initTouchControls() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
 
+    const fireBtn = document.getElementById('touch-fire-btn');
+    const interactBtn = document.getElementById('touch-interact-btn');
+    const prevTargetBtn = document.getElementById('touch-target-prev-btn');
+    const hostileTargetBtn = document.getElementById('touch-target-hostile-btn');
+    const nextTargetBtn = document.getElementById('touch-target-next-btn');
     const joystickBase = document.getElementById('touch-joystick-base');
     const joystickKnob = document.getElementById('touch-joystick-knob');
+
+    const bindTapActionButton = (btn, onTap) => {
+      if (!btn || typeof btn.addEventListener !== 'function') return;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (btn.classList) btn.classList.add('active');
+      });
+      const clearActive = () => {
+        if (btn.classList) btn.classList.remove('active');
+      };
+      btn.addEventListener('pointerup', clearActive);
+      btn.addEventListener('pointercancel', clearActive);
+      btn.addEventListener('pointerleave', clearActive);
+      btn.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        clearActive();
+        if (isGamePaused || isLanded) return;
+        onTap();
+        updateTouchInteractButton();
+        if (typeof btn.blur === 'function') btn.blur();
+      });
+    };
+
+    if (fireBtn && typeof fireBtn.addEventListener === 'function') {
+      fireBtn.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      });
+      fireBtn.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isGamePaused || isLanded) return;
+        const pid = e && e.pointerId != null ? e.pointerId : 1;
+        touchControlState.firePointerId = pid;
+        touchControlState.firing = true;
+        if (fireBtn.classList) fireBtn.classList.add('active');
+        if (typeof fireBtn.setPointerCapture === 'function' && e && e.pointerId != null) {
+          try { fireBtn.setPointerCapture(e.pointerId); } catch (_err) {}
+        }
+      });
+      const endFire = (e) => {
+        const pid = e && e.pointerId != null ? e.pointerId : null;
+        if (pid !== null && touchControlState.firePointerId !== null && touchControlState.firePointerId !== pid) return;
+        touchControlState.firePointerId = null;
+        touchControlState.firing = false;
+        if (fireBtn.classList) fireBtn.classList.remove('active');
+      };
+      fireBtn.addEventListener('pointerup', endFire);
+      fireBtn.addEventListener('pointercancel', endFire);
+      fireBtn.addEventListener('lostpointercapture', endFire);
+
+      if (typeof window === 'undefined' || typeof window.PointerEvent === 'undefined') {
+        fireBtn.addEventListener('touchstart', (e) => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          if (isGamePaused || isLanded) return;
+          const t = e && e.changedTouches && e.changedTouches[0];
+          touchControlState.firePointerId = t ? t.identifier : 1;
+          touchControlState.firing = true;
+          if (fireBtn.classList) fireBtn.classList.add('active');
+        }, { passive: false });
+        const endTouchFire = (e) => {
+          const touches = e && e.changedTouches;
+          if (touches && touchControlState.firePointerId !== null) {
+            for (let i = 0; i < touches.length; i++) {
+              if (touches[i] && touches[i].identifier === touchControlState.firePointerId) {
+                touchControlState.firePointerId = null;
+                touchControlState.firing = false;
+                if (fireBtn.classList) fireBtn.classList.remove('active');
+                return;
+              }
+            }
+            return;
+          }
+          touchControlState.firePointerId = null;
+          touchControlState.firing = false;
+          if (fireBtn.classList) fireBtn.classList.remove('active');
+        };
+        fireBtn.addEventListener('touchend', endTouchFire);
+        fireBtn.addEventListener('touchcancel', endTouchFire);
+      }
+    }
+
+    bindTapActionButton(interactBtn, () => {
+      interactWithTarget();
+    });
+    bindTapActionButton(prevTargetBtn, () => {
+      cycleTarget(true);
+    });
+    bindTapActionButton(hostileTargetBtn, () => {
+      selectNearestHostile();
+    });
+    bindTapActionButton(nextTargetBtn, () => {
+      cycleTarget(false);
+    });
 
     const JOYSTICK_DEADZONE = 0.15;
 
@@ -4329,6 +4503,7 @@ function setup() {
     window.detectTouchscreenDevice = detectTouchscreenDevice;
     window.setTouchControlsEnabled = setTouchControlsEnabled;
     window.resetTouchControls = resetTouchControls;
+    window.updateTouchInteractButton = updateTouchInteractButton;
     window.touchControlState = touchControlState;
     window.isGameFullscreen = isGameFullscreen;
     window.toggleGameFullscreen = toggleGameFullscreen;
@@ -14807,6 +14982,7 @@ function setup() {
     }
 
     const targetShip = getCurrentTarget();
+    updateTouchInteractButton(targetShip);
 
     if (!targetShip || !targetShip.data || targetShip.data.isDestroyed) {
       targetCtx.fillStyle = '#64748b';
