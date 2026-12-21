@@ -6,11 +6,11 @@ const fs = require('fs');
 
 console.log('--- Testing Cargo Trading System, Hull Capacities, Cargo Mass Physics, and Refueling ---');
 
-// 1. Verify index.html contains required Ship Readout & Planet Trade/Refuel elements
+// 1. Verify index.html contains required Planet Trade/Refuel and Ship Cargo UI elements
 const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
-assert(html.includes('id="status-credits-val"'), 'index.html must include #status-credits-val in Ship System Readout');
-assert(html.includes('id="status-cargo-val"'), 'index.html must include #status-cargo-val');
-assert(html.includes('id="status-cargo-list"'), 'index.html must include #status-cargo-list');
+assert(html.includes('id="trade-player-credits"'), 'index.html must include #trade-player-credits in Planet Trade UI');
+assert(html.includes('id="pause-ship-cargo"'), 'index.html must include #pause-ship-cargo in Ship tab');
+assert(html.includes('id="pause-ship-cargo-list"'), 'index.html must include #pause-ship-cargo-list in Ship tab');
 assert(html.includes('id="planet-tab-overview"'), 'index.html must include #planet-tab-overview');
 assert(html.includes('id="planet-tab-trade"'), 'index.html must include #planet-tab-trade');
 assert(html.includes('id="planet-panel-trade"'), 'index.html must include #planet-panel-trade');

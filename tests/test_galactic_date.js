@@ -6,11 +6,10 @@ const fs = require('fs');
 
 console.log('--- Testing Galactic Date System & Notifications ---');
 
-// 1. Verify index.html displays the Galactic Date in Ship System Readout
+// 1. Verify index.html includes game notification area for Galactic Date events
 const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
-assert(html.includes('id="status-date-val"'), 'index.html must include #status-date-val element');
-assert(html.includes('GD 2943-Mar-30'), 'index.html must display initial date GD 2943-Mar-30');
-console.log('✓ index.html Galactic Date UI verified');
+assert(html.includes('id="game-notification"'), 'index.html must include #game-notification element');
+console.log('✓ index.html Galactic Date notification UI verified');
 
 // 2. Load data modules into globalThis
 const constantsMod = require('../data/constants.js');

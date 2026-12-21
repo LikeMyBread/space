@@ -3798,33 +3798,48 @@ function setup() {
     prevStatusKey = statusKey;
 
     // Shield
-    if (shieldVal) shieldVal.textContent = `${Math.ceil(currentShield)} / ${maxShield} kJ`;
+    const shieldText = `${Math.ceil(currentShield)} / ${maxShield} kJ`;
+    if (shieldVal) shieldVal.textContent = shieldText;
     if (shieldBar) shieldBar.style.width = `${shieldPct}%`;
+    const hudShieldRow = document.getElementById('hud-shield-row');
+    if (hudShieldRow) hudShieldRow.title = `Shield: ${shieldText}`;
 
     // Armor
-    if (armorVal) armorVal.textContent = `${Math.ceil(currentArmor)} / ${maxArmor}`;
+    const armorText = `${Math.ceil(currentArmor)} / ${maxArmor}`;
+    if (armorVal) armorVal.textContent = armorText;
     if (armorBar) armorBar.style.width = `${armorPct}%`;
+    const hudArmorRow = document.getElementById('hud-armor-row');
+    if (hudArmorRow) hudArmorRow.title = `Armor: ${armorText}`;
 
     // Energy
-    if (energyVal) {
-      if (maxEnergy >= 1000) {
-        energyVal.textContent = `${(currentEnergy / 1000).toFixed(1)} / ${(maxEnergy / 1000).toFixed(1)} kJ`;
-      } else if (maxEnergy > 0) {
-        energyVal.textContent = `${Math.round(currentEnergy)} / ${Math.round(maxEnergy)} J`;
-      } else {
-        energyVal.textContent = '0 J';
-      }
+    let energyText = '0 J';
+    if (maxEnergy >= 1000) {
+      energyText = `${(currentEnergy / 1000).toFixed(1)} / ${(maxEnergy / 1000).toFixed(1)} kJ`;
+    } else if (maxEnergy > 0) {
+      energyText = `${Math.round(currentEnergy)} / ${Math.round(maxEnergy)} J`;
     }
+    if (energyVal) energyVal.textContent = energyText;
     if (energyBar) energyBar.style.width = `${energyPct}%`;
+    const hudEnergyRow = document.getElementById('hud-energy-row');
+    if (hudEnergyRow) hudEnergyRow.title = `Energy: ${energyText}`;
 
     // Jump Fuel (Segmented)
-    if (fuelVal) fuelVal.textContent = `${currentFuel} / ${maxFuel}`;
+    const fuelText = `${currentFuel} / ${maxFuel}`;
+    if (fuelVal) fuelVal.textContent = fuelText;
+    const hudFuelRow = document.getElementById('hud-fuel-row');
+    if (hudFuelRow) hudFuelRow.title = `Jump Fuel: ${fuelText}`;
     if (fuelSegmentsContainer) {
       fuelSegmentsContainer.innerHTML = '';
-      for (let i = 0; i < maxFuel; i++) {
-        const seg = document.createElement('div');
-        seg.className = i < currentFuel ? 'fuel-segment filled' : 'fuel-segment empty';
-        fuelSegmentsContainer.appendChild(seg);
+      if (maxFuel > 0) {
+        for (let i = 0; i < maxFuel; i++) {
+          const seg = document.createElement('div');
+          seg.className = i < currentFuel ? 'fuel-segment filled' : 'fuel-segment empty';
+          fuelSegmentsContainer.appendChild(seg);
+        }
+      } else {
+        const emptyTrack = document.createElement('div');
+        emptyTrack.className = 'fuel-segment empty';
+        fuelSegmentsContainer.appendChild(emptyTrack);
       }
     }
 

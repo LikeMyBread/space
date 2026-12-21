@@ -19,7 +19,7 @@ assert(html.includes('id="galaxy-map-zoom-out"'), 'index.html must include #gala
 assert(html.includes('id="galaxy-map-legend"'), 'index.html must include #galaxy-map-legend key to the right of the map');
 assert(html.includes('class="map-main-row"'), 'index.html must lay out map canvas and faction key side by side');
 assert(html.includes('id="galaxy-map-info"'), 'index.html must include #galaxy-map-info');
-assert(html.includes('id="status-system-name"'), 'index.html must include #status-system-name');
+assert(html.includes('id="map-info-name"'), 'index.html must include #map-info-name');
 assert(html.includes('Galaxy Map'), 'Pause modal must include Galaxy Map tab label');
 assert(html.includes('Open Galaxy Map'), 'Controls tab must document the M shortcut for Galaxy Map');
 assert(html.includes('data/systems.js'), 'index.html must load data/systems.js');

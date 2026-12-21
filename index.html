@@ -43,239 +43,19 @@
       cursor: crosshair;
     }
 
-    #player-status-panel {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      z-index: 25;
-      width: 244px;
-      max-height: calc(100% - 20px);
-      overflow-y: auto;
-      background: rgba(9, 18, 32, 0.78);
-      backdrop-filter: blur(4px);
-      border: 1px solid rgba(26, 41, 66, 0.85);
-      border-radius: 8px;
-      padding: 10px 12px;
-      box-sizing: border-box;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-    }
-
-    .status-header {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid #142238;
-      padding-bottom: 8px;
-    }
-
-    .status-title {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #64748b;
-    }
-
-    .status-badge {
-      font-size: 11px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-weight: 600;
-      color: #34d399;
-      background: #06281e;
-      border: 1px solid #059669;
-      border-radius: 4px;
-      padding: 2px 7px;
-      letter-spacing: 0.04em;
-    }
-
-    .status-badge.status-warning {
-      color: #fbbf24;
-      background: #2b1d06;
-      border-color: #d97706;
-    }
-
-    .status-badge.status-critical {
-      color: #f87171;
-      background: #2d0b0b;
-      border-color: #dc2626;
-    }
-
-    .status-bars-container {
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-
-    .status-gauge {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .gauge-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 11px;
-    }
-
-    .gauge-label {
-      font-weight: 700;
-      letter-spacing: 0.05em;
-    }
-
-    .gauge-val {
-      font-weight: 600;
-    }
-
-    .shield-label, .shield-val {
-      color: #38bdf8;
-    }
-
-    .armor-label, .armor-val {
-      color: #fbbf24;
-    }
-
-    .energy-label, .energy-val {
-      color: #34d399;
-    }
-
-    .fuel-label, .fuel-val {
-      color: #c084fc;
-    }
-
-    .gauge-track {
-      width: 100%;
-      height: 10px;
-      background: #0d1829;
-      border: 1px solid #1a2942;
-      border-radius: 4px;
-      overflow: hidden;
-      position: relative;
-    }
-
-    .gauge-fill {
-      height: 100%;
-      border-radius: 3px;
-      transition: width 0.25s ease-out;
-    }
-
-    .shield-fill {
-      background: linear-gradient(90deg, #0284c7, #38bdf8);
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
-    }
-
-    .armor-fill {
-      background: linear-gradient(90deg, #d97706, #fbbf24);
-      box-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
-    }
-
-    .energy-fill {
-      background: linear-gradient(90deg, #059669, #34d399);
-      box-shadow: 0 0 10px rgba(52, 211, 153, 0.45);
-    }
-
-    .segmented-track {
-      display: flex;
-      gap: 5px;
-      width: 100%;
-    }
-
-    .fuel-segment {
-      flex: 1;
-      height: 12px;
-      border-radius: 3px;
-      box-sizing: border-box;
-      transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .fuel-segment.filled {
-      background: linear-gradient(135deg, #7c3aed, #a855f7);
-      border: 1px solid #c084fc;
-      box-shadow: 0 0 8px rgba(168, 85, 247, 0.45);
-    }
-
-    .fuel-segment.empty {
-      background: #0d1829;
-      border: 1px solid #1e293b;
-    }
-
-    .status-specs {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      background: #060d17;
-      border: 1px solid #142238;
-      border-radius: 6px;
-      padding: 8px 10px;
-      margin-top: 2px;
-    }
-
-    .spec-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 11px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-
-    .spec-label {
-      color: #64748b;
-      font-weight: 500;
-    }
-
-    .spec-val {
-      color: #94a3b8;
-      font-weight: 600;
-    }
-
-    .cargo-manifest-section {
-      margin-top: 4px;
-      padding-top: 6px;
-      border-top: 1px solid #142238;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    #status-cargo-list {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      max-height: 120px;
-      overflow-y: auto;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 11px;
-    }
-
-    .cargo-item-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      color: #cbd5e1;
-      padding: 1px 0;
-    }
-
-    .cargo-item-qty {
-      color: #38bdf8;
-      font-weight: 600;
-    }
-
-    .cargo-empty {
-      color: #475569;
-      font-style: italic;
-    }
-
-    #radar-canvas {
+    #radar-hud {
       position: absolute;
       top: 10px;
       right: 10px;
       z-index: 25;
+      display: flex;
+      flex-direction: row;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+
+    #radar-canvas {
+      position: relative;
       display: block;
       width: 176px;
       height: 176px;
@@ -284,12 +64,113 @@
       border-radius: 50%;
       box-shadow: none;
       cursor: crosshair;
+      pointer-events: auto;
+    }
+
+    #radar-status-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-left: -4px;
+      padding-top: 2px;
+      pointer-events: none;
+    }
+
+    .hud-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      pointer-events: auto;
+    }
+
+    .hud-bar-icon {
+      width: 12px;
+      height: 12px;
+      flex: 0 0 12px;
+      display: block;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+    }
+
+    .hud-icon-shield {
+      color: #38bdf8;
+    }
+
+    .hud-icon-armor {
+      color: #fbbf24;
+    }
+
+    .hud-icon-energy {
+      color: #34d399;
+    }
+
+    .hud-icon-fuel {
+      color: #c084fc;
+    }
+
+    .hud-bar-track {
+      width: 84px;
+      height: 7px;
+      background: rgba(13, 24, 41, 0.82);
+      border: 1px solid rgba(30, 58, 95, 0.9);
+      border-radius: 3px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+
+    .gauge-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.25s ease-out;
+    }
+
+    .shield-fill {
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
+    }
+
+    .armor-fill {
+      background: linear-gradient(90deg, #d97706, #fbbf24);
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.45);
+    }
+
+    .energy-fill {
+      background: linear-gradient(90deg, #059669, #34d399);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
+    }
+
+    .segmented-track,
+    .hud-fuel-track {
+      display: flex;
+      gap: 3px;
+      width: 84px;
+      min-height: 7px;
+      align-items: center;
+    }
+
+    .fuel-segment {
+      flex: 1;
+      height: 7px;
+      border-radius: 2px;
+      box-sizing: border-box;
+      transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .fuel-segment.filled {
+      background: linear-gradient(135deg, #7c3aed, #a855f7);
+      border: 1px solid #c084fc;
+      box-shadow: 0 0 6px rgba(168, 85, 247, 0.45);
+    }
+
+    .fuel-segment.empty {
+      background: rgba(13, 24, 41, 0.82);
+      border: 1px solid rgba(30, 58, 95, 0.85);
     }
 
     #target-canvas {
       position: absolute;
-      top: 196px;
-      right: 10px;
+      top: 10px;
+      left: 10px;
       z-index: 25;
       display: block;
       width: 220px;
@@ -2511,105 +2392,53 @@
   <div id="view-layout">
     <!-- Main Game View (Full Horizontal Width) -->
     <div id="game-container">
-      <!-- Player Ship Status HUD (Left) -->
-      <div id="player-status-panel">
-      <div class="status-header">
-        <span class="status-title">SHIP STATUS</span>
-        <span id="player-status-badge" class="status-badge">NOMINAL</span>
-      </div>
-
-      <div class="status-bars-container">
-        <!-- Shield Gauge -->
-        <div class="status-gauge">
-          <div class="gauge-header">
-            <span class="gauge-label shield-label">SHIELD</span>
-            <span id="shield-val" class="gauge-val shield-val">100 / 100 kJ</span>
-          </div>
-          <div class="gauge-track">
-            <div id="shield-bar" class="gauge-fill shield-fill" style="width: 100%;"></div>
-          </div>
-        </div>
-
-        <!-- Armor Gauge -->
-        <div class="status-gauge">
-          <div class="gauge-header">
-            <span class="gauge-label armor-label">ARMOR</span>
-            <span id="armor-val" class="gauge-val armor-val">10 / 10</span>
-          </div>
-          <div class="gauge-track">
-            <div id="armor-bar" class="gauge-fill armor-fill" style="width: 100%;"></div>
-          </div>
-        </div>
-
-        <!-- Energy Gauge -->
-        <div class="status-gauge">
-          <div class="gauge-header">
-            <span class="gauge-label energy-label">ENERGY</span>
-            <span id="energy-val" class="gauge-val energy-val">100%</span>
-          </div>
-          <div class="gauge-track">
-            <div id="energy-bar" class="gauge-fill energy-fill" style="width: 100%;"></div>
-          </div>
-        </div>
-
-        <!-- Jump Fuel Gauge (Segmented) -->
-        <div class="status-gauge">
-          <div class="gauge-header">
-            <span class="gauge-label fuel-label">JUMP FUEL</span>
-            <span id="fuel-val" class="gauge-val fuel-val">3 / 3</span>
-          </div>
-          <div id="fuel-segments-container" class="segmented-track">
-            <div class="fuel-segment filled"></div>
-            <div class="fuel-segment filled"></div>
-            <div class="fuel-segment filled"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Ship System Readout -->
-      <div class="status-specs">
-        <div class="spec-row">
-          <span class="spec-label">DATE:</span>
-          <span id="status-date-val" class="spec-val" style="color: #38bdf8;">GD 2943-Mar-30</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-label">SYSTEM:</span>
-          <span id="status-system-name" class="spec-val" style="color: #c084fc;">Spice</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-label">HULL:</span>
-          <span id="status-hull-name" class="spec-val">Anvil</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-label">ENGINE:</span>
-          <span id="status-engine-name" class="spec-val">Standard</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-label">MAX SPEED:</span>
-          <span id="status-speed-val" class="spec-val">106 px/s</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-label">TOTAL MASS:</span>
-          <span id="status-mass-val" class="spec-val">23,500 kg</span>
-        </div>
-        <div class="spec-row">
-          <span class="spec-label">CREDITS:</span>
-          <span id="status-credits-val" class="spec-val" style="color: #fbbf24;">2,000 cr</span>
-        </div>
-        <div class="cargo-manifest-section">
-          <div class="spec-row">
-            <span class="spec-label">CARGO:</span>
-            <span id="status-cargo-val" class="spec-val">0 / 200 kg</span>
-          </div>
-          <div id="status-cargo-list">
-            <div class="cargo-empty">Empty</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-      <canvas id="radar-canvas" width="176" height="176"></canvas>
+      <!-- Targeting Pane (Top Left) -->
       <canvas id="target-canvas" width="220" height="170" title="Press Tab or click to cycle target"></canvas>
+
+      <!-- Circular Radar & Compact Status Bars (Top Right) -->
+      <div id="radar-hud">
+        <canvas id="radar-canvas" width="176" height="176"></canvas>
+        <div id="radar-status-bars" aria-label="Ship Status Bars">
+          <!-- Shield Bar -->
+          <div id="hud-shield-row" class="hud-bar-row" title="Shield: 100 / 100 kJ">
+            <svg class="hud-bar-icon hud-icon-shield" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 1.5L2.5 3.8v4.1c0 3.3 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.5 5.5-6.8V3.8L8 1.5z" fill="currentColor"/>
+            </svg>
+            <div class="hud-bar-track">
+              <div id="shield-bar" class="gauge-fill shield-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+          <!-- Armor Bar -->
+          <div id="hud-armor-row" class="hud-bar-row" title="Armor: 10 / 10">
+            <svg class="hud-bar-icon hud-icon-armor" viewBox="0 0 16 16" aria-hidden="true">
+              <polygon points="8,1.5 14,4.8 14,11.2 8,14.5 2,11.2 2,4.8" fill="currentColor"/>
+            </svg>
+            <div class="hud-bar-track">
+              <div id="armor-bar" class="gauge-fill armor-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+          <!-- Energy Bar -->
+          <div id="hud-energy-row" class="hud-bar-row" title="Energy: 100%">
+            <svg class="hud-bar-icon hud-icon-energy" viewBox="0 0 16 16" aria-hidden="true">
+              <polygon points="9.2,1.2 3.2,9.1 7.6,9.1 6.8,14.8 12.8,6.9 8.4,6.9" fill="currentColor"/>
+            </svg>
+            <div class="hud-bar-track">
+              <div id="energy-bar" class="gauge-fill energy-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+          <!-- Jump Fuel Bar -->
+          <div id="hud-fuel-row" class="hud-bar-row" title="Jump Fuel: 3 / 3">
+            <svg class="hud-bar-icon hud-icon-fuel" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 1.4l1.7 4.9 4.9 1.7-4.9 1.7L8 14.6l-1.7-4.9L1.4 8l4.9-1.7L8 1.4z" fill="currentColor"/>
+            </svg>
+            <div id="fuel-segments-container" class="segmented-track hud-fuel-track">
+              <div class="fuel-segment filled"></div>
+              <div class="fuel-segment filled"></div>
+              <div class="fuel-segment filled"></div>
+            </div>
+          </div>
+        </div>
+      </div>
       <div id="game-notification"></div>
       <div id="planet-modal" class="hidden">
         <div class="planet-modal-content">
