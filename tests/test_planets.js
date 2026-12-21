@@ -322,13 +322,28 @@ assert.strictEqual(targetShieldEl.textContent, '--', 'Planet shields must displa
 assert.strictEqual(targetArmorEl.textContent, '--', 'Planet armor must display --');
 assert(targetDistEl.textContent.includes('m'), 'Planet distance must be displayed in meters');
 
-// Verify Target Monitor OSD text
-const osdTexts = targetCtx._operations.filter(op => op.op === 'fillText').map(op => op.text);
-assert(osdTexts.some(t => t.includes('TRK: DESTINATION')), 'Target OSD must include TRK: DESTINATION');
-assert(osdTexts.some(t => t.includes('CLASS: PLANET')), 'Target OSD must include CLASS: PLANET');
+// Verify Target Monitor OSD text: upper segment shows only "Target: <name>"
+const osdOps = targetCtx._operations.filter(op => op.op === 'fillText');
+const upperOsdTexts = osdOps.filter(op => op.y < 60).map(op => op.text);
+const osdTexts = osdOps.map(op => op.text);
+assert.deepStrictEqual(upperOsdTexts, ['Target: Sugar'], `Upper targeting segment must only show "Target: Sugar" (got ${JSON.stringify(upperOsdTexts)})`);
 assert(osdTexts.some(t => t.includes('RNG:')), 'Target OSD must include range');
 assert(osdTexts.some(t => t.includes('BRG:')), 'Target OSD must include bearing');
 console.log('✓ Target Monitor and HUD panel correctly display planet destination vitals');
+
+// Also verify ship targets show only "Target: <shipName>" in the upper segment
+const testShip = global.window.ships[0];
+if (testShip) {
+  const prevTargetId = global.window.currentTargetId;
+  testShip.data.shipName = 'CSV Starlight';
+  global.window.currentTargetId = testShip.data.id;
+  targetCtx._operations.length = 0;
+  global.window.drawTargetView();
+  const upperShipOsd = targetCtx._operations.filter(op => op.op === 'fillText' && op.y < 60).map(op => op.text);
+  assert.deepStrictEqual(upperShipOsd, ['Target: CSV Starlight'], `Upper targeting segment for ship must only show "Target: CSV Starlight" (got ${JSON.stringify(upperShipOsd)})`);
+  global.window.currentTargetId = prevTargetId;
+  console.log('✓ Target Monitor upper segment shows only "Target: <ship name>" for ship targets');
+}
 
 console.log('6. Verifying Tactical Brackets on Radar and Main Stage for selected planet...');
 radarCtx._operations.length = 0;

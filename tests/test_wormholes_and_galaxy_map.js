@@ -489,9 +489,14 @@ const targetCanvas = document.getElementById('target-canvas');
 const targetCtx = targetCanvas.getContext('2d');
 targetCtx._ops.length = 0;
 global.window.drawTargetView();
-const targetTexts = targetCtx._ops.filter((o) => o.op === 'fillText').map((o) => o.text);
-assert(targetTexts.some((t) => t.includes('TRK: WORMHOLE')), 'Target monitor OSD must display TRK: WORMHOLE');
-assert(targetTexts.some((t) => t.includes(`DEST: ${firstWh.data.targetSystemName.toUpperCase()}`)), 'Target monitor must display wormhole destination');
+const targetFillOps = targetCtx._ops.filter((o) => o.op === 'fillText');
+const upperTargetTexts = targetFillOps.filter((o) => o.y < 60).map((o) => o.text);
+const targetTexts = targetFillOps.map((o) => o.text);
+assert.deepStrictEqual(
+  upperTargetTexts,
+  [`Target: Wormhole to ${firstWh.data.targetSystemName}`],
+  `Upper targeting segment for wormhole must only show "Target: Wormhole to ${firstWh.data.targetSystemName}" (got ${JSON.stringify(upperTargetTexts)})`
+);
 assert(!targetTexts.some((t) => t.includes('FEED:')), 'Target monitor must not display removed FEED: annotation');
 console.log('✓ Wormholes render on radar and Target Monitor cleanly');
 

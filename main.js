@@ -14388,17 +14388,12 @@ function setup() {
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom, true);
       targetCtx.restore();
 
-      // Tactical OSD overlay
+      // Upper OSD header: only "Target: Wormhole to <destination system>"
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      targetCtx.fillStyle = '#c084fc';
-      targetCtx.fillText(`JUMP: ${targetShip.data.fuelCost || WORMHOLE_FUEL_COST} FUEL`, 12, 17);
-
-      targetCtx.textAlign = 'right';
-      targetCtx.fillStyle = '#c084fc';
-      targetCtx.fillText('TRK: WORMHOLE', width - 12, 17);
-      targetCtx.fillStyle = '#38bdf8';
-      targetCtx.fillText(`DEST: ${(targetShip.data.targetSystemName || '').toUpperCase()}`, width - 12, 29);
       targetCtx.textAlign = 'start';
+      targetCtx.fillStyle = '#c084fc';
+      const destSysLabel = targetShip.data.targetSystemName || 'Unknown';
+      targetCtx.fillText(`Target: Wormhole to ${destSysLabel}`, 12, 17);
 
       targetCtx.fillStyle = '#94a3b8';
       targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
@@ -14458,18 +14453,11 @@ function setup() {
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom, true);
       targetCtx.restore();
 
-      // Tactical OSD overlay
+      // Upper OSD header: only "Target: <planet name>"
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      targetCtx.fillStyle = '#facc15';
-      targetCtx.fillText(targetShip.data.name || 'Planet', 12, 17);
-
-      // Lock status & Destination tag
-      targetCtx.textAlign = 'right';
-      targetCtx.fillStyle = '#facc15';
-      targetCtx.fillText('TRK: DESTINATION', width - 12, 17);
-      targetCtx.fillStyle = '#94a3b8';
-      targetCtx.fillText('CLASS: PLANET', width - 12, 29);
       targetCtx.textAlign = 'start';
+      targetCtx.fillStyle = '#facc15';
+      targetCtx.fillText(`Target: ${targetShip.data.name || 'Planet'}`, 12, 17);
 
       // Range & Bearing
       targetCtx.fillStyle = '#94a3b8';
@@ -14540,21 +14528,12 @@ function setup() {
       }
     }
 
-    // 2. Tactical OSD overlay
+    // 2. Tactical OSD overlay — upper segment shows only "Target: <ship name>"
     targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-
-    // Ship identity
+    targetCtx.textAlign = 'start';
     targetCtx.fillStyle = '#e2e8f0';
-    const targetNameLabel = targetShip.data.shipName || `#${targetShip.data.id} ${hull ? hull.name : 'Unknown'}`;
-    targetCtx.fillText(targetNameLabel, 12, 17);
-    if (targetShip.data.paint) {
-      targetCtx.fillStyle = targetShip.data.paint.hex || '#94a3b8';
-      targetCtx.fillText(targetShip.data.paint.label || targetShip.data.paint.name, 12, 29);
-    }
-    if (hull && hull.name) {
-      targetCtx.fillStyle = '#94a3b8';
-      targetCtx.fillText(hull.hullClass ? `${hull.name} (${hull.hullClass})` : hull.name, 12, 41);
-    }
+    const targetNameLabel = targetShip.data.shipName || (hull ? hull.name : 'Unknown');
+    targetCtx.fillText(`Target: ${targetNameLabel}`, 12, 17);
 
     const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : DEFAULT_MAX_SHIELD));
     const currentTargetShield = Math.max(0, Math.min(maxTargetShield, targetShip.data.shield != null ? targetShip.data.shield : maxTargetShield));
@@ -14607,22 +14586,7 @@ function setup() {
       }
     }
 
-    // Lock status & Target Vitals on OSD
-    targetCtx.textAlign = 'right';
-    if (targetShip.data.isDisabled) {
-      targetCtx.fillStyle = '#f87171';
-      targetCtx.fillText('TRK: DISABLED', width - 12, 17);
-    } else {
-      targetCtx.fillStyle = '#38bdf8';
-      targetCtx.fillText('TRK: LOCK', width - 12, 17);
-    }
-    targetCtx.fillStyle = '#38bdf8';
-    targetCtx.fillText(`SHD: ${Math.ceil(currentTargetShield)}/${maxTargetShield} kJ`, width - 12, 29);
-    targetCtx.fillStyle = '#fbbf24';
-    targetCtx.fillText(`ARM: ${Math.ceil(currentTargetArmor)}/${maxTargetArmor}`, width - 12, 41);
-    targetCtx.textAlign = 'start';
-
-    // State, Range & Bearing
+    // State, Range & Bearing (lower segment)
     targetCtx.fillStyle = stateColor;
     targetCtx.fillText(stateText, 12, height - 21);
     targetCtx.fillStyle = '#94a3b8';
