@@ -292,14 +292,13 @@ reverseBtn.dispatch('pointerup', { pointerId: 2 });
 assert.strictEqual(exp.isReversing(), false);
 console.log('✓ Forward and reverse touch thrust buttons verified');
 
-// 7. Draggable joystick steers ship toward dragged heading + multi-touch independence with thrust
+// 7. Experimental joystick movement: turn first, fire engines once aligned
 // Joystick center is (856 + 60, 456 + 60) = (916, 516); maxRadius = (120 - 52)/2 = 34
 playerShip.sprite.rotation = 0; // North
 playerShip.data.vx = 0;
 playerShip.data.vy = 0;
 
-// Hold thrust with finger #10 while dragging joystick East (+X) with finger #20
-thrustBtn.dispatch('pointerdown', { pointerId: 10, stopPropagation: () => {}, preventDefault: () => {} });
+// Drag East (+X = +90 deg) without holding manual thrust button
 joystickBase.dispatch('pointerdown', {
   pointerId: 20,
   clientX: 916 + 34, // directly East
@@ -312,18 +311,23 @@ assert(Math.abs(global.window.touchControlState.joystickAngle - Math.PI / 2) < 1
 assert(joystickKnob.classList.contains('active'), 'Joystick knob must show active state while dragging');
 assert(joystickKnob.style.transform.includes('34.0px'), `Joystick knob must move to clamped drag offset (got ${joystickKnob.style.transform})`);
 
-// Step 5 frames: ship should rotate clockwise toward +PI/2 AND accelerate simultaneously
+// Step 5 frames while turning: ship turns clockwise toward East, engines must NOT fire yet while unaligned
 for (let i = 0; i < 5; i++) tickerFn({ deltaTime: 1 });
-assert(playerShip.sprite.rotation > 0, `Ship must turn clockwise toward East joystick heading (rot=${playerShip.sprite.rotation})`);
-assert.strictEqual(playerShip.data.turnDirection, 'right', 'Ship turnDirection must reflect clockwise turn for dual-engine visuals');
-assert(Math.hypot(playerShip.data.vx, playerShip.data.vy) > 0, 'Ship must thrust simultaneously while steering via multi-touch');
+assert(playerShip.sprite.rotation > 0 && playerShip.sprite.rotation < Math.PI / 2, `Ship must turn clockwise toward East (rot=${playerShip.sprite.rotation})`);
+assert.strictEqual(playerShip.data.turnDirection, 'right', 'Ship turnDirection must reflect clockwise turn');
+assert.strictEqual(global.window.touchControlState.joystickMode, 'forward_turn', 'Joystick must be in forward_turn mode while turning');
+assert.strictEqual(playerShip.data.vx, 0, 'Forward engines must NOT fire before ship is aligned with joystick direction');
+assert.strictEqual(playerShip.data.vy, 0, 'Forward engines must NOT fire before ship is aligned with joystick direction');
 
-// Step enough frames to converge smoothly onto East (+PI/2) without overshooting
-for (let i = 0; i < 60; i++) tickerFn({ deltaTime: 1 });
+// Step enough frames to align with East (+PI/2) -> engines must automatically fire East!
+for (let i = 0; i < 45; i++) tickerFn({ deltaTime: 1 });
 assert(Math.abs(playerShip.sprite.rotation - Math.PI / 2) < 1e-6, `Ship must settle exactly on East heading (rot=${playerShip.sprite.rotation})`);
-assert.strictEqual(playerShip.data.turnDirection, null, 'turnDirection must clear once aligned with joystick angle');
+assert.strictEqual(playerShip.data.turnDirection, null, 'turnDirection must clear once aligned');
+assert.strictEqual(global.window.touchControlState.joystickMode, 'forward_thrust', 'Joystick must enter forward_thrust once aligned');
+assert(playerShip.data.vx > 0 && Math.abs(playerShip.data.vy) < 1e-4, `Once aligned East, forward engines must accelerate East (vx=${playerShip.data.vx}, vy=${playerShip.data.vy})`);
+assert.strictEqual(playerShip.data.engineLitSprite.visible, true, 'Forward engine flame must be visible once aligned');
 
-// Drag beyond outer radius to West (-X) -> knob clamps to -34px and ship turns back
+// Drag beyond outer radius to West (-X) -> knob clamps to -34px
 joystickBase.dispatch('pointermove', {
   pointerId: 20,
   clientX: 916 - 200,
@@ -331,27 +335,140 @@ joystickBase.dispatch('pointermove', {
   preventDefault: () => {},
 });
 assert(joystickKnob.style.transform.includes('-34.0px'), `Joystick knob must clamp to -maxRadius (got ${joystickKnob.style.transform})`);
-
-// Releasing joystick finger #20 must NOT release thrust finger #10
 joystickBase.dispatch('pointerup', { pointerId: 20 });
 assert.strictEqual(global.window.touchControlState.joystickActive, false);
+assert.strictEqual(global.window.touchControlState.joystickMode, 'idle');
 assert.strictEqual(joystickKnob.style.transform, 'translate(-50%, -50%)', 'Releasing joystick must recenter knob');
-assert.strictEqual(exp.isThrusting(), true, 'Releasing joystick must not cancel simultaneous thrust touch');
+console.log('✓ Joystick turns ship toward input direction and fires forward engines once aligned');
 
-// Releasing thrust finger #10 stops thrust
-thrustBtn.dispatch('pointerup', { pointerId: 10 });
-assert.strictEqual(exp.isThrusting(), false);
+// 8. Reverse cone (within 30 deg of directly backward) with reversible thrusters
+{
+  const deg = (d) => (d * Math.PI) / 180;
+  // Ship facing North (0), drag to 160 deg (20 deg off directly backward 180 deg)
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  const inputAngle = deg(160);
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 25,
+    clientX: 916 + Math.sin(inputAngle) * 34,
+    clientY: 516 - Math.cos(inputAngle) * 34,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
 
-// Small deadzone drag near center must not produce a heading angle
-joystickBase.dispatch('pointerdown', {
-  pointerId: 30,
-  clientX: 916 + 2,
-  clientY: 516 + 1,
-  stopPropagation: () => {},
-  preventDefault: () => {},
-});
-assert.strictEqual(global.window.touchControlState.joystickAngle, null, 'Tiny drag inside joystick deadzone must not steer ship');
-joystickBase.dispatch('pointerup', { pointerId: 30 });
-console.log('✓ Draggable joystick steering, clamping, deadzone, and multi-touch independence verified');
+  // First 3 frames: should turn CCW toward -20 deg (directly away from 160 deg) without firing reverse yet
+  for (let i = 0; i < 3; i++) tickerFn({ deltaTime: 1 });
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'reverse_turn', 'Within 30 deg of backward must enter reverse_turn');
+  assert(playerShip.sprite.rotation < 0, `Ship must turn CCW toward -20 deg (got ${playerShip.sprite.rotation})`);
+  assert.strictEqual(playerShip.data.vx, 0, 'Reverse thrusters must wait until aligned away from input');
+  assert.strictEqual(playerShip.data.vy, 0, 'Reverse thrusters must wait until aligned away from input');
+
+  // Step to finish aligning to -20 deg -> should fire reverse thrusters accelerating toward +160 deg!
+  for (let i = 0; i < 20; i++) tickerFn({ deltaTime: 1 });
+  assert(Math.abs(playerShip.sprite.rotation - deg(-20)) < 1e-6, `Ship must face directly away (-20 deg) from 160 deg input (got ${(playerShip.sprite.rotation * 180 / Math.PI).toFixed(2)} deg)`);
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'reverse_thrust', 'Once aligned away from backward input, must enter reverse_thrust');
+  assert.strictEqual(playerShip.data.engineReverseSprite.visible, true, 'Reverse thruster flame must be lit');
+  assert.strictEqual(playerShip.data.engineLitSprite.visible, false, 'Forward thruster flame must stay off in reverse mode');
+  const velAngle = Math.atan2(playerShip.data.vx, -playerShip.data.vy);
+  assert(Math.abs(velAngle - inputAngle) < 1e-4, `Reverse thrust velocity must point in input direction 160 deg (got ${(velAngle * 180 / Math.PI).toFixed(2)} deg)`);
+
+  joystickBase.dispatch('pointerup', { pointerId: 25 });
+
+  // Outside 30 deg cone (140 deg = 40 deg from backward) -> must use forward turn, NOT reverse
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  const outsideConeAngle = deg(140);
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 26,
+    clientX: 916 + Math.sin(outsideConeAngle) * 34,
+    clientY: 516 - Math.cos(outsideConeAngle) * 34,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  tickerFn({ deltaTime: 1 });
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'forward_turn', '40 deg from backward (outside 30 deg cone) must use forward_turn');
+  assert(playerShip.sprite.rotation > 0, 'Outside 30 deg cone must turn clockwise toward 140 deg');
+  joystickBase.dispatch('pointerup', { pointerId: 26 });
+
+  // Inside 30 deg cone WITHOUT reversible engine (Turbo Thruster) -> must turn forward instead of reversing
+  engineSelect.value = turboEngine.name;
+  engineSelect.dispatch('change', { target: engineSelect });
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 27,
+    clientX: 916 + Math.sin(inputAngle) * 34,
+    clientY: 516 - Math.cos(inputAngle) * 34,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  tickerFn({ deltaTime: 1 });
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'forward_turn', 'Non-reversible ship must NOT reverse inside 30 deg backward cone');
+  assert(playerShip.sprite.rotation > 0, 'Non-reversible ship must turn forward toward 160 deg');
+  joystickBase.dispatch('pointerup', { pointerId: 27 });
+
+  // Restore reversible engine
+  engineSelect.value = stdEngine.name;
+  engineSelect.dispatch('change', { target: engineSelect });
+  console.log('✓ 30-degree backward reverse cone (with & without reverse thrusters) verified');
+}
+
+// 9. Pressing joystick in center (without a direction) fires forward engines in current facing
+{
+  const initialRot = Math.PI / 4; // Northeast (45 deg)
+  playerShip.sprite.rotation = initialRot;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 30,
+    clientX: 916 + 2,
+    clientY: 516 + 1,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  assert.strictEqual(global.window.touchControlState.joystickActive, true);
+  assert.strictEqual(global.window.touchControlState.joystickAngle, null, 'Center press inside deadzone must have null direction angle');
+
+  for (let i = 0; i < 3; i++) tickerFn({ deltaTime: 1 });
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'center_thrust', 'Center press must activate center_thrust mode');
+  assert.strictEqual(playerShip.sprite.rotation, initialRot, 'Center press must NOT rotate the ship');
+  assert.strictEqual(playerShip.data.turnDirection, null);
+  assert.strictEqual(playerShip.data.engineLitSprite.visible, true, 'Center press must fire forward engines');
+  assert(playerShip.data.vx > 0 && playerShip.data.vy < 0, `Center press while facing NE must accelerate NE (vx=${playerShip.data.vx}, vy=${playerShip.data.vy})`);
+
+  joystickBase.dispatch('pointerup', { pointerId: 30 });
+  tickerFn({ deltaTime: 1 });
+  assert.strictEqual(playerShip.data.engineLitSprite.visible, false, 'Releasing center press must cut forward engines');
+  console.log('✓ Center joystick press fires forward engines along current facing without turning');
+}
+
+// 10. Multi-touch independence: manual thrust button + joystick simultaneously
+{
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  thrustBtn.dispatch('pointerdown', { pointerId: 10, stopPropagation: () => {}, preventDefault: () => {} });
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 40,
+    clientX: 916 + 34,
+    clientY: 516,
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  tickerFn({ deltaTime: 1 });
+  assert(Math.hypot(playerShip.data.vx, playerShip.data.vy) > 0, 'Manual thrust button must still fire engines immediately during multi-touch joystick turn');
+
+  // Releasing joystick finger #40 must NOT release thrust finger #10
+  joystickBase.dispatch('pointerup', { pointerId: 40 });
+  assert.strictEqual(global.window.touchControlState.joystickActive, false);
+  assert.strictEqual(exp.isThrusting(), true, 'Releasing joystick must not cancel simultaneous thrust touch');
+  thrustBtn.dispatch('pointerup', { pointerId: 10 });
+  assert.strictEqual(exp.isThrusting(), false);
+  console.log('✓ Multi-touch independence between manual thrust button and joystick verified');
+}
 
 console.log('\nALL MOBILE TOUCHSCREEN CONTROL TESTS PASSED!');
