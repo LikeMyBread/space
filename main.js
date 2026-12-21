@@ -286,6 +286,7 @@ function pauseGame(tabName = 'controls') {
   for (const k in keyState) {
     keyState[k] = false;
   }
+  resetTouchControls();
   const modal = document.getElementById('pause-modal');
   if (modal) {
     modal.classList.remove('hidden');
@@ -1060,20 +1061,72 @@ function handleKeyup(event) {
   if (event.keyCode) keyState[event.keyCode] = false;
 }
 
+const touchControlState = {
+  enabled: false,
+  thrusting: false,
+  reversing: false,
+  joystickActive: false,
+  joystickDx: 0,
+  joystickDy: 0,
+  joystickAngle: null,
+  joystickMagnitude: 0,
+  thrustPointerId: null,
+  reversePointerId: null,
+  joystickPointerId: null,
+};
+
+function detectTouchscreenDevice() {
+  if (typeof window === 'undefined') return false;
+  const nav = typeof navigator !== 'undefined' ? navigator : null;
+  const hasMaxTouchPoints = !!(nav && ((nav.maxTouchPoints > 0) || (nav.msMaxTouchPoints > 0)));
+  const hasTouchEvent = ('ontouchstart' in window);
+  const hasCoarsePointer = typeof window.matchMedia === 'function' && (
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(any-pointer: coarse)').matches
+  );
+  return !!(hasMaxTouchPoints || hasTouchEvent || hasCoarsePointer);
+}
+
+function resetTouchControls() {
+  touchControlState.thrusting = false;
+  touchControlState.reversing = false;
+  touchControlState.joystickActive = false;
+  touchControlState.joystickDx = 0;
+  touchControlState.joystickDy = 0;
+  touchControlState.joystickAngle = null;
+  touchControlState.joystickMagnitude = 0;
+  touchControlState.thrustPointerId = null;
+  touchControlState.reversePointerId = null;
+  touchControlState.joystickPointerId = null;
+
+  if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+    const thrustBtn = document.getElementById('touch-thrust-btn');
+    const reverseBtn = document.getElementById('touch-reverse-btn');
+    const knob = document.getElementById('touch-joystick-knob');
+    if (thrustBtn && thrustBtn.classList) thrustBtn.classList.remove('active');
+    if (reverseBtn && reverseBtn.classList) reverseBtn.classList.remove('active');
+    if (knob) {
+      if (knob.classList) knob.classList.remove('active');
+      if (knob.style) knob.style.transform = 'translate(-50%, -50%)';
+    }
+  }
+}
+
 window.addEventListener('keydown', handleKeydown);
 window.addEventListener('keyup', handleKeyup);
 window.addEventListener('blur', () => {
   for (const k in keyState) {
     keyState[k] = false;
   }
+  resetTouchControls();
 });
 
 function isThrusting() {
-  return !!(keyState['ArrowUp'] || keyState['arrowup'] || keyState[38]);
+  return !!(keyState['ArrowUp'] || keyState['arrowup'] || keyState[38] || touchControlState.thrusting);
 }
 
 function isReversing() {
-  return !!(keyState['ArrowDown'] || keyState['arrowdown'] || keyState[40]);
+  return !!(keyState['ArrowDown'] || keyState['arrowdown'] || keyState[40] || touchControlState.reversing);
 }
 
 function isTurningLeft() {
@@ -3916,6 +3969,229 @@ function setup() {
         playerStatusBadge.className = 'status-badge';
       }
     }
+
+    updateTouchReverseButtonVisibility();
+  }
+
+  function updateTouchReverseButtonVisibility() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const reverseBtn = document.getElementById('touch-reverse-btn');
+    const canReverse = !!(playerShip && playerShip.data && playerShip.data.engine && playerShip.data.engine.reversible);
+    if (!canReverse && touchControlState.reversing) {
+      touchControlState.reversing = false;
+      touchControlState.reversePointerId = null;
+      if (reverseBtn && reverseBtn.classList) reverseBtn.classList.remove('active');
+    }
+    if (reverseBtn && reverseBtn.classList) {
+      if (canReverse) {
+        reverseBtn.classList.remove('hidden');
+      } else {
+        reverseBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  function setTouchControlsEnabled(enabled) {
+    const next = !!enabled;
+    touchControlState.enabled = next;
+    if (!next) {
+      resetTouchControls();
+    }
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const layer = document.getElementById('touch-controls-layer');
+      const containerEl = document.getElementById('game-container');
+      if (layer && layer.classList) {
+        if (next) layer.classList.remove('hidden');
+        else layer.classList.add('hidden');
+      }
+      if (containerEl && containerEl.classList) {
+        if (next) containerEl.classList.add('touch-controls-active');
+        else containerEl.classList.remove('touch-controls-active');
+      }
+    }
+    updateTouchReverseButtonVisibility();
+    return touchControlState.enabled;
+  }
+
+  function initTouchControls() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+
+    const thrustBtn = document.getElementById('touch-thrust-btn');
+    const reverseBtn = document.getElementById('touch-reverse-btn');
+    const joystickBase = document.getElementById('touch-joystick-base');
+    const joystickKnob = document.getElementById('touch-joystick-knob');
+
+    const JOYSTICK_DEADZONE = 0.15;
+
+    const updateJoystickFromPoint = (clientX, clientY) => {
+      if (!joystickBase) return;
+      const rect = typeof joystickBase.getBoundingClientRect === 'function'
+        ? joystickBase.getBoundingClientRect()
+        : { left: 0, top: 0, width: 120, height: 120 };
+      const baseW = rect.width > 0 ? rect.width : 120;
+      const baseH = rect.height > 0 ? rect.height : 120;
+      const cx = rect.left + baseW / 2;
+      const cy = rect.top + baseH / 2;
+
+      const knobRect = joystickKnob && typeof joystickKnob.getBoundingClientRect === 'function'
+        ? joystickKnob.getBoundingClientRect()
+        : { width: baseW * (52 / 120) };
+      const knobW = (knobRect && knobRect.width > 0) ? knobRect.width : (baseW * (52 / 120));
+      const maxRadius = Math.max(12, (Math.min(baseW, baseH) - knobW) / 2);
+
+      const rawDx = clientX - cx;
+      const rawDy = clientY - cy;
+      const dist = Math.hypot(rawDx, rawDy);
+      const clampedDist = Math.min(dist, maxRadius);
+      const scale = dist > 0 ? (clampedDist / dist) : 0;
+      const clampedX = rawDx * scale;
+      const clampedY = rawDy * scale;
+
+      const normMag = maxRadius > 0 ? Math.min(1, dist / maxRadius) : 0;
+      touchControlState.joystickActive = true;
+      touchControlState.joystickDx = maxRadius > 0 ? (clampedX / maxRadius) : 0;
+      touchControlState.joystickDy = maxRadius > 0 ? (clampedY / maxRadius) : 0;
+      touchControlState.joystickMagnitude = normMag;
+      touchControlState.joystickAngle = normMag >= JOYSTICK_DEADZONE
+        ? Math.atan2(rawDx, -rawDy)
+        : null;
+
+      if (joystickKnob) {
+        if (joystickKnob.classList) joystickKnob.classList.add('active');
+        if (joystickKnob.style) {
+          joystickKnob.style.transform = `translate(calc(-50% + ${clampedX.toFixed(1)}px), calc(-50% + ${clampedY.toFixed(1)}px))`;
+        }
+      }
+    };
+
+    const releaseJoystick = (pointerId = null) => {
+      if (pointerId !== null && touchControlState.joystickPointerId !== pointerId) return;
+      touchControlState.joystickPointerId = null;
+      touchControlState.joystickActive = false;
+      touchControlState.joystickDx = 0;
+      touchControlState.joystickDy = 0;
+      touchControlState.joystickAngle = null;
+      touchControlState.joystickMagnitude = 0;
+      if (joystickKnob) {
+        if (joystickKnob.classList) joystickKnob.classList.remove('active');
+        if (joystickKnob.style) joystickKnob.style.transform = 'translate(-50%, -50%)';
+      }
+    };
+
+    const blockBubbleClick = (el) => {
+      if (el && typeof el.addEventListener === 'function') {
+        el.addEventListener('click', (e) => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        });
+      }
+    };
+
+    if (thrustBtn && typeof thrustBtn.addEventListener === 'function') {
+      blockBubbleClick(thrustBtn);
+      thrustBtn.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isGamePaused || isLanded) return;
+        const pid = e && e.pointerId != null ? e.pointerId : 1;
+        touchControlState.thrustPointerId = pid;
+        touchControlState.thrusting = true;
+        if (thrustBtn.classList) thrustBtn.classList.add('active');
+        if (typeof thrustBtn.setPointerCapture === 'function' && e && e.pointerId != null) {
+          try { thrustBtn.setPointerCapture(e.pointerId); } catch (_err) {}
+        }
+      });
+      const endThrust = (e) => {
+        const pid = e && e.pointerId != null ? e.pointerId : null;
+        if (pid !== null && touchControlState.thrustPointerId !== null && touchControlState.thrustPointerId !== pid) return;
+        touchControlState.thrustPointerId = null;
+        touchControlState.thrusting = false;
+        if (thrustBtn.classList) thrustBtn.classList.remove('active');
+      };
+      thrustBtn.addEventListener('pointerup', endThrust);
+      thrustBtn.addEventListener('pointercancel', endThrust);
+      thrustBtn.addEventListener('lostpointercapture', endThrust);
+    }
+
+    if (reverseBtn && typeof reverseBtn.addEventListener === 'function') {
+      blockBubbleClick(reverseBtn);
+      reverseBtn.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isGamePaused || isLanded) return;
+        const canReverse = !!(playerShip && playerShip.data && playerShip.data.engine && playerShip.data.engine.reversible);
+        if (!canReverse) return;
+        const pid = e && e.pointerId != null ? e.pointerId : 1;
+        touchControlState.reversePointerId = pid;
+        touchControlState.reversing = true;
+        if (reverseBtn.classList) reverseBtn.classList.add('active');
+        if (typeof reverseBtn.setPointerCapture === 'function' && e && e.pointerId != null) {
+          try { reverseBtn.setPointerCapture(e.pointerId); } catch (_err) {}
+        }
+      });
+      const endReverse = (e) => {
+        const pid = e && e.pointerId != null ? e.pointerId : null;
+        if (pid !== null && touchControlState.reversePointerId !== null && touchControlState.reversePointerId !== pid) return;
+        touchControlState.reversePointerId = null;
+        touchControlState.reversing = false;
+        if (reverseBtn.classList) reverseBtn.classList.remove('active');
+      };
+      reverseBtn.addEventListener('pointerup', endReverse);
+      reverseBtn.addEventListener('pointercancel', endReverse);
+      reverseBtn.addEventListener('lostpointercapture', endReverse);
+    }
+
+    if (joystickBase && typeof joystickBase.addEventListener === 'function') {
+      blockBubbleClick(joystickBase);
+      joystickBase.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isGamePaused || isLanded) return;
+        const pid = e && e.pointerId != null ? e.pointerId : 1;
+        touchControlState.joystickPointerId = pid;
+        if (typeof joystickBase.setPointerCapture === 'function' && e && e.pointerId != null) {
+          try { joystickBase.setPointerCapture(e.pointerId); } catch (_err) {}
+        }
+        if (e && typeof e.clientX === 'number' && typeof e.clientY === 'number') {
+          updateJoystickFromPoint(e.clientX, e.clientY);
+        }
+      });
+      joystickBase.addEventListener('pointermove', (e) => {
+        if (touchControlState.joystickPointerId === null) return;
+        const pid = e && e.pointerId != null ? e.pointerId : 1;
+        if (pid !== touchControlState.joystickPointerId) return;
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (e && typeof e.clientX === 'number' && typeof e.clientY === 'number') {
+          updateJoystickFromPoint(e.clientX, e.clientY);
+        }
+      });
+      const endJoystick = (e) => {
+        const pid = e && e.pointerId != null ? e.pointerId : null;
+        releaseJoystick(pid);
+      };
+      joystickBase.addEventListener('pointerup', endJoystick);
+      joystickBase.addEventListener('pointercancel', endJoystick);
+      joystickBase.addEventListener('lostpointercapture', endJoystick);
+    }
+
+    setTouchControlsEnabled(detectTouchscreenDevice());
+
+    // Also auto-enable on hybrid touch devices the first time a real touch interaction occurs
+    if (!touchControlState.enabled && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('touchstart', () => {
+        if (!touchControlState.enabled) {
+          setTouchControlsEnabled(true);
+        }
+      }, { passive: true, once: true });
+    }
+  }
+
+  initTouchControls();
+
+  if (typeof window !== 'undefined') {
+    window.detectTouchscreenDevice = detectTouchscreenDevice;
+    window.setTouchControlsEnabled = setTouchControlsEnabled;
+    window.resetTouchControls = resetTouchControls;
+    window.touchControlState = touchControlState;
   }
 
   // Initial update for player status display
@@ -10725,6 +11001,7 @@ function setup() {
     }
     isLanded = true;
     currentLandedPlanet = planet;
+    resetTouchControls();
 
     if (playerShip && playerShip.data) {
       playerShip.data.vx = 0;
@@ -15020,6 +15297,18 @@ function setup() {
       } else if (isTurningRight() && !isTurningLeft()) {
         playerShip.sprite.rotation += TURN_RATE;
         playerShip.data.turnDirection = 'right';
+      } else if (touchControlState.joystickActive && touchControlState.joystickAngle !== null) {
+        const angleDiff = normalizeAngle(touchControlState.joystickAngle - playerShip.sprite.rotation);
+        if (Math.abs(angleDiff) <= TURN_RATE) {
+          playerShip.sprite.rotation = touchControlState.joystickAngle;
+          playerShip.data.turnDirection = null;
+        } else if (angleDiff < 0) {
+          playerShip.sprite.rotation -= TURN_RATE;
+          playerShip.data.turnDirection = 'left';
+        } else {
+          playerShip.sprite.rotation += TURN_RATE;
+          playerShip.data.turnDirection = 'right';
+        }
       } else {
         playerShip.data.turnDirection = null;
       }

@@ -2407,6 +2407,123 @@
       transform: scale(0.98);
     }
 
+    /* Mobile / Touchscreen On-Screen Controls */
+    #touch-controls-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #touch-controls-layer.hidden {
+      display: none;
+    }
+
+    #touch-thrust-cluster {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      pointer-events: none;
+    }
+
+    .touch-action-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 29, 52, 0.42);
+      border: 2px solid rgba(56, 189, 248, 0.5);
+      color: rgba(224, 242, 254, 0.88);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(56, 189, 248, 0.12);
+      cursor: pointer;
+      pointer-events: auto;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.1s ease, border-color 0.1s ease, transform 0.08s ease;
+    }
+
+    .touch-action-btn.active {
+      background: rgba(56, 189, 248, 0.35);
+      border-color: rgba(125, 211, 252, 0.92);
+      color: #ffffff;
+      transform: scale(0.94);
+    }
+
+    .touch-action-btn.hidden {
+      display: none;
+    }
+
+    .touch-reverse-btn {
+      border-color: rgba(251, 191, 36, 0.5);
+      color: rgba(254, 243, 199, 0.88);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(251, 191, 36, 0.12);
+    }
+
+    .touch-reverse-btn.active {
+      background: rgba(251, 191, 36, 0.32);
+      border-color: rgba(253, 224, 71, 0.92);
+      color: #ffffff;
+    }
+
+    .touch-arrow-icon {
+      width: 30px;
+      height: 30px;
+      display: block;
+      pointer-events: none;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+    }
+
+    #touch-joystick-base {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(15, 29, 52, 0.36);
+      border: 2px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35), inset 0 0 18px rgba(56, 189, 248, 0.12);
+      pointer-events: auto;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    #touch-joystick-knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(56, 189, 248, 0.34);
+      border: 2px solid rgba(125, 211, 252, 0.72);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      box-sizing: border-box;
+      transition: background-color 0.1s ease, border-color 0.1s ease;
+    }
+
+    #touch-joystick-knob.active {
+      background: rgba(56, 189, 248, 0.56);
+      border-color: rgba(186, 230, 253, 0.95);
+    }
+
+    #game-container.touch-controls-active #game-notification {
+      bottom: 108px;
+      left: 24px;
+    }
+
     /* Responsive 75%-sized game UI below 800px screen width */
     @media (max-width: 799px) {
       #target-canvas {
@@ -2538,6 +2655,39 @@
         flex-wrap: wrap;
         gap: 4px 10px;
       }
+
+      #touch-thrust-cluster {
+        bottom: 16px;
+        left: 16px;
+        gap: 10px;
+      }
+
+      .touch-action-btn {
+        width: 58px;
+        height: 58px;
+      }
+
+      .touch-arrow-icon {
+        width: 24px;
+        height: 24px;
+      }
+
+      #touch-joystick-base {
+        bottom: 16px;
+        right: 16px;
+        width: 96px;
+        height: 96px;
+      }
+
+      #touch-joystick-knob {
+        width: 42px;
+        height: 42px;
+      }
+
+      #game-container.touch-controls-active #game-notification {
+        bottom: 84px;
+        left: 16px;
+      }
     }
   </style>
 </head>
@@ -2591,6 +2741,24 @@
           </div>
         </div>
         <canvas id="radar-canvas" width="176" height="176"></canvas>
+      </div>
+      <!-- Touchscreen Flight Controls (shown automatically on touch devices) -->
+      <div id="touch-controls-layer" class="hidden" aria-label="Touch Flight Controls">
+        <div id="touch-thrust-cluster">
+          <button id="touch-thrust-btn" class="touch-action-btn" type="button" aria-label="Forward Thrust" title="Forward Thrust">
+            <svg class="touch-arrow-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4l-7 8h4.5v8h5v-8H19l-7-8z" fill="currentColor"/>
+            </svg>
+          </button>
+          <button id="touch-reverse-btn" class="touch-action-btn touch-reverse-btn" type="button" aria-label="Reverse Thrust" title="Reverse Thrust">
+            <svg class="touch-arrow-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 20l7-8h-4.5V4h-5v8H5l7 8z" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+        <div id="touch-joystick-base" aria-label="Steering Joystick">
+          <div id="touch-joystick-knob"></div>
+        </div>
       </div>
       <div id="game-notification"></div>
       <div id="planet-modal" class="hidden">
