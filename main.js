@@ -1078,13 +1078,21 @@ const touchControlState = {
 function detectTouchscreenDevice() {
   if (typeof window === 'undefined') return false;
   const nav = typeof navigator !== 'undefined' ? navigator : null;
+  const doc = typeof document !== 'undefined' ? document : null;
   const hasMaxTouchPoints = !!(nav && ((nav.maxTouchPoints > 0) || (nav.msMaxTouchPoints > 0)));
-  const hasTouchEvent = ('ontouchstart' in window);
-  const hasCoarsePointer = typeof window.matchMedia === 'function' && (
+  const hasTouchEvent = ('ontouchstart' in window) ||
+    !!(doc && doc.documentElement && ('ontouchstart' in doc.documentElement));
+  const hasDocumentTouch = !!(typeof window.DocumentTouch !== 'undefined' && doc && (doc instanceof window.DocumentTouch));
+  const hasTouchMedia = typeof window.matchMedia === 'function' && (
     window.matchMedia('(pointer: coarse)').matches ||
-    window.matchMedia('(any-pointer: coarse)').matches
+    window.matchMedia('(any-pointer: coarse)').matches ||
+    window.matchMedia('(hover: none)').matches ||
+    window.matchMedia('(any-hover: none)').matches
   );
-  return !!(hasMaxTouchPoints || hasTouchEvent || hasCoarsePointer);
+  const hasMobileClientHint = !!(nav && nav.userAgentData && nav.userAgentData.mobile === true);
+  const ua = (nav && typeof nav.userAgent === 'string') ? nav.userAgent : '';
+  const hasTouchUserAgent = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini|silk|kindle|tablet|mobile/i.test(ua);
+  return !!(hasMaxTouchPoints || hasTouchEvent || hasDocumentTouch || hasTouchMedia || hasMobileClientHint || hasTouchUserAgent);
 }
 
 function resetTouchControls() {
@@ -4082,27 +4090,248 @@ function setup() {
       joystickBase.addEventListener('pointerup', endJoystick);
       joystickBase.addEventListener('pointercancel', endJoystick);
       joystickBase.addEventListener('lostpointercapture', endJoystick);
+
+      // Legacy touch-events fallback for mobile browsers/WebViews lacking PointerEvent
+      if (typeof window === 'undefined' || typeof window.PointerEvent === 'undefined') {
+        const findTouchById = (touchList, id) => {
+          if (!touchList) return null;
+          for (let i = 0; i < touchList.length; i++) {
+            if (touchList[i] && touchList[i].identifier === id) return touchList[i];
+          }
+          return null;
+        };
+        joystickBase.addEventListener('touchstart', (e) => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          if (isGamePaused || isLanded) return;
+          const t = e && e.changedTouches && e.changedTouches[0];
+          if (!t) return;
+          touchControlState.joystickPointerId = t.identifier;
+          updateJoystickFromPoint(t.clientX, t.clientY);
+        }, { passive: false });
+        joystickBase.addEventListener('touchmove', (e) => {
+          if (touchControlState.joystickPointerId === null) return;
+          const t = findTouchById(e && e.changedTouches, touchControlState.joystickPointerId);
+          if (!t) return;
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          updateJoystickFromPoint(t.clientX, t.clientY);
+        }, { passive: false });
+        const endTouchJoystick = (e) => {
+          if (touchControlState.joystickPointerId === null) return;
+          const t = findTouchById(e && e.changedTouches, touchControlState.joystickPointerId);
+          if (t) releaseJoystick(t.identifier);
+        };
+        joystickBase.addEventListener('touchend', endTouchJoystick);
+        joystickBase.addEventListener('touchcancel', endTouchJoystick);
+      }
     }
 
     setTouchControlsEnabled(detectTouchscreenDevice());
 
-    // Also auto-enable on hybrid touch devices the first time a real touch interaction occurs
+    // Capture-phase runtime fallback: enable touch controls immediately on any real touch or touch pointer
+    // (handles large Android phones, tablets, foldables, desktop-site mode, and hybrid laptops)
     if (!touchControlState.enabled && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('touchstart', () => {
+      const enableOnFirstTouch = () => {
         if (!touchControlState.enabled) {
           setTouchControlsEnabled(true);
         }
-      }, { passive: true, once: true });
+        if (typeof window.removeEventListener === 'function') {
+          window.removeEventListener('touchstart', enableOnFirstTouch, true);
+          window.removeEventListener('pointerdown', enableOnTouchPointer, true);
+        }
+      };
+      const enableOnTouchPointer = (e) => {
+        if (e && e.pointerType === 'touch') {
+          enableOnFirstTouch();
+        }
+      };
+      window.addEventListener('touchstart', enableOnFirstTouch, { passive: true, capture: true });
+      window.addEventListener('pointerdown', enableOnTouchPointer, { passive: true, capture: true });
     }
   }
 
   initTouchControls();
+
+  let isPseudoFullscreen = false;
+
+  function getNativeFullscreenElement() {
+    if (typeof document === 'undefined') return null;
+    return document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement ||
+      null;
+  }
+
+  function isGameFullscreen() {
+    return !!(getNativeFullscreenElement() || isPseudoFullscreen);
+  }
+
+  function updateFullscreenButtonUI() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const active = isGameFullscreen();
+    const btn = document.getElementById('fullscreen-btn');
+    const enterIcon = document.getElementById('fullscreen-icon-enter');
+    const exitIcon = document.getElementById('fullscreen-icon-exit');
+    if (btn) {
+      if (btn.classList) {
+        if (active) btn.classList.add('active');
+        else btn.classList.remove('active');
+      }
+      const label = active ? 'Exit Fullscreen' : 'Enter Fullscreen';
+      if (typeof btn.setAttribute === 'function') {
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('title', label);
+      } else {
+        btn.title = label;
+      }
+    }
+    if (enterIcon && enterIcon.classList) {
+      if (active) enterIcon.classList.add('hidden');
+      else enterIcon.classList.remove('hidden');
+    }
+    if (exitIcon && exitIcon.classList) {
+      if (active) exitIcon.classList.remove('hidden');
+      else exitIcon.classList.add('hidden');
+    }
+  }
+
+  function applyPseudoFullscreen(active) {
+    isPseudoFullscreen = !!active;
+    if (typeof document !== 'undefined') {
+      const containerEl = typeof document.getElementById === 'function'
+        ? document.getElementById('game-container')
+        : null;
+      if (containerEl && containerEl.classList) {
+        if (isPseudoFullscreen) containerEl.classList.add('pseudo-fullscreen');
+        else containerEl.classList.remove('pseudo-fullscreen');
+      }
+      if (document.body && document.body.classList) {
+        if (isPseudoFullscreen) document.body.classList.add('pseudo-fullscreen-active');
+        else document.body.classList.remove('pseudo-fullscreen-active');
+      }
+    }
+    if (isPseudoFullscreen && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      try { window.scrollTo(0, 1); } catch (_err) {}
+    }
+    updateFullscreenButtonUI();
+    if (typeof resizeGameViewport === 'function') {
+      resizeGameViewport();
+    }
+  }
+
+  function enterGameFullscreen() {
+    if (typeof document === 'undefined') return Promise.resolve(false);
+    const targetEl = (typeof document.getElementById === 'function' && document.getElementById('game-container')) ||
+      document.documentElement;
+    const reqFn = targetEl && (
+      targetEl.requestFullscreen ||
+      targetEl.webkitRequestFullscreen ||
+      targetEl.mozRequestFullScreen ||
+      targetEl.msRequestFullscreen
+    );
+    if (typeof reqFn === 'function') {
+      try {
+        const res = reqFn.call(targetEl);
+        if (res && typeof res.then === 'function') {
+          return res.then(() => {
+            updateFullscreenButtonUI();
+            if (typeof resizeGameViewport === 'function') resizeGameViewport();
+            return true;
+          }).catch(() => {
+            applyPseudoFullscreen(true);
+            return true;
+          });
+        }
+        updateFullscreenButtonUI();
+        if (typeof resizeGameViewport === 'function') resizeGameViewport();
+        return Promise.resolve(true);
+      } catch (_err) {
+        applyPseudoFullscreen(true);
+        return Promise.resolve(true);
+      }
+    }
+    applyPseudoFullscreen(true);
+    return Promise.resolve(true);
+  }
+
+  function exitGameFullscreen() {
+    if (isPseudoFullscreen) {
+      applyPseudoFullscreen(false);
+      return Promise.resolve(false);
+    }
+    if (typeof document === 'undefined') return Promise.resolve(false);
+    const exitFn = document.exitFullscreen ||
+      document.webkitExitFullscreen ||
+      document.mozCancelFullScreen ||
+      document.msExitFullscreen;
+    if (getNativeFullscreenElement() && typeof exitFn === 'function') {
+      try {
+        const res = exitFn.call(document);
+        if (res && typeof res.then === 'function') {
+          return res.then(() => {
+            updateFullscreenButtonUI();
+            if (typeof resizeGameViewport === 'function') resizeGameViewport();
+            return false;
+          }).catch(() => {
+            updateFullscreenButtonUI();
+            return false;
+          });
+        }
+      } catch (_err) {}
+    }
+    updateFullscreenButtonUI();
+    if (typeof resizeGameViewport === 'function') resizeGameViewport();
+    return Promise.resolve(false);
+  }
+
+  function toggleGameFullscreen() {
+    if (isGameFullscreen()) {
+      return exitGameFullscreen();
+    }
+    return enterGameFullscreen();
+  }
+
+  function initFullscreenButton() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const btn = document.getElementById('fullscreen-btn');
+    if (btn && typeof btn.addEventListener === 'function') {
+      btn.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      });
+      btn.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        toggleGameFullscreen();
+        if (typeof btn.blur === 'function') btn.blur();
+      });
+    }
+    const onFsChange = () => {
+      if (!getNativeFullscreenElement() && isPseudoFullscreen) {
+        // Leave pseudo-fullscreen untouched if not driven by native exit
+      }
+      updateFullscreenButtonUI();
+      if (typeof resizeGameViewport === 'function') {
+        resizeGameViewport();
+      }
+    };
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
+      document.addEventListener('mozfullscreenchange', onFsChange);
+      document.addEventListener('MSFullscreenChange', onFsChange);
+    }
+    updateFullscreenButtonUI();
+  }
+
+  initFullscreenButton();
 
   if (typeof window !== 'undefined') {
     window.detectTouchscreenDevice = detectTouchscreenDevice;
     window.setTouchControlsEnabled = setTouchControlsEnabled;
     window.resetTouchControls = resetTouchControls;
     window.touchControlState = touchControlState;
+    window.isGameFullscreen = isGameFullscreen;
+    window.toggleGameFullscreen = toggleGameFullscreen;
   }
 
   // Initial update for player status display

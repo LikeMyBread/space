@@ -23,7 +23,7 @@ const posTouchLayer = html.indexOf('id="touch-controls-layer"');
 const posControls = html.indexOf('id="controls-panel"');
 assert(posTouchLayer > posGame && posTouchLayer < posControls, '#touch-controls-layer must live inside #game-container');
 
-// Verify translucent circular styling & bottom-right positioning
+// Verify translucent circular styling & bottom-right positioning + fullscreen button + 100dvh mobile height
 const joystickBaseCss = styleBlock.match(/#touch-joystick-base\s*\{[^}]*\}/);
 assert(
   joystickBaseCss &&
@@ -33,7 +33,12 @@ assert(
   joystickBaseCss[0].includes('rgba('),
   'Joystick must be a translucent circle at bottom-right'
 );
-console.log('✓ HTML/CSS verified: translucent bottom-right joystick present and touch thrust buttons removed');
+assert(html.includes('id="fullscreen-btn"'), 'Fullscreen toggle button must exist in index.html');
+const fsBtnCss = styleBlock.match(/#fullscreen-btn\s*\{[^}]*\}/);
+assert(fsBtnCss && fsBtnCss[0].includes('top:') && fsBtnCss[0].includes('right:'), 'Fullscreen button must sit in the upper-right corner');
+const gameContainerCss = styleBlock.match(/#game-container\s*\{[^}]*\}/);
+assert(gameContainerCss && gameContainerCss[0].includes('100dvh'), '#game-container must use 100dvh so mobile browser toolbars do not clip the bottom joystick');
+console.log('✓ HTML/CSS verified: translucent bottom-right joystick, upper-right fullscreen button, and 100dvh mobile viewport');
 
 // 2. Build mock DOM & PIXI environment to test runtime behavior
 const mockElement = (id = '') => {
@@ -220,17 +225,80 @@ const playerShip = global.window.playerShip;
 const stdEngine = exp.ENGINES_DATA.find((e) => e.reversible === true);
 const turboEngine = exp.ENGINES_DATA.find((e) => e.reversible === false);
 
-// 3. Non-touch desktop hides touch controls by default; touchscreen detection enables them
-assert.strictEqual(global.window.detectTouchscreenDevice(), false, 'Desktop without touch points must return false');
+// 3. Non-touch desktop hides touch controls by default; cross-browser & large-screen touchscreen detection enables them
+assert.strictEqual(global.window.detectTouchscreenDevice(), false, 'Desktop without touch signals must return false');
 assert.strictEqual(global.window.touchControlState.enabled, false, 'Touch controls must be disabled on non-touch desktop');
 assert.strictEqual(layer.classList.contains('hidden'), true, '#touch-controls-layer must remain hidden on non-touch desktop');
 
+// Test Android UA detection (e.g., large Android phone or tablet where maxTouchPoints may be masked)
+global.navigator.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36';
+assert.strictEqual(global.window.detectTouchscreenDevice(), true, 'Large Android phone UA must be detected as touchscreen');
+global.navigator.userAgent = '';
+
+// Test tablet / iPad / coarse-hover media query detection regardless of screen width
+global.window.matchMedia = (q) => ({ matches: q === '(any-hover: none)' });
+assert.strictEqual(global.window.detectTouchscreenDevice(), true, '(any-hover: none) must detect touch devices across browsers');
+global.window.matchMedia = () => ({ matches: false });
+
+// Test capture-phase runtime pointerdown(pointerType='touch') enables controls even on wide screens (>= 800px)
+global.window.resizeGameViewport(1024, 768); // Tablet-sized screen
+for (const fn of (windowListeners.pointerdown || [])) {
+  fn({ pointerType: 'touch' });
+}
+assert.strictEqual(global.window.touchControlState.enabled, true, 'Touch pointerdown must auto-enable touch controls even on wide tablet/phone screens');
+assert.strictEqual(layer.classList.contains('hidden'), false, '#touch-controls-layer must be visible once enabled on wide touchscreen');
+assert.strictEqual(container.classList.contains('touch-controls-active'), true);
+
+// Also verify maxTouchPoints detection
 global.navigator.maxTouchPoints = 5;
 assert.strictEqual(global.window.detectTouchscreenDevice(), true, 'Device with maxTouchPoints > 0 must be detected as touchscreen');
-global.window.setTouchControlsEnabled(true);
-assert.strictEqual(layer.classList.contains('hidden'), false, '#touch-controls-layer must be visible when touch controls enabled');
-assert.strictEqual(container.classList.contains('touch-controls-active'), true);
-console.log('✓ Touchscreen detection and joystick visibility verified');
+console.log('✓ Cross-browser & all-screen-size touchscreen detection (Android UA, hover:none, touch pointerdown, tablets) verified');
+
+// 3b. Fullscreen toggle button (native Fullscreen API + pseudo-fullscreen fallback)
+{
+  const fsBtn = domMap.get('fullscreen-btn');
+  const enterIcon = domMap.get('fullscreen-icon-enter');
+  const exitIcon = domMap.get('fullscreen-icon-exit');
+  let fsBubble = true;
+
+  // Without native requestFullscreen -> falls back cleanly to CSS pseudo-fullscreen (e.g. iOS Safari)
+  assert.strictEqual(global.window.isGameFullscreen(), false);
+  fsBtn.dispatch('click', { stopPropagation: () => { fsBubble = false; } });
+  assert.strictEqual(fsBubble, false, 'Fullscreen button click must stop propagation');
+  assert.strictEqual(global.window.isGameFullscreen(), true, 'Clicking fullscreen button must enter fullscreen');
+  assert.strictEqual(container.classList.contains('pseudo-fullscreen'), true, 'Fallback mode must apply .pseudo-fullscreen');
+  assert.strictEqual(fsBtn.classList.contains('active'), true);
+  assert.strictEqual(enterIcon.classList.contains('hidden'), true);
+  assert.strictEqual(exitIcon.classList.contains('hidden'), false);
+
+  // Clicking again exits pseudo-fullscreen cleanly
+  fsBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(global.window.isGameFullscreen(), false, 'Second click must exit fullscreen');
+  assert.strictEqual(container.classList.contains('pseudo-fullscreen'), false);
+  assert.strictEqual(enterIcon.classList.contains('hidden'), false);
+  assert.strictEqual(exitIcon.classList.contains('hidden'), true);
+
+  // With native requestFullscreen / exitFullscreen -> invokes native API
+  let nativeRequested = false;
+  let nativeExited = false;
+  container.requestFullscreen = () => {
+    nativeRequested = true;
+    global.document.fullscreenElement = container;
+  };
+  global.document.exitFullscreen = () => {
+    nativeExited = true;
+    global.document.fullscreenElement = null;
+  };
+  fsBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(nativeRequested, true, 'Must call native requestFullscreen when supported');
+  assert.strictEqual(global.window.isGameFullscreen(), true);
+  fsBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(nativeExited, true, 'Must call native exitFullscreen when active');
+  assert.strictEqual(global.window.isGameFullscreen(), false);
+  delete container.requestFullscreen;
+  delete global.document.exitFullscreen;
+  console.log('✓ Fullscreen toggle button (native API + pseudo-fullscreen fallback) verified');
+}
 
 // 4. Directional drag: turn first, fire forward engines once aligned
 // Joystick center is (856 + 60, 456 + 60) = (916, 516); maxRadius = (120 - 52)/2 = 34

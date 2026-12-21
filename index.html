@@ -24,15 +24,40 @@
       justify-content: center;
       width: 100%;
       min-height: min(900px, 100vh);
+      min-height: min(900px, 100dvh);
       box-sizing: border-box;
     }
 
     #game-container {
       width: 100%;
       height: min(900px, 100vh);
+      height: min(900px, 100dvh);
       display: flex;
       justify-content: center;
       position: relative;
+      overflow: hidden;
+    }
+
+    #game-container:fullscreen,
+    #game-container:-webkit-full-screen,
+    #game-container.pseudo-fullscreen {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      max-height: none;
+    }
+
+    #game-container.pseudo-fullscreen {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 9999;
+      background-color: #010d21;
+    }
+
+    body.pseudo-fullscreen-active {
       overflow: hidden;
     }
 
@@ -2407,10 +2432,63 @@
       transform: scale(0.98);
     }
 
+    /* Fullscreen Toggle Button (upper-right corner outside circular radar) */
+    #fullscreen-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(13, 24, 41, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.48);
+      color: #cbd5e1;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      z-index: 35;
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+    }
+
+    #fullscreen-btn:hover {
+      background: rgba(30, 58, 95, 0.85);
+      border-color: rgba(125, 211, 252, 0.85);
+      color: #ffffff;
+    }
+
+    #fullscreen-btn.active {
+      background: rgba(14, 116, 144, 0.75);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+
+    #fullscreen-btn:active {
+      transform: scale(0.92);
+    }
+
+    .fullscreen-btn-icon {
+      width: 14px;
+      height: 14px;
+      display: block;
+      pointer-events: none;
+    }
+
+    .fullscreen-btn-icon.hidden {
+      display: none;
+    }
+
     /* Mobile / Touchscreen On-Screen Controls */
     #touch-controls-layer {
       position: absolute;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       z-index: 30;
       pointer-events: none;
       user-select: none;
@@ -2591,6 +2669,18 @@
         gap: 4px 10px;
       }
 
+      #fullscreen-btn {
+        top: 6px;
+        right: 6px;
+        width: 24px;
+        height: 24px;
+      }
+
+      .fullscreen-btn-icon {
+        width: 12px;
+        height: 12px;
+      }
+
       #touch-joystick-base {
         bottom: 16px;
         right: 16px;
@@ -2656,6 +2746,15 @@
         </div>
         <canvas id="radar-canvas" width="176" height="176"></canvas>
       </div>
+      <!-- Fullscreen Toggle (Upper Right Corner Past Radar) -->
+      <button id="fullscreen-btn" type="button" aria-label="Enter Fullscreen" title="Enter Fullscreen">
+        <svg id="fullscreen-icon-enter" class="fullscreen-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <svg id="fullscreen-icon-exit" class="fullscreen-btn-icon hidden" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
       <!-- Touchscreen Flight Controls (shown automatically on touch devices) -->
       <div id="touch-controls-layer" class="hidden" aria-label="Touch Flight Controls">
         <div id="touch-joystick-base" aria-label="Steering Joystick">
