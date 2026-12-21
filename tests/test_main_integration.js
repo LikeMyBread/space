@@ -190,4 +190,18 @@ if (cam.x !== 300 || cam.y !== 100) {
 if (bounds.minX !== -300 || bounds.maxX !== 1300 || bounds.minY !== -100 || bounds.maxY !== 700) {
   throw new Error(`Unexpected viewport bounds for 1600x800: ${JSON.stringify(bounds)}`);
 }
+// Verify 50% taller vertical canvas (900px) and shorter clipped window (480px) keep player centered & world coords invariant
+global.window.resizeGameViewport(1200, 900);
+const camTall = global.window.getCameraOffset();
+if (camTall.x !== 100 || camTall.y !== 150) {
+  throw new Error(`Expected camera offset (100, 150) for 1200x900, got (${camTall.x}, ${camTall.y})`);
+}
+global.window.resizeGameViewport(1200, 480);
+const camShort = global.window.getCameraOffset();
+if (camShort.x !== 100 || camShort.y !== -60) {
+  throw new Error(`Expected camera offset (100, -60) for 1200x480, got (${camShort.x}, ${camShort.y})`);
+}
+if (global.window.playerShip.sprite.x !== initialPlayerX || global.window.playerShip.sprite.y !== initialPlayerY) {
+  throw new Error('Player world coordinates must remain invariant on vertical resize');
+}
 console.log('Invariant world coordinates and stage camera viewport resizing verified!');

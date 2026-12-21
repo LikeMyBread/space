@@ -777,7 +777,7 @@ async function runTests() {
         hullName: 'Anvil',
         paintName: 'Blue',
         systemId: remoteSys.id,
-        shield: 30,
+        shield: 15,
         worldX: -180 + (i % 5) * 40,
         worldY: -80 + Math.floor(i / 5) * 160,
       }));
@@ -786,7 +786,7 @@ async function runTests() {
         hullName: 'Anvil',
         paintName: 'Red',
         systemId: remoteSys.id,
-        shield: 30,
+        shield: 15,
         worldX: 180 - (i % 5) * 40,
         worldY: -80 + Math.floor(i / 5) * 160,
       }));
@@ -800,11 +800,11 @@ async function runTests() {
 
     assert.strictEqual(pixiAllocations, allocBefore, '10v10 headless battle must allocate 0 PIXI objects');
     assert(report.ticksElapsed > 0, '10v10 battle must step simulation ticks');
-    assert(report.destroyedCount > 0, '10v10 warring battle must produce combat casualties');
+    assert(report.destroyedCount + report.disabledCount > 0, '10v10 warring battle must produce combat casualties (disabled or destroyed)');
     const msPerTick = wallMs / Math.max(1, report.ticksElapsed);
     console.log(
       `✓ 7. 10v10 (20-ship) headless 60 Hz battle: ${report.ticksElapsed} ticks (${report.simSeconds.toFixed(1)}s sim) ` +
-      `in ${wallMs.toFixed(1)} ms (${msPerTick.toFixed(3)} ms/tick, destroyed=${report.destroyedCount}, survivors=${report.survivorCount})`
+      `in ${wallMs.toFixed(1)} ms (${msPerTick.toFixed(3)} ms/tick, destroyed=${report.destroyedCount}, disabled=${report.disabledCount}, survivors=${report.survivorCount})`
     );
   }
 

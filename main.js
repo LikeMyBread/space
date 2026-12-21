@@ -845,6 +845,13 @@ function getNumberKeyIndex(event) {
   return digit === 0 ? 9 : digit - 1;
 }
 
+function toggleControlsPanel() {
+  const panel = document.getElementById('controls-panel');
+  if (!panel || !panel.classList) return false;
+  const nowHidden = panel.classList.toggle('hidden');
+  return !nowHidden;
+}
+
 function handleKeydown(event) {
   if (!event || !event.target) return;
   const tag = event.target.tagName ? event.target.tagName.toLowerCase() : '';
@@ -854,6 +861,13 @@ function handleKeydown(event) {
   const code = event.code;
   const key = event.key ? event.key.toLowerCase() : '';
   const hasModifier = !!(event.ctrlKey || event.metaKey || event.altKey);
+
+  // Developer debug toggle: backtick (`) shows or hides the bottom controls panel
+  if (!hasModifier && (code === 'Backquote' || key === '`' || event.keyCode === 192)) {
+    event.preventDefault();
+    toggleControlsPanel();
+    return;
+  }
 
   // When ship recovery modal is open, Escape or Enter closes it and other inputs are blocked
   if (isRecovering && !isGamePaused) {
@@ -13457,6 +13471,7 @@ function setup() {
     window.pauseGame = pauseGame;
     window.unpauseGame = unpauseGame;
     window.togglePause = togglePause;
+    window.toggleControlsPanel = toggleControlsPanel;
     window.isGamePaused = isGamePaused;
     window.CONSTANTS = globalThis.CONSTANTS;
     window.DEFAULT_KEYBINDINGS = DEFAULT_KEYBINDINGS;
@@ -14388,12 +14403,13 @@ function setup() {
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, whZoom, true);
       targetCtx.restore();
 
-      // Upper OSD header: only "Target: Wormhole to <destination system>"
+      // Upper OSD header: centered "Target: Wormhole to <destination system>"
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      targetCtx.textAlign = 'start';
+      targetCtx.textAlign = 'center';
       targetCtx.fillStyle = '#c084fc';
       const destSysLabel = targetShip.data.targetSystemName || 'Unknown';
-      targetCtx.fillText(`Target: Wormhole to ${destSysLabel}`, 12, 17);
+      targetCtx.fillText(`Target: Wormhole to ${destSysLabel}`, cx, 22);
+      targetCtx.textAlign = 'start';
 
       targetCtx.fillStyle = '#94a3b8';
       targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
@@ -14453,11 +14469,12 @@ function setup() {
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom, true);
       targetCtx.restore();
 
-      // Upper OSD header: only "Target: <planet name>"
+      // Upper OSD header: centered "Target: <planet name>"
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      targetCtx.textAlign = 'start';
+      targetCtx.textAlign = 'center';
       targetCtx.fillStyle = '#facc15';
-      targetCtx.fillText(`Target: ${targetShip.data.name || 'Planet'}`, 12, 17);
+      targetCtx.fillText(`Target: ${targetShip.data.name || 'Planet'}`, cx, 22);
+      targetCtx.textAlign = 'start';
 
       // Range & Bearing
       targetCtx.fillStyle = '#94a3b8';
@@ -14528,12 +14545,13 @@ function setup() {
       }
     }
 
-    // 2. Tactical OSD overlay — upper segment shows only "Target: <ship name>"
+    // 2. Tactical OSD overlay — upper segment shows centered "Target: <ship name>"
     targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    targetCtx.textAlign = 'start';
+    targetCtx.textAlign = 'center';
     targetCtx.fillStyle = '#e2e8f0';
     const targetNameLabel = targetShip.data.shipName || (hull ? hull.name : 'Unknown');
-    targetCtx.fillText(`Target: ${targetNameLabel}`, 12, 17);
+    targetCtx.fillText(`Target: ${targetNameLabel}`, cx, 22);
+    targetCtx.textAlign = 'start';
 
     const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : DEFAULT_MAX_SHIELD));
     const currentTargetShield = Math.max(0, Math.min(maxTargetShield, targetShip.data.shield != null ? targetShip.data.shield : maxTargetShield));

@@ -88,8 +88,15 @@ const pauseModalMatch = styleBlock.match(/#pause-modal\s*\{[^}]*\}/);
 if (!viewLayoutMatch || !viewLayoutMatch[0].includes('width: 100%') || !viewLayoutMatch[0].includes('position: relative')) {
   throw new Error('#view-layout must span full viewport width (width: 100%) with position: relative');
 }
-if (!gameContainerMatch || !gameContainerMatch[0].includes('width: 100%') || !gameContainerMatch[0].includes('position: relative')) {
-  throw new Error('#game-container must span all horizontal space (width: 100%) with position: relative');
+if (!gameContainerMatch || !gameContainerMatch[0].includes('width: 100%') || !gameContainerMatch[0].includes('height: min(900px, 100vh)') || !gameContainerMatch[0].includes('position: relative')) {
+  throw new Error('#game-container must span all horizontal space and use 900px vertical height smoothly clamped to 100vh');
+}
+if (!html.includes('<div id="controls-panel" class="hidden">')) {
+  throw new Error('#controls-panel must start hidden by default until toggled with the backtick (`) debug key');
+}
+const controlsHiddenMatch = styleBlock.match(/#controls-panel\.hidden\s*\{[^}]*\}/);
+if (!controlsHiddenMatch || !controlsHiddenMatch[0].includes('display: none')) {
+  throw new Error('#controls-panel.hidden must hide the developer controls panel via display: none');
 }
 if (!targetCanvasMatch || !targetCanvasMatch[0].includes('position: absolute') || !targetCanvasMatch[0].includes('top: 10px') || !targetCanvasMatch[0].includes('left: 10px')) {
   throw new Error('#target-canvas must be positioned at the top-left of #game-container (top: 10px; left: 10px)');

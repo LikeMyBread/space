@@ -322,11 +322,14 @@ assert.strictEqual(targetShieldEl.textContent, '--', 'Planet shields must displa
 assert.strictEqual(targetArmorEl.textContent, '--', 'Planet armor must display --');
 assert(targetDistEl.textContent.includes('m'), 'Planet distance must be displayed in meters');
 
-// Verify Target Monitor OSD text: upper segment shows only "Target: <name>"
+// Verify Target Monitor OSD text: upper segment shows centered "Target: <name>" moved slightly downward
 const osdOps = targetCtx._operations.filter(op => op.op === 'fillText');
-const upperOsdTexts = osdOps.filter(op => op.y < 60).map(op => op.text);
+const upperOsdOps = osdOps.filter(op => op.y < 60);
+const upperOsdTexts = upperOsdOps.map(op => op.text);
 const osdTexts = osdOps.map(op => op.text);
 assert.deepStrictEqual(upperOsdTexts, ['Target: Sugar'], `Upper targeting segment must only show "Target: Sugar" (got ${JSON.stringify(upperOsdTexts)})`);
+assert.strictEqual(upperOsdOps[0].x, targetCanvas.width / 2, 'Target header text must be horizontally centered');
+assert.strictEqual(upperOsdOps[0].y, 22, 'Target header text must be moved slightly downward (y=22)');
 assert(osdTexts.some(t => t.includes('RNG:')), 'Target OSD must include range');
 assert(osdTexts.some(t => t.includes('BRG:')), 'Target OSD must include bearing');
 console.log('✓ Target Monitor and HUD panel correctly display planet destination vitals');
@@ -339,8 +342,11 @@ if (testShip) {
   global.window.currentTargetId = testShip.data.id;
   targetCtx._operations.length = 0;
   global.window.drawTargetView();
-  const upperShipOsd = targetCtx._operations.filter(op => op.op === 'fillText' && op.y < 60).map(op => op.text);
+  const upperShipOps = targetCtx._operations.filter(op => op.op === 'fillText' && op.y < 60);
+  const upperShipOsd = upperShipOps.map(op => op.text);
   assert.deepStrictEqual(upperShipOsd, ['Target: CSV Starlight'], `Upper targeting segment for ship must only show "Target: CSV Starlight" (got ${JSON.stringify(upperShipOsd)})`);
+  assert.strictEqual(upperShipOps[0].x, targetCanvas.width / 2, 'Ship target header text must be horizontally centered');
+  assert.strictEqual(upperShipOps[0].y, 22, 'Ship target header text must be at y=22');
   global.window.currentTargetId = prevTargetId;
   console.log('✓ Target Monitor upper segment shows only "Target: <ship name>" for ship targets');
 }

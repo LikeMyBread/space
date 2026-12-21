@@ -450,5 +450,15 @@ pressKey('Enter', 'Enter', 13);
 assert.strictEqual(global.window.isLanded, false, 'Pressing Enter on planet modal activates highlighted Launch button');
 console.log('✓ Planet hotkeys (T, O, R, M, L, Enter) all verified');
 
+// Backtick (`) toggles the developer controls panel visibility
+const controlsPanelEl = document.getElementById('controls-panel');
+controlsPanelEl.classList.add('hidden');
+const backtickShowPrevented = pressKey('Backquote', '`', 192);
+assert.strictEqual(backtickShowPrevented, true, 'Backquote (`) must call preventDefault');
+assert.strictEqual(controlsPanelEl.classList.contains('hidden'), false, 'Pressing ` must show hidden controls panel');
+pressKey('Backquote', '`', 192);
+assert.strictEqual(controlsPanelEl.classList.contains('hidden'), true, 'Pressing ` again must hide controls panel');
+console.log('✓ Backtick (`) developer debug toggle verified for #controls-panel');
+
 console.log('\n--- All Hotkey tests passed! ---');
 process.exit(0);

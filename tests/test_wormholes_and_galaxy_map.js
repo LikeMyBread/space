@@ -490,13 +490,16 @@ const targetCtx = targetCanvas.getContext('2d');
 targetCtx._ops.length = 0;
 global.window.drawTargetView();
 const targetFillOps = targetCtx._ops.filter((o) => o.op === 'fillText');
-const upperTargetTexts = targetFillOps.filter((o) => o.y < 60).map((o) => o.text);
+const upperTargetOps = targetFillOps.filter((o) => o.y < 60);
+const upperTargetTexts = upperTargetOps.map((o) => o.text);
 const targetTexts = targetFillOps.map((o) => o.text);
 assert.deepStrictEqual(
   upperTargetTexts,
   [`Target: Wormhole to ${firstWh.data.targetSystemName}`],
   `Upper targeting segment for wormhole must only show "Target: Wormhole to ${firstWh.data.targetSystemName}" (got ${JSON.stringify(upperTargetTexts)})`
 );
+assert.strictEqual(upperTargetOps[0].x, targetCanvas.width / 2, 'Wormhole target header text must be horizontally centered');
+assert.strictEqual(upperTargetOps[0].y, 22, 'Wormhole target header text must be at y=22');
 assert(!targetTexts.some((t) => t.includes('FEED:')), 'Target monitor must not display removed FEED: annotation');
 console.log('✓ Wormholes render on radar and Target Monitor cleanly');
 
