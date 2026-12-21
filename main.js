@@ -1061,20 +1061,17 @@ function handleKeyup(event) {
   if (event.keyCode) keyState[event.keyCode] = false;
 }
 
-const JOYSTICK_REVERSE_CONE_RAD = (30 * Math.PI) / 180;
+// 90-degree total rear reverse cone (±45° from directly backward)
+const JOYSTICK_REVERSE_CONE_RAD = (45 * Math.PI) / 180;
 
 const touchControlState = {
   enabled: false,
-  thrusting: false,
-  reversing: false,
   joystickActive: false,
   joystickDx: 0,
   joystickDy: 0,
   joystickAngle: null,
   joystickMagnitude: 0,
   joystickMode: 'idle',
-  thrustPointerId: null,
-  reversePointerId: null,
   joystickPointerId: null,
 };
 
@@ -1091,24 +1088,16 @@ function detectTouchscreenDevice() {
 }
 
 function resetTouchControls() {
-  touchControlState.thrusting = false;
-  touchControlState.reversing = false;
   touchControlState.joystickActive = false;
   touchControlState.joystickDx = 0;
   touchControlState.joystickDy = 0;
   touchControlState.joystickAngle = null;
   touchControlState.joystickMagnitude = 0;
   touchControlState.joystickMode = 'idle';
-  touchControlState.thrustPointerId = null;
-  touchControlState.reversePointerId = null;
   touchControlState.joystickPointerId = null;
 
   if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
-    const thrustBtn = document.getElementById('touch-thrust-btn');
-    const reverseBtn = document.getElementById('touch-reverse-btn');
     const knob = document.getElementById('touch-joystick-knob');
-    if (thrustBtn && thrustBtn.classList) thrustBtn.classList.remove('active');
-    if (reverseBtn && reverseBtn.classList) reverseBtn.classList.remove('active');
     if (knob) {
       if (knob.classList) knob.classList.remove('active');
       if (knob.style) knob.style.transform = 'translate(-50%, -50%)';
@@ -1126,11 +1115,11 @@ window.addEventListener('blur', () => {
 });
 
 function isThrusting() {
-  return !!(keyState['ArrowUp'] || keyState['arrowup'] || keyState[38] || touchControlState.thrusting);
+  return !!(keyState['ArrowUp'] || keyState['arrowup'] || keyState[38]);
 }
 
 function isReversing() {
-  return !!(keyState['ArrowDown'] || keyState['arrowdown'] || keyState[40] || touchControlState.reversing);
+  return !!(keyState['ArrowDown'] || keyState['arrowdown'] || keyState[40]);
 }
 
 function isTurningLeft() {
@@ -3973,26 +3962,6 @@ function setup() {
         playerStatusBadge.className = 'status-badge';
       }
     }
-
-    updateTouchReverseButtonVisibility();
-  }
-
-  function updateTouchReverseButtonVisibility() {
-    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-    const reverseBtn = document.getElementById('touch-reverse-btn');
-    const canReverse = !!(playerShip && playerShip.data && playerShip.data.engine && playerShip.data.engine.reversible);
-    if (!canReverse && touchControlState.reversing) {
-      touchControlState.reversing = false;
-      touchControlState.reversePointerId = null;
-      if (reverseBtn && reverseBtn.classList) reverseBtn.classList.remove('active');
-    }
-    if (reverseBtn && reverseBtn.classList) {
-      if (canReverse) {
-        reverseBtn.classList.remove('hidden');
-      } else {
-        reverseBtn.classList.add('hidden');
-      }
-    }
   }
 
   function setTouchControlsEnabled(enabled) {
@@ -4013,19 +3982,16 @@ function setup() {
         else containerEl.classList.remove('touch-controls-active');
       }
     }
-    updateTouchReverseButtonVisibility();
     return touchControlState.enabled;
   }
 
   function initTouchControls() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
 
-    const thrustBtn = document.getElementById('touch-thrust-btn');
-    const reverseBtn = document.getElementById('touch-reverse-btn');
     const joystickBase = document.getElementById('touch-joystick-base');
     const joystickKnob = document.getElementById('touch-joystick-knob');
 
-    const JOYSTICK_DEADZONE = 0.28;
+    const JOYSTICK_DEADZONE = 0.15;
 
     const updateJoystickFromPoint = (clientX, clientY) => {
       if (!joystickBase) return;
@@ -4083,70 +4049,10 @@ function setup() {
       }
     };
 
-    const blockBubbleClick = (el) => {
-      if (el && typeof el.addEventListener === 'function') {
-        el.addEventListener('click', (e) => {
-          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-        });
-      }
-    };
-
-    if (thrustBtn && typeof thrustBtn.addEventListener === 'function') {
-      blockBubbleClick(thrustBtn);
-      thrustBtn.addEventListener('pointerdown', (e) => {
-        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-        if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (isGamePaused || isLanded) return;
-        const pid = e && e.pointerId != null ? e.pointerId : 1;
-        touchControlState.thrustPointerId = pid;
-        touchControlState.thrusting = true;
-        if (thrustBtn.classList) thrustBtn.classList.add('active');
-        if (typeof thrustBtn.setPointerCapture === 'function' && e && e.pointerId != null) {
-          try { thrustBtn.setPointerCapture(e.pointerId); } catch (_err) {}
-        }
-      });
-      const endThrust = (e) => {
-        const pid = e && e.pointerId != null ? e.pointerId : null;
-        if (pid !== null && touchControlState.thrustPointerId !== null && touchControlState.thrustPointerId !== pid) return;
-        touchControlState.thrustPointerId = null;
-        touchControlState.thrusting = false;
-        if (thrustBtn.classList) thrustBtn.classList.remove('active');
-      };
-      thrustBtn.addEventListener('pointerup', endThrust);
-      thrustBtn.addEventListener('pointercancel', endThrust);
-      thrustBtn.addEventListener('lostpointercapture', endThrust);
-    }
-
-    if (reverseBtn && typeof reverseBtn.addEventListener === 'function') {
-      blockBubbleClick(reverseBtn);
-      reverseBtn.addEventListener('pointerdown', (e) => {
-        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-        if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (isGamePaused || isLanded) return;
-        const canReverse = !!(playerShip && playerShip.data && playerShip.data.engine && playerShip.data.engine.reversible);
-        if (!canReverse) return;
-        const pid = e && e.pointerId != null ? e.pointerId : 1;
-        touchControlState.reversePointerId = pid;
-        touchControlState.reversing = true;
-        if (reverseBtn.classList) reverseBtn.classList.add('active');
-        if (typeof reverseBtn.setPointerCapture === 'function' && e && e.pointerId != null) {
-          try { reverseBtn.setPointerCapture(e.pointerId); } catch (_err) {}
-        }
-      });
-      const endReverse = (e) => {
-        const pid = e && e.pointerId != null ? e.pointerId : null;
-        if (pid !== null && touchControlState.reversePointerId !== null && touchControlState.reversePointerId !== pid) return;
-        touchControlState.reversePointerId = null;
-        touchControlState.reversing = false;
-        if (reverseBtn.classList) reverseBtn.classList.remove('active');
-      };
-      reverseBtn.addEventListener('pointerup', endReverse);
-      reverseBtn.addEventListener('pointercancel', endReverse);
-      reverseBtn.addEventListener('lostpointercapture', endReverse);
-    }
-
     if (joystickBase && typeof joystickBase.addEventListener === 'function') {
-      blockBubbleClick(joystickBase);
+      joystickBase.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      });
       joystickBase.addEventListener('pointerdown', (e) => {
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -15309,39 +15215,32 @@ function setup() {
         playerShip.sprite.rotation += TURN_RATE;
         playerShip.data.turnDirection = 'right';
         touchControlState.joystickMode = 'idle';
-      } else if (touchControlState.joystickActive) {
-        if (touchControlState.joystickAngle === null) {
-          // Pressed in center without a direction: hold current heading and fire forward engines
-          playerShip.data.turnDirection = null;
-          joystickAutoThrust = true;
-          touchControlState.joystickMode = 'center_thrust';
-        } else {
-          const inputAngle = touchControlState.joystickAngle;
-          const canReverse = !!(playerShip.data.engine && playerShip.data.engine.reversible);
-          const backDiff = Math.abs(normalizeAngle(inputAngle - (playerShip.sprite.rotation + Math.PI)));
-          const useReverse = canReverse && backDiff <= JOYSTICK_REVERSE_CONE_RAD;
-          const desiredAngle = useReverse ? normalizeAngle(inputAngle + Math.PI) : inputAngle;
-          const angleDiff = normalizeAngle(desiredAngle - playerShip.sprite.rotation);
+      } else if (touchControlState.joystickActive && touchControlState.joystickAngle !== null) {
+        const inputAngle = touchControlState.joystickAngle;
+        const canReverse = !!(playerShip.data.engine && playerShip.data.engine.reversible);
+        const backDiff = Math.abs(normalizeAngle(inputAngle - (playerShip.sprite.rotation + Math.PI)));
+        const useReverse = canReverse && backDiff <= JOYSTICK_REVERSE_CONE_RAD;
+        const desiredAngle = useReverse ? normalizeAngle(inputAngle + Math.PI) : inputAngle;
+        const angleDiff = normalizeAngle(desiredAngle - playerShip.sprite.rotation);
 
-          if (Math.abs(angleDiff) <= TURN_RATE) {
-            playerShip.sprite.rotation = desiredAngle;
-            playerShip.data.turnDirection = null;
-            if (useReverse) {
-              joystickAutoReverse = true;
-              touchControlState.joystickMode = 'reverse_thrust';
-            } else {
-              joystickAutoThrust = true;
-              touchControlState.joystickMode = 'forward_thrust';
-            }
-          } else if (angleDiff < 0) {
-            playerShip.sprite.rotation -= TURN_RATE;
-            playerShip.data.turnDirection = 'left';
-            touchControlState.joystickMode = useReverse ? 'reverse_turn' : 'forward_turn';
+        if (Math.abs(angleDiff) <= TURN_RATE) {
+          playerShip.sprite.rotation = desiredAngle;
+          playerShip.data.turnDirection = null;
+          if (useReverse) {
+            joystickAutoReverse = true;
+            touchControlState.joystickMode = 'reverse_thrust';
           } else {
-            playerShip.sprite.rotation += TURN_RATE;
-            playerShip.data.turnDirection = 'right';
-            touchControlState.joystickMode = useReverse ? 'reverse_turn' : 'forward_turn';
+            joystickAutoThrust = true;
+            touchControlState.joystickMode = 'forward_thrust';
           }
+        } else if (angleDiff < 0) {
+          playerShip.sprite.rotation -= TURN_RATE;
+          playerShip.data.turnDirection = 'left';
+          touchControlState.joystickMode = useReverse ? 'reverse_turn' : 'forward_turn';
+        } else {
+          playerShip.sprite.rotation += TURN_RATE;
+          playerShip.data.turnDirection = 'right';
+          touchControlState.joystickMode = useReverse ? 'reverse_turn' : 'forward_turn';
         }
       } else {
         playerShip.data.turnDirection = null;
