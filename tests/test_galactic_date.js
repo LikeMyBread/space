@@ -273,13 +273,14 @@ const firstWh = global.window.wormholes[0];
 assert(firstWh && firstWh.data && firstWh.data.targetSystemName, 'Starting system must have a wormhole');
 const destSystemName = firstWh.data.targetSystemName;
 
-// Move wormhole onto player and press L to jump
+// Move wormhole onto player, target it, and press E (Interact) to jump
 firstWh.sprite.x = playerShip.sprite.x;
 firstWh.sprite.y = playerShip.sprite.y;
 for (const p of global.window.planets) {
   p.sprite.x = playerShip.sprite.x + 5000;
 }
-pressKey('KeyL', 'l', 76);
+global.window.currentTargetId = firstWh.data.id;
+pressKey('KeyE', 'e', 69);
 
 assert.strictEqual(global.window.galacticDate, 'GD 2943-Apr-02', 'Exiting wormhole must increment date to GD 2943-Apr-02');
 assert.strictEqual(dateValEl.textContent, 'GD 2943-Apr-02', 'HUD date display must update to GD 2943-Apr-02');
@@ -295,7 +296,8 @@ playerShip.data.jumpFuel = 0;
 const returnWh = global.window.wormholes[0];
 returnWh.sprite.x = playerShip.sprite.x;
 returnWh.sprite.y = playerShip.sprite.y;
-pressKey('KeyL', 'l', 76);
+global.window.currentTargetId = returnWh.data.id;
+pressKey('KeyE', 'e', 69);
 assert.strictEqual(global.window.galacticDate, 'GD 2943-Apr-02', 'Failed wormhole jump (no fuel) must NOT increment date');
 console.log('✓ Blocked wormhole entry does not advance date');
 

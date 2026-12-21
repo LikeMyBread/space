@@ -52,7 +52,7 @@ const keybindingsModule = require('../data/keybindings.js');
 const { DEFAULT_KEYBINDINGS, GAME_KEYS, isBindingPressed, isEventMatch } = keybindingsModule;
 
 assert(DEFAULT_KEYBINDINGS, 'DEFAULT_KEYBINDINGS must be exported');
-const expectedActions = ['thrust', 'reverse', 'turnLeft', 'turnRight', 'fire', 'cycleTarget', 'selectNearestHostile', 'land', 'hail', 'map', 'pause'];
+const expectedActions = ['thrust', 'reverse', 'turnLeft', 'turnRight', 'fire', 'cycleTarget', 'selectNearestHostile', 'interact', 'launch', 'map', 'pause'];
 for (const action of expectedActions) {
   assert(DEFAULT_KEYBINDINGS[action], `DEFAULT_KEYBINDINGS must define action "${action}"`);
   assert(Array.isArray(DEFAULT_KEYBINDINGS[action].keys), `Action "${action}" must define keys array`);
@@ -69,7 +69,10 @@ assert(isBindingPressed(DEFAULT_KEYBINDINGS.thrust, { 38: true }), 'isBindingPre
 assert(!isBindingPressed(DEFAULT_KEYBINDINGS.thrust, { KeyW: true }), 'isBindingPressed should not match removed KeyW');
 assert(!isBindingPressed(DEFAULT_KEYBINDINGS.thrust, { 87: true }), 'isBindingPressed should not match removed keyCode 87');
 assert(!isBindingPressed(DEFAULT_KEYBINDINGS.thrust, { KeyK: true }), 'isBindingPressed should return false for unbound key');
-assert(isEventMatch(DEFAULT_KEYBINDINGS.land, { code: 'KeyL', key: 'l', keyCode: 76 }), 'isEventMatch should match landing event');
+assert(isEventMatch(DEFAULT_KEYBINDINGS.interact, { code: 'KeyE', key: 'e', keyCode: 69 }), 'isEventMatch should match interact event');
+assert(isEventMatch(DEFAULT_KEYBINDINGS.launch, { code: 'KeyL', key: 'l', keyCode: 76 }), 'isEventMatch should match launch event');
+assert.strictEqual(DEFAULT_KEYBINDINGS.land, undefined, 'redundant land binding should be removed');
+assert.strictEqual(DEFAULT_KEYBINDINGS.hail, undefined, 'redundant hail binding should be removed');
 assert(isEventMatch(DEFAULT_KEYBINDINGS.pause, { code: 'Escape', key: 'escape', keyCode: 27 }), 'isEventMatch should match pause event');
 console.log('✓ data/keybindings.js exports default keybindings and input matchers');
 

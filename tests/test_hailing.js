@@ -4,7 +4,7 @@ const path = require('path');
 const assert = require('assert');
 const fs = require('fs');
 
-console.log('--- Testing Ship Hailing Interaction (Y Key & Hail Modal) ---');
+console.log('--- Testing Ship Hailing Interaction (E Interact Key & Hail Modal) ---');
 
 // 1. Verify index.html markup & keybindings
 const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
@@ -21,8 +21,9 @@ const requiredIds = [
 for (const id of requiredIds) {
   assert(html.includes(`id="${id}"`), `index.html must include #${id}`);
 }
-assert(html.includes('Hail Targeted Ship'), 'Pause Controls tab must list Hail Targeted Ship');
-console.log('✓ index.html contains Hail modal elements and Y keybinding entry');
+assert(html.includes('Interact (Land / Board / Hail / Enter Wormhole)'), 'Pause Controls tab must list Interact control');
+assert(!html.includes('Hail Targeted Ship'), 'Redundant Hail Targeted Ship row must be removed');
+console.log('✓ index.html contains Hail modal elements and E Interact keybinding entry');
 
 const constantsMod = require('../data/constants.js');
 const keybindingsMod = require('../data/keybindings.js');
@@ -53,9 +54,10 @@ Object.assign(
   assetsMod
 );
 
-assert(keybindingsMod.DEFAULT_KEYBINDINGS.hail, 'DEFAULT_KEYBINDINGS must define hail');
-assert(keybindingsMod.isEventMatch(keybindingsMod.DEFAULT_KEYBINDINGS.hail, { code: 'KeyY', key: 'y', keyCode: 89 }), 'hail binding must match Y key');
-console.log('✓ data/keybindings.js defines hail binding for Y key');
+assert(keybindingsMod.DEFAULT_KEYBINDINGS.interact, 'DEFAULT_KEYBINDINGS must define interact');
+assert(keybindingsMod.isEventMatch(keybindingsMod.DEFAULT_KEYBINDINGS.interact, { code: 'KeyE', key: 'e', keyCode: 69 }), 'interact binding must match E key');
+assert.strictEqual(keybindingsMod.DEFAULT_KEYBINDINGS.hail, undefined, 'redundant hail (Y) binding must be removed');
+console.log('✓ data/keybindings.js defines interact binding for E key (Y removed)');
 
 // 2. Setup headless mock DOM & window listeners
 global.setTimeout = () => 0;
@@ -257,9 +259,9 @@ const neutralShip = global.window.buildShip(hullsMod.HULLS_DATA.find((h) => h.na
 global.window.ships.push(neutralShip);
 global.window.currentTargetId = neutralShip.data.id;
 
-const yPrevented = pressKey('KeyY', 'y', 89);
-assert.strictEqual(yPrevented, true, 'Pressing Y in flight must call preventDefault');
-assert.strictEqual(global.window.isHailing, true, 'Pressing Y with targeted ship must set isHailing = true');
+const ePrevented = pressKey('KeyE', 'e', 69);
+assert.strictEqual(ePrevented, true, 'Pressing E in flight must call preventDefault');
+assert.strictEqual(global.window.isHailing, true, 'Pressing E with targeted ship must set isHailing = true');
 assert.strictEqual(global.window.currentHailedShip, neutralShip, 'currentHailedShip must be the targeted ship');
 assert(!hailModalEl.classList.contains('hidden'), 'Hail modal must become visible');
 assert.strictEqual(global.document.activeElement, hailCloseBtnEl, 'Close button must be focused when hail modal opens');
@@ -288,8 +290,8 @@ const friendlyShip = global.window.buildShip(hullsMod.HULLS_DATA.find((h) => h.n
 global.window.ships.push(friendlyShip);
 global.window.currentTargetId = friendlyShip.data.id;
 
-pressKey('KeyY', 'y', 89);
-assert.strictEqual(global.window.isHailing, true, 'Pressing Y hails friendly ship');
+pressKey('KeyE', 'e', 69);
+assert.strictEqual(global.window.isHailing, true, 'Pressing E hails friendly ship');
 assert.strictEqual(document.getElementById('hail-attitude-badge').textContent, 'Friendly');
 assert(document.getElementById('hail-message').textContent.toLowerCase().includes('greetings'),
   `Friendly ship must show a greeting, got "${document.getElementById('hail-message').textContent}"`);
@@ -305,8 +307,8 @@ hostileShip.data.hostileToPlayer = true;
 global.window.ships.push(hostileShip);
 global.window.currentTargetId = hostileShip.data.id;
 
-pressKey('KeyY', 'y', 89);
-assert.strictEqual(global.window.isHailing, true, 'Pressing Y hails hostile ship');
+pressKey('KeyE', 'e', 69);
+assert.strictEqual(global.window.isHailing, true, 'Pressing E hails hostile ship');
 assert.strictEqual(document.getElementById('hail-attitude-badge').textContent, 'Hostile');
 assert(document.getElementById('hail-message').className.includes('attitude-hostile'), 'Hostile message box must apply hostile styling');
 const hostileMsg = document.getElementById('hail-message').textContent;
@@ -319,25 +321,25 @@ assert.strictEqual(global.window.isGamePaused, false, 'Closing hail modal with E
 assert(hailModalEl.classList.contains('hidden'), 'Hail modal must be hidden after Escape');
 console.log('✓ Hailing a hostile ship displays hostile statement and Escape cleanly closes modal');
 
-// 6. Hailing a planet or wormhole does not open modal and notifies player
+// 6. Calling hailTargetShip directly on a planet or with no target notifies player gracefully
 const firstPlanet = global.window.planets[0];
 assert(firstPlanet, 'System must have at least one planet');
 global.window.currentTargetId = firstPlanet.data.id;
-pressKey('KeyY', 'y', 89);
+global.window.hailTargetShip();
 assert.strictEqual(global.window.isHailing, false, 'Cannot hail a planet');
 assert(hailModalEl.classList.contains('hidden'), 'Hail modal stays hidden when targeting a planet');
 assert(document.getElementById('game-notification').textContent.toLowerCase().includes('only hail ships'),
   'Must show notification when trying to hail a non-ship target');
 
-// No target at all
+// No target at all (pressing E with no target notifies player)
 global.window.ships.length = 0;
 global.window.planets.length = 0;
 global.window.wormholes.length = 0;
 global.window.currentTargetId = null;
-pressKey('KeyY', 'y', 89);
+pressKey('KeyE', 'e', 69);
 assert.strictEqual(global.window.isHailing, false, 'Cannot hail when no target exists');
-assert(document.getElementById('game-notification').textContent.toLowerCase().includes('no ship targeted'),
-  'Must show notification when no ship is targeted');
+assert(document.getElementById('game-notification').textContent.toLowerCase().includes('no target'),
+  'Must show notification when no target is selected');
 console.log('✓ Non-ship targets and missing targets are rejected gracefully with notifications');
 
 console.log('\nALL HAILING TESTS PASSED! 📡🚀');

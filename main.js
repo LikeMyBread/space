@@ -96,9 +96,7 @@ let onTabPressed = null;
 let onSelectNearestHostile = null;
 let onSelectStellarByIndex = null;
 let onInteractPressed = null;
-let onLandPressed = null;
 let onLaunchPressed = null;
-let onHailPressed = null;
 let onPlanetTabRequested = null;
 let onRefuelPressed = null;
 let onPauseMapOpened = null;
@@ -1023,24 +1021,6 @@ function handleKeydown(event) {
     event.preventDefault();
     if (typeof onInteractPressed === 'function') {
       onInteractPressed();
-    }
-    return;
-  }
-
-  // The L key attempts to land on a planet or enter a wormhole
-  if (!hasModifier && (code === 'KeyL' || key === 'l' || event.keyCode === 76)) {
-    event.preventDefault();
-    if (typeof onLandPressed === 'function') {
-      onLandPressed();
-    }
-    return;
-  }
-
-  // The Y key hails the currently targeted ship
-  if (!hasModifier && (code === 'KeyY' || key === 'y' || event.keyCode === 89)) {
-    event.preventDefault();
-    if (typeof onHailPressed === 'function') {
-      onHailPressed();
     }
     return;
   }
@@ -12006,9 +11986,7 @@ function setup() {
   }
 
   onInteractPressed = interactWithTarget;
-  onLandPressed = attemptLanding;
   onLaunchPressed = departPlanet;
-  onHailPressed = hailTargetShip;
   onPlanetTabRequested = setPlanetTab;
   onRefuelPressed = () => {
     if (activePlanetTab === 'overview' && currentLandedPlanet && currentLandedPlanet.data && currentLandedPlanet.data.settled) {
@@ -13423,8 +13401,6 @@ function setup() {
     window.materializeSystemNpcs = materializeSystemNpcs;
     window.interactWithTarget = interactWithTarget;
     window.onInteractPressed = onInteractPressed;
-    window.onLandPressed = onLandPressed;
-    window.onHailPressed = onHailPressed;
     window.hailTargetShip = hailTargetShip;
     window.openHailModal = openHailModal;
     window.closeHailModal = closeHailModal;

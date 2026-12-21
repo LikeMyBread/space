@@ -509,8 +509,9 @@ const targetDestName = firstWh.data.targetSystemName;
 firstWh.sprite.x = playerShip.sprite.x + 20;
 firstWh.sprite.y = playerShip.sprite.y - 15;
 
-// Press L (landing button) to enter the wormhole
-pressKey('KeyL', 'l', 76);
+// Target the wormhole and press E (Interact) to enter
+global.window.currentTargetId = firstWh.data.id;
+pressKey('KeyE', 'e', 69);
 
 assert.strictEqual(global.window.currentSystemId, targetDestId, `Entering wormhole must transport player to ${targetDestId}`);
 assert.strictEqual(playerShip.data.jumpFuel, initialMaxFuel - 1, `Entering wormhole must consume 1 unit of jump fuel (${initialMaxFuel} -> ${initialMaxFuel - 1})`);
@@ -550,7 +551,8 @@ assert(Math.abs(testNpc.data.vx) < 1e-6 && Math.abs(testNpc.data.vy + testNpc.da
 
 // Test insufficient jump fuel blocks wormhole entry
 playerShip.data.jumpFuel = 0;
-pressKey('KeyL', 'l', 76);
+global.window.currentTargetId = returnWh.data.id;
+pressKey('KeyE', 'e', 69);
 assert.strictEqual(global.window.currentSystemId, targetDestId, 'Cannot enter wormhole with 0 jump fuel');
 assert.strictEqual(playerShip.data.jumpFuel, 0, 'Jump fuel must remain 0');
 assert(
@@ -565,9 +567,9 @@ settledPlanet.sprite.x = playerShip.sprite.x;
 settledPlanet.sprite.y = playerShip.sprite.y;
 playerShip.data.vx = 0;
 playerShip.data.vy = 0;
-// Move return wormhole away so planet is the closest overlapping body
-returnWh.sprite.x = playerShip.sprite.x + 5000;
-pressKey('KeyL', 'l', 76);
+// Target settled planet and press E (Interact) to land
+global.window.currentTargetId = settledPlanet.data.id;
+pressKey('KeyE', 'e', 69);
 assert.strictEqual(global.window.isLanded, true, 'Player should land on destination planet');
 const refuelBtn = document.getElementById('planet-refuel-btn');
 assert(!refuelBtn.classList.contains('hidden'), 'Refuel button must be visible on settled planet');
@@ -581,7 +583,8 @@ global.window.departPlanet();
 returnWh.sprite.x = playerShip.sprite.x;
 returnWh.sprite.y = playerShip.sprite.y;
 settledPlanet.sprite.x = playerShip.sprite.x + 5000;
-pressKey('KeyL', 'l', 76);
+global.window.currentTargetId = returnWh.data.id;
+pressKey('KeyE', 'e', 69);
 assert.strictEqual(global.window.currentSystemId, DEFAULT_SYSTEM_ID, 'Player can jump back to starting system');
 assert.strictEqual(playerShip.data.jumpFuel, 0, 'Return jump consumes 1 unit of jump fuel');
 

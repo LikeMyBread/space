@@ -56,15 +56,10 @@
       keys: ['KeyE', 'e'],
       keyCodes: [69],
     },
-    land: {
-      name: 'Land / Launch / Enter Wormhole',
+    launch: {
+      name: 'Launch (from Planet)',
       keys: ['KeyL', 'l'],
       keyCodes: [76],
-    },
-    hail: {
-      name: 'Hail Targeted Ship',
-      keys: ['KeyY', 'y'],
-      keyCodes: [89],
     },
     map: {
       name: 'Galaxy Map',

@@ -25,7 +25,9 @@ assert(html.includes('Turn Right'), 'Pause modal must list Turn Right');
 assert(html.includes('Fire Primary Weapons'), 'Pause modal must list Fire Primary Weapons');
 assert(html.includes('Cycle Target'), 'Pause modal must list Cycle Target');
 assert(html.includes('Target Nearest Hostile'), 'Pause modal must list Target Nearest Hostile');
-assert(html.includes('Land on Planet'), 'Pause modal must list Land on Planet');
+assert(html.includes('Interact (Land / Board / Hail / Enter Wormhole)'), 'Pause modal must list Interact control');
+assert(!html.includes('Land on Planet / Launch'), 'Pause modal must not list redundant L landing row');
+assert(!html.includes('Hail Targeted Ship'), 'Pause modal must not list redundant Y hail row');
 assert(html.includes('Pause / Resume Game') || html.includes('Pause'), 'Pause modal must list Pause control');
 
 console.log('✓ index.html pause modal structure and control bindings verified');

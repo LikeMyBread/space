@@ -308,30 +308,35 @@ function triggerKey(code, key, keyCode) {
   return prevented;
 }
 
-// 6. Test Landing when far away from any planet
-console.log('Testing landing attempt when far from any planets...');
+// 6. Test Landing when far away from targeted planet
+console.log('Testing landing attempt when far from targeted planet...');
+const sugarPlanet = planets.find(p => p.data.name === 'Sugar');
+assert(sugarPlanet, 'Sugar planet must exist');
 playerShip.sprite.x = 500;
 playerShip.sprite.y = 300;
 playerShip.data.vx = 0;
 playerShip.data.vy = 0;
 
-// Move all planets far away
+// Move all planets far away and target Sugar
 for (const p of planets) {
   p.sprite.x = 9999;
   p.sprite.y = 9999;
 }
+global.window.currentTargetId = sugarPlanet.data.id;
 
-const preventedL = triggerKey('KeyL', 'l', 76);
-assert(preventedL, 'KeyL should prevent default');
-assert.strictEqual(notifEl.textContent, "You're not close enough to any locations to land.", 'Must show not close enough message');
+const preventedE = triggerKey('KeyE', 'e', 69);
+assert(preventedE, 'KeyE should prevent default');
+assert.strictEqual(
+  notifEl.textContent,
+  'Sugar: Landing request received. Approach the planet and slow to land.',
+  'Must show landing request received message when far from planet'
+);
 assert.strictEqual(global.window.isLanded, false, 'isLanded should remain false');
 assert(modalEl.classList.contains('hidden'), 'Modal should remain hidden');
 console.log('✓ Far away check passes with expected notification');
 
 // 7. Test Landing when over a planet but velocity too high (>= 10 m/s)
 console.log('Testing landing attempt when moving too fast...');
-const sugarPlanet = planets.find(p => p.data.name === 'Sugar');
-assert(sugarPlanet, 'Sugar planet must exist');
 
 // Move Sugar right on top of player ship
 sugarPlanet.sprite.x = playerShip.sprite.x;
@@ -341,7 +346,7 @@ sugarPlanet.sprite.y = playerShip.sprite.y;
 playerShip.data.vx = 12;
 playerShip.data.vy = 0;
 
-triggerKey('KeyL', 'l', 76);
+triggerKey('KeyE', 'e', 69);
 assert.strictEqual(notifEl.textContent, "You're moving too quickly to land.", 'Must show moving too quickly message');
 assert.strictEqual(global.window.isLanded, false, 'isLanded should remain false');
 assert(modalEl.classList.contains('hidden'), 'Modal should remain hidden');
@@ -353,7 +358,7 @@ console.log('Testing successful landing...');
 playerShip.data.vx = 6;
 playerShip.data.vy = 0;
 
-triggerKey('KeyL', 'l', 76);
+triggerKey('KeyE', 'e', 69);
 assert.strictEqual(global.window.isLanded, true, 'isLanded must be true');
 assert.strictEqual(playerShip.data.vx, 0, 'Player ship vx must be zeroed on landing');
 assert.strictEqual(playerShip.data.vy, 0, 'Player ship vy must be zeroed on landing');

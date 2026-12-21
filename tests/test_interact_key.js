@@ -394,6 +394,40 @@ async function runTests() {
     console.log('✓ 5. E on targeted wormhole handles too-far notification and wormhole transit');
   }
 
+  // =========================================================================
+  // 6. REDUNDANT Y AND IN-FLIGHT L KEYS ARE REMOVED
+  // =========================================================================
+  {
+    const dispatchRawKey = (code, key, keyCode) => {
+      let prevented = false;
+      const evt = { code, key, keyCode, target: { tagName: 'BODY' }, preventDefault: () => { prevented = true; } };
+      for (const fn of (windowListeners['keydown'] || [])) fn(evt);
+      return prevented;
+    };
+
+    assert.strictEqual(keybindingsMod.DEFAULT_KEYBINDINGS.hail, undefined, 'Y hail binding must be removed');
+    assert.strictEqual(keybindingsMod.DEFAULT_KEYBINDINGS.land, undefined, 'Redundant L land binding must be removed');
+    assert.strictEqual(W.onHailPressed, undefined, 'onHailPressed must be removed');
+    assert.strictEqual(W.onLandPressed, undefined, 'onLandPressed must be removed');
+
+    const greenPaint = FACTION_PAINTS.find((p) => p.name === 'Green');
+    const ship = W.buildShip(HULLS_DATA.find((h) => h.name === 'Anvil'), ENGINES_DATA[0], greenPaint);
+    W.ships.push(ship);
+    W.currentTargetId = ship.data.id;
+    assert.strictEqual(dispatchRawKey('KeyY', 'y', 89), false, 'Pressing Y in flight must no longer trigger hailing');
+    assert.strictEqual(W.isHailing, false, 'Y must not open hail modal');
+
+    const pl = W.planets[0];
+    W.playerShip.sprite.position.set(pl.sprite.x, pl.sprite.y);
+    W.playerShip.data.vx = 0;
+    W.playerShip.data.vy = 0;
+    W.currentTargetId = pl.data.id;
+    assert.strictEqual(dispatchRawKey('KeyL', 'l', 76), false, 'Pressing L in flight must no longer trigger landing');
+    assert.strictEqual(planetModal.classList.contains('hidden'), true, 'L in flight must not open planet modal');
+
+    console.log('✓ 6. Redundant Y and in-flight L key bindings and handlers are cleanly removed');
+  }
+
   console.log('\nALL E INTERACT KEY TESTS PASSED!');
   process.exit(0);
 }
