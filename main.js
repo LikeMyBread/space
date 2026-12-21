@@ -1108,6 +1108,7 @@ const SYSTEMS_DATA = (typeof globalThis.SYSTEMS_DATA !== 'undefined' && Array.is
       {
         id: DEFAULT_SYSTEM_ID,
         name: 'Spice',
+        faction: 'Gold',
         x: 0,
         y: 0,
         starColor: '#fbbf24',
@@ -14469,11 +14470,22 @@ function setup() {
       drawNearbyProjectilesOnTargetCtx(targetCtx, targetShip, cx, cy, width, height, planetZoom, true);
       targetCtx.restore();
 
-      // Upper OSD header: centered "Target: <planet name>"
+      // Upper OSD header: centered "Target: <planet name>" + governing faction on second line
       targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.textAlign = 'center';
       targetCtx.fillStyle = '#facc15';
       targetCtx.fillText(`Target: ${targetShip.data.name || 'Planet'}`, cx, 22);
+      const planetFactionKey = getPlanetGoverningFaction(targetShip);
+      const planetFactionPaint = planetFactionKey
+        ? FACTION_PAINTS.find((p) => p.name === planetFactionKey) || null
+        : null;
+      const planetFactionLabel = planetFactionPaint
+        ? (planetFactionPaint.label || planetFactionPaint.name)
+        : planetFactionKey;
+      if (planetFactionLabel) {
+        targetCtx.fillStyle = (planetFactionPaint && planetFactionPaint.hex) ? planetFactionPaint.hex : '#94a3b8';
+        targetCtx.fillText(planetFactionLabel, cx, 35);
+      }
       targetCtx.textAlign = 'start';
 
       // Range & Bearing
@@ -14545,12 +14557,22 @@ function setup() {
       }
     }
 
-    // 2. Tactical OSD overlay — upper segment shows centered "Target: <ship name>"
+    // 2. Tactical OSD overlay — upper segment shows centered "Target: <ship name>" + faction on second line
     targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
     targetCtx.textAlign = 'center';
     targetCtx.fillStyle = '#e2e8f0';
     const targetNameLabel = targetShip.data.shipName || (hull ? hull.name : 'Unknown');
     targetCtx.fillText(`Target: ${targetNameLabel}`, cx, 22);
+    const shipPaint = targetShip.data.paint || null;
+    const shipFactionKey = !shipPaint ? getShipFactionName(targetShip) : null;
+    const resolvedShipPaint = shipPaint || (shipFactionKey ? FACTION_PAINTS.find((p) => p.name === shipFactionKey) || null : null);
+    const shipFactionLabel = resolvedShipPaint
+      ? (resolvedShipPaint.label || resolvedShipPaint.name)
+      : shipFactionKey;
+    if (shipFactionLabel) {
+      targetCtx.fillStyle = (resolvedShipPaint && resolvedShipPaint.hex) ? resolvedShipPaint.hex : '#94a3b8';
+      targetCtx.fillText(shipFactionLabel, cx, 35);
+    }
     targetCtx.textAlign = 'start';
 
     const maxTargetShield = Math.max(1, Math.round(targetShip.data.maxShield != null ? targetShip.data.maxShield : DEFAULT_MAX_SHIELD));

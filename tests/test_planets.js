@@ -322,33 +322,53 @@ assert.strictEqual(targetShieldEl.textContent, '--', 'Planet shields must displa
 assert.strictEqual(targetArmorEl.textContent, '--', 'Planet armor must display --');
 assert(targetDistEl.textContent.includes('m'), 'Planet distance must be displayed in meters');
 
-// Verify Target Monitor OSD text: upper segment shows centered "Target: <name>" moved slightly downward
+// Verify Target Monitor OSD text: upper segment shows centered "Target: <name>" + governing faction on second line
 const osdOps = targetCtx._operations.filter(op => op.op === 'fillText');
 const upperOsdOps = osdOps.filter(op => op.y < 60);
 const upperOsdTexts = upperOsdOps.map(op => op.text);
 const osdTexts = osdOps.map(op => op.text);
-assert.deepStrictEqual(upperOsdTexts, ['Target: Sugar'], `Upper targeting segment must only show "Target: Sugar" (got ${JSON.stringify(upperOsdTexts)})`);
+assert.deepStrictEqual(
+  upperOsdTexts,
+  ['Target: Sugar', 'Solaris Guild'],
+  `Upper targeting segment for planet must show "Target: Sugar" and faction "Solaris Guild" (got ${JSON.stringify(upperOsdTexts)})`
+);
 assert.strictEqual(upperOsdOps[0].x, targetCanvas.width / 2, 'Target header text must be horizontally centered');
 assert.strictEqual(upperOsdOps[0].y, 22, 'Target header text must be moved slightly downward (y=22)');
+assert.strictEqual(upperOsdOps[1].x, targetCanvas.width / 2, 'Planet faction line must be horizontally centered');
+assert.strictEqual(upperOsdOps[1].y, 35, 'Planet faction line must sit directly below target name (y=35)');
 assert(osdTexts.some(t => t.includes('RNG:')), 'Target OSD must include range');
 assert(osdTexts.some(t => t.includes('BRG:')), 'Target OSD must include bearing');
-console.log('✓ Target Monitor and HUD panel correctly display planet destination vitals');
+console.log('✓ Target Monitor and HUD panel correctly display planet destination vitals and governing faction');
 
-// Also verify ship targets show only "Target: <shipName>" in the upper segment
+// Also verify ship targets show "Target: <shipName>" and faction name on second line in the upper segment
 const testShip = global.window.ships[0];
 if (testShip) {
   const prevTargetId = global.window.currentTargetId;
   testShip.data.shipName = 'CSV Starlight';
+  const expectedShipFaction = testShip.data.paint
+    ? (testShip.data.paint.label || testShip.data.paint.name)
+    : null;
   global.window.currentTargetId = testShip.data.id;
   targetCtx._operations.length = 0;
   global.window.drawTargetView();
   const upperShipOps = targetCtx._operations.filter(op => op.op === 'fillText' && op.y < 60);
   const upperShipOsd = upperShipOps.map(op => op.text);
-  assert.deepStrictEqual(upperShipOsd, ['Target: CSV Starlight'], `Upper targeting segment for ship must only show "Target: CSV Starlight" (got ${JSON.stringify(upperShipOsd)})`);
+  const expectedShipLines = expectedShipFaction
+    ? ['Target: CSV Starlight', expectedShipFaction]
+    : ['Target: CSV Starlight'];
+  assert.deepStrictEqual(
+    upperShipOsd,
+    expectedShipLines,
+    `Upper targeting segment for ship must show "Target: CSV Starlight" and faction (got ${JSON.stringify(upperShipOsd)})`
+  );
   assert.strictEqual(upperShipOps[0].x, targetCanvas.width / 2, 'Ship target header text must be horizontally centered');
   assert.strictEqual(upperShipOps[0].y, 22, 'Ship target header text must be at y=22');
+  if (expectedShipFaction) {
+    assert.strictEqual(upperShipOps[1].x, targetCanvas.width / 2, 'Ship faction line must be horizontally centered');
+    assert.strictEqual(upperShipOps[1].y, 35, 'Ship faction line must be at y=35');
+  }
   global.window.currentTargetId = prevTargetId;
-  console.log('✓ Target Monitor upper segment shows only "Target: <ship name>" for ship targets');
+  console.log('✓ Target Monitor upper segment shows "Target: <ship name>" and faction line for ship targets');
 }
 
 console.log('6. Verifying Tactical Brackets on Radar and Main Stage for selected planet...');
