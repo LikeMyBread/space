@@ -95,6 +95,7 @@ const statusCargoList = document.getElementById("status-cargo-list");
 let onTabPressed = null;
 let onSelectNearestHostile = null;
 let onSelectStellarByIndex = null;
+let onInteractPressed = null;
 let onLandPressed = null;
 let onLaunchPressed = null;
 let onHailPressed = null;
@@ -1013,6 +1014,15 @@ function handleKeydown(event) {
     event.preventDefault();
     if (typeof onSelectNearestHostile === 'function') {
       onSelectNearestHostile();
+    }
+    return;
+  }
+
+  // The E key interacts with the currently targeted planet, disabled ship, active ship, or wormhole
+  if (!hasModifier && (code === 'KeyE' || key === 'e' || event.keyCode === 69)) {
+    event.preventDefault();
+    if (typeof onInteractPressed === 'function') {
+      onInteractPressed();
     }
     return;
   }
@@ -10700,9 +10710,7 @@ function setup() {
     const landingPerm = canShipLandOnPlanet(playerShip, planet, currentSystemId);
     if (!landingPerm.allowed) {
       const pName = (planet.data && planet.data.name) || 'This planet';
-      const paintObj = landingPerm.faction ? FACTION_PAINTS.find((p) => p.name === landingPerm.faction) : null;
-      const factionLabel = paintObj ? paintObj.label : (landingPerm.faction || 'Local');
-      showGameNotification(`Landing clearance denied by ${pName} (${factionLabel} authorities refuse docking).`);
+      showGameNotification(`${pName}: Landing request denied.`);
       return false;
     }
     isLanded = true;
@@ -11684,6 +11692,108 @@ function setup() {
     return landOnPlanet(targetPlanet);
   }
 
+  /**
+   * Unified Interact key (E): acts on the currently targeted entity:
+   * - Planet: checks landing permission, distance, and speed before landing.
+   * - Disabled ship: checks hitbox overlap and matched speed before opening boarding modal.
+   * - Non-disabled ship: hails the targeted ship.
+   * - Wormhole: checks distance before entering.
+   */
+  function interactWithTarget() {
+    if (isGamePaused || isLanded || isHailing || isBoarding || isRecovering) return false;
+    if (!playerShip || !playerShip.sprite || !playerShip.data || playerShip.data.isDestroyed) return false;
+
+    const target = getCurrentTarget();
+    if (!target || !target.data) {
+      showGameNotification("No target selected to interact with.");
+      return false;
+    }
+
+    // 1. Targeting a non-disabled ship -> hail (allowed even if player is disabled so they can request repairs)
+    if (!target.data.isPlanet && !target.data.isWormhole && !target.data.isDisabled) {
+      if (target.data.isDestroyed) {
+        showGameNotification("Target ship has been destroyed.");
+        return false;
+      }
+      return openHailModal(target);
+    }
+
+    // All docking/landing/wormhole actions require an operational player ship
+    if (playerShip.data.isDisabled) return false;
+
+    const playerX = playerShip.sprite.x;
+    const playerY = playerShip.sprite.y;
+
+    // 2. Targeting a planet
+    if (target.data.isPlanet) {
+      const planetName = target.data.name || 'Planet';
+      const perm = canShipLandOnPlanet(playerShip, target, currentSystemId);
+      if (!perm.allowed) {
+        showGameNotification(`${planetName}: Landing request denied.`);
+        return false;
+      }
+      const px = target.sprite && target.sprite.x != null
+        ? target.sprite.x
+        : (target.particle ? target.particle.x : target.data.x);
+      const py = target.sprite && target.sprite.y != null
+        ? target.sprite.y
+        : (target.particle ? target.particle.y : target.data.y);
+      const dist = Math.hypot(playerX - px, playerY - py);
+      const planetRadius = target.data.radius || 100;
+      if (dist > planetRadius) {
+        showGameNotification(`${planetName}: Landing request received. Approach the planet and slow to land.`);
+        return false;
+      }
+      const speed = Math.hypot(playerShip.data.vx || 0, playerShip.data.vy || 0);
+      if (speed >= LANDING_SPEED_LIMIT) {
+        showGameNotification("You're moving too quickly to land.");
+        return false;
+      }
+      return landOnPlanet(target);
+    }
+
+    // 3. Targeting a wormhole
+    if (target.data.isWormhole) {
+      const wx = target.sprite ? target.sprite.x : 0;
+      const wy = target.sprite ? target.sprite.y : 0;
+      const dist = Math.hypot(playerX - wx, playerY - wy);
+      const whRadius = target.data.radius || WORMHOLE_RADIUS;
+      if (dist > whRadius) {
+        showGameNotification("You're not close enough to enter this wormhole.");
+        return false;
+      }
+      return enterWormhole(target);
+    }
+
+    // 4. Targeting a disabled ship -> check proximity & matched speed before boarding
+    if (target.data.isDisabled) {
+      if (target.data.isDestroyed || !target.sprite || target.sprite.destroyed) {
+        showGameNotification("Target ship has been destroyed.");
+        return false;
+      }
+      const targetName = target.data.shipName || (target.data.hull && target.data.hull.name) || 'the disabled ship';
+      const playerHullRadius = (playerShip.data.hull && playerShip.data.hull.hullRadius) || 7;
+      const targetHullRadius = (target.data.hull && target.data.hull.hullRadius) || 7;
+      const overlapRadius = playerHullRadius + targetHullRadius;
+      const distSq = getShortestWrappedDistSq(playerX, playerY, target.sprite.x, target.sprite.y, playerX, playerY);
+      if (distSq > overlapRadius * overlapRadius) {
+        showGameNotification(`You're not close enough to board ${targetName}.`);
+        return false;
+      }
+      const relSpeed = Math.hypot(
+        (playerShip.data.vx || 0) - (target.data.vx || 0),
+        (playerShip.data.vy || 0) - (target.data.vy || 0)
+      );
+      if (relSpeed >= LANDING_SPEED_LIMIT) {
+        showGameNotification(`You're moving too quickly to board ${targetName}.`);
+        return false;
+      }
+      return openBoardingModal(target);
+    }
+
+    return false;
+  }
+
   function getHailDisposition(ship) {
     if (!ship || !ship.data) return 'neutral';
     if (doesShipConsiderHostile(ship, playerShip)) {
@@ -11895,6 +12005,7 @@ function setup() {
     return openHailModal(target);
   }
 
+  onInteractPressed = interactWithTarget;
   onLandPressed = attemptLanding;
   onLaunchPressed = departPlanet;
   onHailPressed = hailTargetShip;
@@ -13310,6 +13421,8 @@ function setup() {
     window.lastOffscreenBattleReports = lastOffscreenBattleReports;
     window.saveCurrentSystemNpcs = saveCurrentSystemNpcs;
     window.materializeSystemNpcs = materializeSystemNpcs;
+    window.interactWithTarget = interactWithTarget;
+    window.onInteractPressed = onInteractPressed;
     window.onLandPressed = onLandPressed;
     window.onHailPressed = onHailPressed;
     window.hailTargetShip = hailTargetShip;

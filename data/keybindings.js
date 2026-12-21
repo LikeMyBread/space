@@ -51,6 +51,11 @@
       keys: ['KeyX', 'x'],
       keyCodes: [88],
     },
+    interact: {
+      name: 'Interact (Land / Board / Hail / Wormhole)',
+      keys: ['KeyE', 'e'],
+      keyCodes: [69],
+    },
     land: {
       name: 'Land / Launch / Enter Wormhole',
       keys: ['KeyL', 'l'],
