@@ -50,7 +50,10 @@ const fsBtnCss = styleBlock.match(/#fullscreen-btn\s*\{[^}]*\}/);
 assert(fsBtnCss && fsBtnCss[0].includes('top:') && fsBtnCss[0].includes('right:'), 'Fullscreen button must sit in the upper-right corner');
 const gameContainerCss = styleBlock.match(/#game-container\s*\{[^}]*\}/);
 assert(gameContainerCss && gameContainerCss[0].includes('100dvh'), '#game-container must use 100dvh so mobile browser toolbars do not clip the bottom joystick');
-console.log('✓ HTML/CSS verified: translucent bottom-right joystick, upper-right fullscreen button, and 100dvh mobile viewport');
+const touchNotifCss = styleBlock.match(/#game-container\.touch-controls-active\s+#game-notification\s*\{[^}]*\}/);
+const touchNotifBottom = Number((touchNotifCss && touchNotifCss[0].match(/bottom:\s*(\d+)px/) || [])[1]);
+assert(touchNotifBottom >= 240, `Touch notification must appear above the left control buttons (got bottom=${touchNotifBottom}px)`);
+console.log('✓ HTML/CSS verified: translucent bottom-right joystick, enlarged left controls with wider margins, notifications above buttons, upper-right fullscreen button, and 100dvh mobile viewport');
 
 // 2. Build mock DOM & PIXI environment to test runtime behavior
 const mockElement = (id = '') => {
