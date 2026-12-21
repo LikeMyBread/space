@@ -119,10 +119,10 @@ if (!radarCanvasMatch || !radarCanvasMatch[0].includes('right: 0') || !radarCanv
   throw new Error('#radar-canvas must remain a transparent, borderless circular scope anchored to the right of #radar-hud');
 }
 
-// 6. Verify half-sized responsive UI media query below 800px width
+// 6. Verify 75%-sized responsive UI media query below 800px width
 const compactMediaIdx = styleBlock.indexOf('@media (max-width: 799px)');
 if (compactMediaIdx === -1) {
-  throw new Error('Missing @media (max-width: 799px) responsive breakpoint for half-sized game UI elements');
+  throw new Error('Missing @media (max-width: 799px) responsive breakpoint for 75%-sized game UI elements');
 }
 const compactBlock = styleBlock.slice(compactMediaIdx);
 const compactTargetMatch = compactBlock.match(/#target-canvas\s*\{[^}]*\}/);
@@ -132,32 +132,32 @@ const compactIconMatch = compactBlock.match(/\.hud-bar-icon\s*\{[^}]*\}/);
 const compactTrackMatch = compactBlock.match(/\.hud-bar-track\s*\{[^}]*\}/);
 const compactNotifMatch = compactBlock.match(/#game-notification\s*\{[^}]*\}/);
 
-if (!compactTargetMatch || !compactTargetMatch[0].includes('width: 110px') || !compactTargetMatch[0].includes('height: 85px') || !compactTargetMatch[0].includes('top: 5px') || !compactTargetMatch[0].includes('left: 5px')) {
-  throw new Error('Compact (<800px) #target-canvas must be half-sized (110x85 at top: 5px, left: 5px)');
+if (!compactTargetMatch || !compactTargetMatch[0].includes('width: 165px') || !compactTargetMatch[0].includes('height: 128px') || !compactTargetMatch[0].includes('top: 8px') || !compactTargetMatch[0].includes('left: 8px')) {
+  throw new Error('Compact (<800px) #target-canvas must be 75%-sized (165x128 at top: 8px, left: 8px)');
 }
-if (!compactRadarHudMatch || !compactRadarHudMatch[0].includes('width: 134px') || !compactRadarHudMatch[0].includes('height: 88px') || !compactRadarHudMatch[0].includes('top: 5px') || !compactRadarHudMatch[0].includes('right: 5px')) {
-  throw new Error('Compact (<800px) #radar-hud must be half-sized (134x88 at top: 5px, right: 5px)');
+if (!compactRadarHudMatch || !compactRadarHudMatch[0].includes('width: 201px') || !compactRadarHudMatch[0].includes('height: 132px') || !compactRadarHudMatch[0].includes('top: 8px') || !compactRadarHudMatch[0].includes('right: 8px')) {
+  throw new Error('Compact (<800px) #radar-hud must be 75%-sized (201x132 at top: 8px, right: 8px)');
 }
-if (!compactRadarCanvasMatch || !compactRadarCanvasMatch[0].includes('width: 88px') || !compactRadarCanvasMatch[0].includes('height: 88px')) {
-  throw new Error('Compact (<800px) #radar-canvas must be half-sized (88x88)');
+if (!compactRadarCanvasMatch || !compactRadarCanvasMatch[0].includes('width: 132px') || !compactRadarCanvasMatch[0].includes('height: 132px')) {
+  throw new Error('Compact (<800px) #radar-canvas must be 75%-sized (132x132)');
 }
-if (!compactIconMatch || !compactIconMatch[0].includes('width: 6px') || !compactIconMatch[0].includes('height: 6px')) {
-  throw new Error('Compact (<800px) .hud-bar-icon must be half-sized (6x6)');
+if (!compactIconMatch || !compactIconMatch[0].includes('width: 9px') || !compactIconMatch[0].includes('height: 9px')) {
+  throw new Error('Compact (<800px) .hud-bar-icon must be 75%-sized (9x9)');
 }
-if (!compactTrackMatch || !compactTrackMatch[0].includes('height: 4px')) {
-  throw new Error('Compact (<800px) .hud-bar-track must be half-sized (height: 4px)');
+if (!compactTrackMatch || !compactTrackMatch[0].includes('height: 6px')) {
+  throw new Error('Compact (<800px) .hud-bar-track must be 75%-sized (height: 6px)');
 }
 const cShieldW = Number((compactBlock.match(/#hud-shield-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
 const cArmorW = Number((compactBlock.match(/#hud-armor-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
 const cEnergyW = Number((compactBlock.match(/#hud-energy-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
 const cFuelW = Number((compactBlock.match(/\.hud-fuel-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
 if (!(cShieldW > cArmorW && cArmorW > cEnergyW && cEnergyW > cFuelW && cFuelW > 0)) {
-  throw new Error(`Compact (<800px) bar widths must taper smoothly at half size (got shield=${cShieldW}, armor=${cArmorW}, energy=${cEnergyW}, fuel=${cFuelW})`);
+  throw new Error(`Compact (<800px) bar widths must taper smoothly at 75% size (got shield=${cShieldW}, armor=${cArmorW}, energy=${cEnergyW}, fuel=${cFuelW})`);
 }
-if (Math.abs(cShieldW - Math.round(shieldW / 2)) > 1 || Math.abs(cArmorW - Math.round(armorW / 2)) > 1 || Math.abs(cEnergyW - Math.round(energyW / 2)) > 1 || Math.abs(cFuelW - Math.round(fuelW / 2)) > 1) {
-  throw new Error(`Compact (<800px) bar widths must be half of desktop widths`);
+if (Math.abs(cShieldW - Math.round(shieldW * 0.75)) > 1 || Math.abs(cArmorW - Math.round(armorW * 0.75)) > 1 || Math.abs(cEnergyW - Math.round(energyW * 0.75)) > 1 || Math.abs(cFuelW - Math.round(fuelW * 0.75)) > 1) {
+  throw new Error(`Compact (<800px) bar widths must be 75% of desktop widths`);
 }
-if (!compactNotifMatch || !compactNotifMatch[0].includes('left: 10px')) {
+if (!compactNotifMatch || !compactNotifMatch[0].includes('left: 12px')) {
   throw new Error('Compact (<800px) #game-notification must reposition cleanly inside narrow viewports');
 }
 if (!html.includes('<canvas id="radar-canvas" width="176" height="176"></canvas>')) {
