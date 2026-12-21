@@ -13506,6 +13506,26 @@ function setup() {
     window.getShortestWrappedDistSq = getShortestWrappedDistSq;
   }
 
+  const COMPACT_UI_BREAKPOINT = 800;
+  let isCompactUi = viewportWidth < COMPACT_UI_BREAKPOINT;
+
+  function updateResponsiveUiMode(width = viewportWidth) {
+    isCompactUi = Number.isFinite(width) && width < COMPACT_UI_BREAKPOINT;
+    const containerEl = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('game-container')
+      : null;
+    if (containerEl && containerEl.classList) {
+      if (typeof containerEl.classList.toggle === 'function') {
+        containerEl.classList.toggle('compact-ui', isCompactUi);
+      } else if (isCompactUi && typeof containerEl.classList.add === 'function') {
+        containerEl.classList.add('compact-ui');
+      } else if (!isCompactUi && typeof containerEl.classList.remove === 'function') {
+        containerEl.classList.remove('compact-ui');
+      }
+    }
+    return isCompactUi;
+  }
+
   function resizeGameViewport(explicitWidth = null, explicitHeight = null) {
     const dims = getViewportDimensions();
     const targetWidth = (typeof explicitWidth === 'number' && explicitWidth > 0)
@@ -13531,14 +13551,22 @@ function setup() {
 
     // Update only the stage camera offset so no world/space object coordinates ever change
     applyCameraOffset();
+    updateResponsiveUiMode(viewportWidth);
 
     return viewportWidth;
   }
 
+  updateResponsiveUiMode(viewportWidth);
+
   if (typeof window !== 'undefined') {
+    window.COMPACT_UI_BREAKPOINT = COMPACT_UI_BREAKPOINT;
     window.resizeGameViewport = resizeGameViewport;
     window.getViewportBounds = getViewportBounds;
     window.getCameraOffset = getCameraOffset;
+    Object.defineProperty(window, 'isCompactUi', {
+      get: () => isCompactUi,
+      configurable: true,
+    });
     Object.defineProperty(window, 'viewportWidth', {
       get: () => viewportWidth,
       configurable: true,

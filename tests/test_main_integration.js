@@ -1,38 +1,56 @@
 const path = require('path');
 const fs = require('fs');
 
-const mockElement = () => ({
-  style: {},
-  addEventListener: () => {},
-  appendChild: () => {},
-  getContext: () => ({
-    clearRect: () => {},
-    fillRect: () => {},
-    beginPath: () => {},
-    arc: () => {},
-    stroke: () => {},
-    fill: () => {},
-    moveTo: () => {},
-    lineTo: () => {},
-    fillText: () => {},
-    save: () => {},
-    restore: () => {},
-    translate: () => {},
-    rotate: () => {},
-    scale: () => {},
-    drawImage: () => {},
-    setLineDash: () => {},
-    getImageData: () => ({ data: new Uint8ClampedArray(400) }),
-    putImageData: () => {},
-  }),
-  textContent: '',
-  className: '',
-  value: '',
-  blur: () => {},
-});
+const mockElement = () => {
+  const classes = new Set();
+  return {
+    style: {},
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+      toggle: (c, force) => {
+        const next = force !== undefined ? Boolean(force) : !classes.has(c);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
+      },
+    },
+    addEventListener: () => {},
+    appendChild: () => {},
+    getContext: () => ({
+      clearRect: () => {},
+      fillRect: () => {},
+      beginPath: () => {},
+      arc: () => {},
+      stroke: () => {},
+      fill: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      fillText: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      rotate: () => {},
+      scale: () => {},
+      drawImage: () => {},
+      setLineDash: () => {},
+      getImageData: () => ({ data: new Uint8ClampedArray(400) }),
+      putImageData: () => {},
+    }),
+    textContent: '',
+    className: '',
+    value: '',
+    blur: () => {},
+  };
+};
 
+const domMap = new Map();
 global.document = {
-  getElementById: (id) => mockElement(),
+  getElementById: (id) => {
+    if (!domMap.has(id)) domMap.set(id, mockElement());
+    return domMap.get(id);
+  },
   createElement: (tag) => {
     const el = mockElement();
     if (tag === 'canvas') {
@@ -204,4 +222,15 @@ if (camShort.x !== 100 || camShort.y !== -60) {
 if (global.window.playerShip.sprite.x !== initialPlayerX || global.window.playerShip.sprite.y !== initialPlayerY) {
   throw new Error('Player world coordinates must remain invariant on vertical resize');
 }
-console.log('Invariant world coordinates and stage camera viewport resizing verified!');
+
+// Verify compact half-sized UI breakpoint toggles cleanly at < 800px width
+const gameContainerEl = global.document.getElementById('game-container');
+global.window.resizeGameViewport(799, 600);
+if (global.window.isCompactUi !== true || !gameContainerEl.classList.contains('compact-ui')) {
+  throw new Error('Expected compact half-sized UI mode when viewport width < 800px');
+}
+global.window.resizeGameViewport(800, 600);
+if (global.window.isCompactUi !== false || gameContainerEl.classList.contains('compact-ui')) {
+  throw new Error('Expected full-sized UI mode when viewport width >= 800px');
+}
+console.log('Invariant world coordinates, stage camera viewport resizing, and <800px compact UI breakpoint verified!');

@@ -454,4 +454,49 @@ if (global.window.planets && global.window.planets.length > 0) {
 }
 console.log('✓ Pressing X with no hostile ships clears targeting to no target');
 
+console.log('7. Testing click targeting on half-sized (88x88) compact radar (<800px viewport)...');
+{
+  const eastShip = buildShip(null, null, FACTION_PAINTS[1]);
+  eastShip.sprite.position.set(playerShip.sprite.x + 1200, playerShip.sprite.y);
+  const westShip = buildShip(null, null, FACTION_PAINTS[2]);
+  westShip.sprite.position.set(playerShip.sprite.x - 1200, playerShip.sprite.y);
+  ships.push(eastShip, westShip);
+
+  // Backing resolution stays 176x176 while CSS display box shrinks to half-size 88x88
+  radarCanvas.width = 176;
+  radarCanvas.height = 176;
+  radarCanvas.getBoundingClientRect = () => ({ left: 500, top: 5, width: 88, height: 88 });
+
+  const eastDot = global.window.getRadarDotPosition(eastShip, playerShip);
+  const westDot = global.window.getRadarDotPosition(westShip, playerShip);
+  assert(eastDot && westDot, 'Radar dot positions must resolve for east and west ships');
+
+  // Click east dot in 88x88 CSS coordinates (half of backing 176x176 coords)
+  let stopped = false;
+  global.window.onRadarScreenClick({
+    clientX: 500 + eastDot.rx / 2,
+    clientY: 5 + eastDot.ry / 2,
+    stopPropagation: () => { stopped = true; },
+  });
+  assert.strictEqual(stopped, true, 'Click inside half-sized radar circle must stop propagation');
+  assert.strictEqual(global.window.getCurrentTarget().data.id, eastShip.data.id, 'Half-sized radar click must select eastShip');
+
+  // Click west dot in 88x88 CSS coordinates
+  global.window.onRadarScreenClick({
+    clientX: 500 + westDot.rx / 2,
+    clientY: 5 + westDot.ry / 2,
+    stopPropagation: () => {},
+  });
+  assert.strictEqual(global.window.getCurrentTarget().data.id, westShip.data.id, 'Half-sized radar click must select westShip');
+
+  // Click transparent corner outside the 88x88 radar circle -> must return null and fall through
+  const cornerRes = global.window.onRadarScreenClick({
+    clientX: 500 + 2,
+    clientY: 5 + 2,
+    stopPropagation: () => { throw new Error('Corner click outside half-sized radar circle must not stop propagation'); },
+  });
+  assert.strictEqual(cornerRes, null, 'Corner click outside half-sized radar circle must return null');
+  console.log('✓ Half-sized (88x88) compact radar click hit-testing and corner fallthrough verified');
+}
+
 console.log('\nALL TARGETING SELECTION TESTS PASSED SUCCESSFULLY! 🎯');

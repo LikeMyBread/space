@@ -118,6 +118,48 @@ if (!(shieldW > armorW && armorW > energyW && energyW > fuelW && fuelW > 0)) {
 if (!radarCanvasMatch || !radarCanvasMatch[0].includes('right: 0') || !radarCanvasMatch[0].includes('background: transparent') || !radarCanvasMatch[0].includes('border: none') || !radarCanvasMatch[0].includes('border-radius: 50%') || !radarCanvasMatch[0].includes('box-shadow: none')) {
   throw new Error('#radar-canvas must remain a transparent, borderless circular scope anchored to the right of #radar-hud');
 }
+
+// 6. Verify half-sized responsive UI media query below 800px width
+const compactMediaIdx = styleBlock.indexOf('@media (max-width: 799px)');
+if (compactMediaIdx === -1) {
+  throw new Error('Missing @media (max-width: 799px) responsive breakpoint for half-sized game UI elements');
+}
+const compactBlock = styleBlock.slice(compactMediaIdx);
+const compactTargetMatch = compactBlock.match(/#target-canvas\s*\{[^}]*\}/);
+const compactRadarHudMatch = compactBlock.match(/#radar-hud\s*\{[^}]*\}/);
+const compactRadarCanvasMatch = compactBlock.match(/#radar-canvas\s*\{[^}]*\}/);
+const compactIconMatch = compactBlock.match(/\.hud-bar-icon\s*\{[^}]*\}/);
+const compactTrackMatch = compactBlock.match(/\.hud-bar-track\s*\{[^}]*\}/);
+const compactNotifMatch = compactBlock.match(/#game-notification\s*\{[^}]*\}/);
+
+if (!compactTargetMatch || !compactTargetMatch[0].includes('width: 110px') || !compactTargetMatch[0].includes('height: 85px') || !compactTargetMatch[0].includes('top: 5px') || !compactTargetMatch[0].includes('left: 5px')) {
+  throw new Error('Compact (<800px) #target-canvas must be half-sized (110x85 at top: 5px, left: 5px)');
+}
+if (!compactRadarHudMatch || !compactRadarHudMatch[0].includes('width: 134px') || !compactRadarHudMatch[0].includes('height: 88px') || !compactRadarHudMatch[0].includes('top: 5px') || !compactRadarHudMatch[0].includes('right: 5px')) {
+  throw new Error('Compact (<800px) #radar-hud must be half-sized (134x88 at top: 5px, right: 5px)');
+}
+if (!compactRadarCanvasMatch || !compactRadarCanvasMatch[0].includes('width: 88px') || !compactRadarCanvasMatch[0].includes('height: 88px')) {
+  throw new Error('Compact (<800px) #radar-canvas must be half-sized (88x88)');
+}
+if (!compactIconMatch || !compactIconMatch[0].includes('width: 6px') || !compactIconMatch[0].includes('height: 6px')) {
+  throw new Error('Compact (<800px) .hud-bar-icon must be half-sized (6x6)');
+}
+if (!compactTrackMatch || !compactTrackMatch[0].includes('height: 4px')) {
+  throw new Error('Compact (<800px) .hud-bar-track must be half-sized (height: 4px)');
+}
+const cShieldW = Number((compactBlock.match(/#hud-shield-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+const cArmorW = Number((compactBlock.match(/#hud-armor-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+const cEnergyW = Number((compactBlock.match(/#hud-energy-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+const cFuelW = Number((compactBlock.match(/\.hud-fuel-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+if (!(cShieldW > cArmorW && cArmorW > cEnergyW && cEnergyW > cFuelW && cFuelW > 0)) {
+  throw new Error(`Compact (<800px) bar widths must taper smoothly at half size (got shield=${cShieldW}, armor=${cArmorW}, energy=${cEnergyW}, fuel=${cFuelW})`);
+}
+if (Math.abs(cShieldW - Math.round(shieldW / 2)) > 1 || Math.abs(cArmorW - Math.round(armorW / 2)) > 1 || Math.abs(cEnergyW - Math.round(energyW / 2)) > 1 || Math.abs(cFuelW - Math.round(fuelW / 2)) > 1) {
+  throw new Error(`Compact (<800px) bar widths must be half of desktop widths`);
+}
+if (!compactNotifMatch || !compactNotifMatch[0].includes('left: 10px')) {
+  throw new Error('Compact (<800px) #game-notification must reposition cleanly inside narrow viewports');
+}
 if (!html.includes('<canvas id="radar-canvas" width="176" height="176"></canvas>')) {
   throw new Error('#radar-canvas must be tightly sized to the circular scope (176x176)');
 }
