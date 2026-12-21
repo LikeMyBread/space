@@ -47,15 +47,16 @@
       position: absolute;
       top: 10px;
       right: 10px;
+      width: 268px;
+      height: 176px;
       z-index: 25;
-      display: flex;
-      flex-direction: row;
-      align-items: flex-start;
       pointer-events: none;
     }
 
     #radar-canvas {
-      position: relative;
+      position: absolute;
+      top: 0;
+      right: 0;
       display: block;
       width: 176px;
       height: 176px;
@@ -68,11 +69,13 @@
     }
 
     #radar-status-bars {
+      position: absolute;
+      top: 6px;
+      left: 0;
       display: flex;
       flex-direction: column;
+      align-items: flex-start;
       gap: 6px;
-      margin-left: -4px;
-      padding-top: 2px;
       pointer-events: none;
     }
 
@@ -80,6 +83,7 @@
       display: flex;
       align-items: center;
       gap: 5px;
+      height: 12px;
       pointer-events: auto;
     }
 
@@ -108,14 +112,26 @@
     }
 
     .hud-bar-track {
-      width: 84px;
-      height: 7px;
+      height: 8px;
       background: rgba(13, 24, 41, 0.82);
       border: 1px solid rgba(30, 58, 95, 0.9);
       border-radius: 3px;
       overflow: hidden;
       position: relative;
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Curve-hugging widths: icons left-aligned, right tips clear the 86px radar bezel by ~7px */
+    #hud-shield-row .hud-bar-track {
+      width: 109px;
+    }
+
+    #hud-armor-row .hud-bar-track {
+      width: 89px;
+    }
+
+    #hud-energy-row .hud-bar-track {
+      width: 78px;
     }
 
     .gauge-fill {
@@ -143,14 +159,14 @@
     .hud-fuel-track {
       display: flex;
       gap: 3px;
-      width: 84px;
-      min-height: 7px;
+      width: 72px;
+      min-height: 8px;
       align-items: center;
     }
 
     .fuel-segment {
       flex: 1;
-      height: 7px;
+      height: 8px;
       border-radius: 2px;
       box-sizing: border-box;
       transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
@@ -2397,7 +2413,6 @@
 
       <!-- Circular Radar & Compact Status Bars (Top Right) -->
       <div id="radar-hud">
-        <canvas id="radar-canvas" width="176" height="176"></canvas>
         <div id="radar-status-bars" aria-label="Ship Status Bars">
           <!-- Shield Bar -->
           <div id="hud-shield-row" class="hud-bar-row" title="Shield: 100 / 100 kJ">
@@ -2438,6 +2453,7 @@
             </div>
           </div>
         </div>
+        <canvas id="radar-canvas" width="176" height="176"></canvas>
       </div>
       <div id="game-notification"></div>
       <div id="planet-modal" class="hidden">

@@ -47,8 +47,8 @@ if (!(posTargetCanvas > posGame && posTargetCanvas < posControls)) {
 if (!(posRadarHud > posGame && posRadarHud < posControls)) {
   throw new Error('#radar-hud must live inside #game-container');
 }
-if (!(posRadarCanvas > posRadarHud && posRadarBars > posRadarCanvas && posRadarBars < posControls)) {
-  throw new Error('#radar-status-bars must sit inside #radar-hud to the right of #radar-canvas');
+if (!(posRadarBars > posRadarHud && posRadarCanvas > posRadarBars && posRadarCanvas < posControls)) {
+  throw new Error('#radar-status-bars must sit inside #radar-hud to the upper-left of #radar-canvas');
 }
 
 // 4. Verify each of the 4 radar status bar rows has a simple icon to the left of its bar
@@ -94,11 +94,22 @@ if (!gameContainerMatch || !gameContainerMatch[0].includes('width: 100%') || !ga
 if (!targetCanvasMatch || !targetCanvasMatch[0].includes('position: absolute') || !targetCanvasMatch[0].includes('top: 10px') || !targetCanvasMatch[0].includes('left: 10px')) {
   throw new Error('#target-canvas must be positioned at the top-left of #game-container (top: 10px; left: 10px)');
 }
-if (!radarHudMatch || !radarHudMatch[0].includes('position: absolute') || !radarHudMatch[0].includes('top: 10px') || !radarHudMatch[0].includes('right: 10px') || !radarHudMatch[0].includes('align-items: flex-start')) {
-  throw new Error('#radar-hud must be anchored at the top-right of #game-container with bars aligned to the top-right of the radar');
+if (!radarHudMatch || !radarHudMatch[0].includes('position: absolute') || !radarHudMatch[0].includes('top: 10px') || !radarHudMatch[0].includes('right: 10px')) {
+  throw new Error('#radar-hud must be anchored at the top-right of #game-container');
 }
-if (!radarCanvasMatch || !radarCanvasMatch[0].includes('background: transparent') || !radarCanvasMatch[0].includes('border: none') || !radarCanvasMatch[0].includes('border-radius: 50%') || !radarCanvasMatch[0].includes('box-shadow: none')) {
-  throw new Error('#radar-canvas must remain a transparent, borderless circular scope');
+const radarBarsMatch = styleBlock.match(/#radar-status-bars\s*\{[^}]*\}/);
+if (!radarBarsMatch || !radarBarsMatch[0].includes('position: absolute') || !radarBarsMatch[0].includes('left: 0') || !radarBarsMatch[0].includes('align-items: flex-start')) {
+  throw new Error('#radar-status-bars must sit at the upper-left of #radar-hud with icons left-aligned');
+}
+const shieldW = Number((styleBlock.match(/#hud-shield-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+const armorW = Number((styleBlock.match(/#hud-armor-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+const energyW = Number((styleBlock.match(/#hud-energy-row\s+\.hud-bar-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+const fuelW = Number((styleBlock.match(/\.hud-fuel-track\s*\{[^}]*width:\s*(\d+)px/) || [])[1]);
+if (!(shieldW > armorW && armorW > energyW && energyW > fuelW && fuelW > 0)) {
+  throw new Error(`Bar widths must taper smoothly along the radar curve (got shield=${shieldW}, armor=${armorW}, energy=${energyW}, fuel=${fuelW})`);
+}
+if (!radarCanvasMatch || !radarCanvasMatch[0].includes('right: 0') || !radarCanvasMatch[0].includes('background: transparent') || !radarCanvasMatch[0].includes('border: none') || !radarCanvasMatch[0].includes('border-radius: 50%') || !radarCanvasMatch[0].includes('box-shadow: none')) {
+  throw new Error('#radar-canvas must remain a transparent, borderless circular scope anchored to the right of #radar-hud');
 }
 if (!html.includes('<canvas id="radar-canvas" width="176" height="176"></canvas>')) {
   throw new Error('#radar-canvas must be tightly sized to the circular scope (176x176)');
