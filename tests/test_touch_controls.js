@@ -54,17 +54,26 @@ assert(
   mobilePauseCss &&
   mobilePauseCss[0].includes('display: flex') &&
   !mobilePauseCss[0].includes('display: none') &&
-  mobilePauseCss[0].includes('top: 194px') &&
-  mobilePauseCss[0].includes('right:'),
-  'Pause button must be visible on all layouts (including desktop) on the right directly under the radar'
+  mobilePauseCss[0].includes('top: 168px') &&
+  mobilePauseCss[0].includes('right: 8px'),
+  'Pause button must be visible on all layouts (including desktop) tucked into the lower-right gap near the radar'
+);
+const pauseBtnMarkup = html.match(/<button id="mobile-pause-btn"[\s\S]*?<\/button>/);
+assert(
+  pauseBtnMarkup &&
+  pauseBtnMarkup[0].includes('<path') &&
+  pauseBtnMarkup[0].includes('<circle') &&
+  !pauseBtnMarkup[0].includes('<rect'),
+  'Pause button must render a question mark icon rather than pause bars'
 );
 const compactBlock = styleBlock.slice(styleBlock.indexOf('@media (max-width: 799px)'));
 const compactPauseCss = compactBlock.match(/#mobile-pause-btn\s*\{[^}]*\}/);
 assert(
   compactPauseCss &&
   !compactPauseCss[0].includes('display: none') &&
-  compactPauseCss[0].includes('top: 148px'),
-  'Pause button must stay visible and reposition under the 75% radar on <800px viewports'
+  compactPauseCss[0].includes('top: 128px') &&
+  compactPauseCss[0].includes('right: 6px'),
+  'Pause button must stay visible and tucked into the lower-right gap near the 75% radar on <800px viewports'
 );
 const gameContainerCss = styleBlock.match(/#game-container\s*\{[^}]*\}/);
 assert(gameContainerCss && gameContainerCss[0].includes('100dvh'), '#game-container must use 100dvh so mobile browser toolbars do not clip the bottom joystick');

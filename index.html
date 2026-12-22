@@ -2555,11 +2555,11 @@
       display: none;
     }
 
-    /* Pause Button (right side under the radar, visible on all layouts) */
+    /* Pause / Help Button (tucked into lower-right gap under the radar, visible on all layouts) */
     #mobile-pause-btn {
       position: absolute;
-      top: 194px;
-      right: 16px;
+      top: 168px;
+      right: 8px;
       width: 44px;
       height: 44px;
       padding: 0;
@@ -2594,8 +2594,8 @@
     }
 
     .mobile-pause-icon {
-      width: 18px;
-      height: 18px;
+      width: 20px;
+      height: 20px;
       display: block;
       pointer-events: none;
     }
@@ -3048,15 +3048,15 @@
       }
 
       #mobile-pause-btn {
-        top: 148px;
-        right: 12px;
+        top: 128px;
+        right: 6px;
         width: 38px;
         height: 38px;
       }
 
       .mobile-pause-icon {
-        width: 16px;
-        height: 16px;
+        width: 17px;
+        height: 17px;
       }
 
       #touch-left-controls {
@@ -3187,11 +3187,11 @@
           <path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
-      <!-- Mobile / Touch Pause Button (Right Side Under Radar) -->
-      <button id="mobile-pause-btn" type="button" aria-label="Pause Game" title="Pause Game">
+      <!-- Pause / Help Button (Tucked Under Radar on Right) -->
+      <button id="mobile-pause-btn" type="button" aria-label="Pause / Help Menu" title="Pause / Help Menu (Esc)">
         <svg class="mobile-pause-icon" viewBox="0 0 16 16" aria-hidden="true">
-          <rect x="3.2" y="2.5" width="3.2" height="11" rx="0.9" fill="currentColor"/>
-          <rect x="9.6" y="2.5" width="3.2" height="11" rx="0.9" fill="currentColor"/>
+          <path d="M5.3 5.4a2.7 2.7 0 1 1 5.4 0c0 2.1-2.7 2.3-2.7 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="8" cy="13" r="1.15" fill="currentColor"/>
         </svg>
       </button>
       <!-- Touchscreen Flight Controls (shown automatically on touch devices) -->
