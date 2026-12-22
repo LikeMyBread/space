@@ -785,19 +785,17 @@ async function runTests() {
     for (let i = 0; i < 10; i++) {
       battleRecords.push(makeRecord({
         id: 97000 + i,
-        hullName: 'Anvil',
+        hullName: 'Delta',
         paintName: 'Blue',
         systemId: remoteSys.id,
-        shield: 15,
         worldX: -180 + (i % 5) * 40,
         worldY: -80 + Math.floor(i / 5) * 160,
       }));
       battleRecords.push(makeRecord({
         id: 97100 + i,
-        hullName: 'Anvil',
+        hullName: 'Delta',
         paintName: 'Red',
         systemId: remoteSys.id,
-        shield: 15,
         worldX: 180 - (i % 5) * 40,
         worldY: -80 + Math.floor(i / 5) * 160,
       }));

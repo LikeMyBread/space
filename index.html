@@ -623,7 +623,7 @@
       font-style: italic;
     }
 
-    /* Responsive Trade & Outfitter View (2 columns wide, stacks Buying on top / Selling on bottom when narrow) */
+    /* Responsive Trade & Outfitter View (2 columns wide, stacks player inventory/equipment on top when single-column) */
     .trade-columns {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -2994,6 +2994,11 @@
       .trade-columns {
         grid-template-columns: 1fr;
         gap: 10px;
+      }
+
+      #trade-player-column,
+      #outfitter-installed-column {
+        order: -1;
       }
 
       .trade-column {
