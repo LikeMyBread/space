@@ -506,9 +506,10 @@
     .planet-status-strip {
       width: 100%;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 11px;
       background: #060d17;
@@ -539,28 +540,32 @@
 
     .planet-strip-metrics {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 14px;
+      gap: 6px 14px;
       color: #cbd5e1;
     }
 
     .planet-tabs {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       width: 100%;
     }
 
     .planet-tab-btn {
-      flex: 1;
+      flex: 1 1 115px;
+      min-width: 100px;
       background: #060d17;
       color: #94a3b8;
       border: 1px solid #1a2942;
       border-radius: 6px;
-      padding: 7px 14px;
+      padding: 7px 12px;
       font-size: 13px;
       font-weight: 600;
       letter-spacing: 0.06em;
       text-transform: uppercase;
+      white-space: nowrap;
       cursor: pointer;
       transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
@@ -579,10 +584,13 @@
 
     .planet-tab-panel {
       width: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 12px;
+      overflow-y: auto;
     }
 
     .planet-tab-panel.hidden {
@@ -615,10 +623,10 @@
       font-style: italic;
     }
 
-    /* Two-column Trade View */
+    /* Responsive Trade & Outfitter View (2 columns wide, stacks Buying on top / Selling on bottom when narrow) */
     .trade-columns {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
       gap: 12px;
       width: 100%;
     }
@@ -818,11 +826,28 @@
       border-color: #7c3aed;
     }
 
-    .shipyard-columns {
-      display: grid;
-      grid-template-columns: 0.95fr 1.15fr;
-      gap: 12px;
+    .shipyard-catalog-column {
       width: 100%;
+      height: 330px;
+    }
+
+    .shipyard-accordion-list {
+      gap: 6px;
+    }
+
+    .shipyard-item {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #15253e;
+      border-radius: 6px;
+      background: #0a1628;
+      overflow: hidden;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .shipyard-item.expanded {
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
     }
 
     .shipyard-row {
@@ -830,14 +855,14 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      background: #0a1628;
-      border: 1px solid #15253e;
-      border-radius: 6px;
-      padding: 6px 9px;
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      padding: 7px 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 11px;
       cursor: pointer;
-      transition: background-color 0.12s ease, border-color 0.12s ease;
+      transition: background-color 0.12s ease;
       text-align: left;
       width: 100%;
       box-sizing: border-box;
@@ -846,13 +871,39 @@
 
     .shipyard-row:hover {
       background: #0e203b;
-      border-color: #2c4c76;
     }
 
     .shipyard-row.selected {
       background: #102a49;
-      border-color: #38bdf8;
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+    }
+
+    .shipyard-row-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .shipyard-chevron {
+      color: #64748b;
+      font-size: 11px;
+      width: 12px;
+      text-align: center;
+      transition: color 0.12s ease;
+    }
+
+    .shipyard-row.selected .shipyard-chevron {
+      color: #38bdf8;
+    }
+
+    .shipyard-expanded-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px 12px;
+      border-top: 1px solid #1a2e4c;
+      background: #060e1c;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
     .shipyard-row-left {
@@ -948,7 +999,7 @@
 
     .shipyard-stats-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 5px;
     }
 
@@ -2842,6 +2893,38 @@
         height: 98px;
       }
 
+      .planet-tabs {
+        gap: 6px;
+      }
+
+      .planet-tab-btn {
+        flex: 1 1 calc(50% - 6px);
+        min-width: 96px;
+        padding: 6px 8px;
+        font-size: 11px;
+      }
+
+      .trade-columns {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .trade-column {
+        height: auto;
+      }
+
+      .trade-list {
+        overflow-y: visible;
+      }
+
+      .shipyard-catalog-column {
+        height: auto;
+      }
+
+      .shipyard-buy-bar {
+        flex-wrap: wrap;
+      }
+
       .map-main-row {
         flex-direction: column;
         gap: 8px;
@@ -3110,21 +3193,12 @@
             </div>
           </div>
           <div id="planet-panel-shipyard" class="planet-tab-panel hidden" role="tabpanel">
-            <div class="shipyard-columns">
-              <div id="shipyard-list-column" class="trade-column">
-                <div class="trade-column-header">
-                  <span>Shipyard Catalog</span>
-                  <span>Stock Price</span>
-                </div>
-                <div id="shipyard-list" class="trade-list"></div>
+            <div id="shipyard-list-column" class="trade-column shipyard-catalog-column">
+              <div class="trade-column-header">
+                <span>Shipyard Catalog</span>
+                <span id="shipyard-tradein-header">Trade-In: 75%</span>
               </div>
-              <div id="shipyard-detail-column" class="trade-column">
-                <div class="trade-column-header">
-                  <span>Ship Specifications</span>
-                  <span id="shipyard-tradein-header">Trade-In: 75%</span>
-                </div>
-                <div id="shipyard-detail" class="shipyard-detail-body"></div>
-              </div>
+              <div id="shipyard-list" class="trade-list shipyard-accordion-list"></div>
             </div>
           </div>
           <div class="planet-modal-footer">

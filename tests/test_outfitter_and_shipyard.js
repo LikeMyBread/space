@@ -15,8 +15,21 @@ assert(html.includes('id="planet-panel-shipyard"'), 'index.html must include #pl
 assert(html.includes('id="outfitter-shop-list"'), 'index.html must include #outfitter-shop-list');
 assert(html.includes('id="outfitter-installed-list"'), 'index.html must include #outfitter-installed-list');
 assert(html.includes('id="shipyard-list"'), 'index.html must include #shipyard-list');
-assert(html.includes('id="shipyard-detail"'), 'index.html must include #shipyard-detail');
-console.log('✓ index.html Outfitter and Shipyard tabs/panels verified');
+assert(!html.includes('id="shipyard-detail"'), 'Shipyard must use inline expandable list instead of separate #shipyard-detail column');
+
+// Verify responsive planet menu CSS: wrapping tabs + single-column trade/outfitter wrapping (buying on top, selling on bottom)
+const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+const planetTabsCss = styleBlock.match(/\.planet-tabs\s*\{[^}]*\}/);
+assert(planetTabsCss && planetTabsCss[0].includes('flex-wrap: wrap'), '.planet-tabs must wrap onto multiple lines when needed');
+const tradeColsCss = styleBlock.match(/\.trade-columns\s*\{[^}]*\}/);
+assert(tradeColsCss && tradeColsCss[0].includes('auto-fit'), '.trade-columns must responsively wrap to 1 column when narrow');
+const compactMediaBlock = styleBlock.slice(styleBlock.indexOf('@media (max-width: 799px)'));
+const compactTradeColsCss = compactMediaBlock.match(/\.trade-columns\s*\{[^}]*\}/);
+assert(compactTradeColsCss && compactTradeColsCss[0].includes('grid-template-columns: 1fr'), 'Compact (<800px) .trade-columns must stack into 1 column');
+// Verify DOM order puts Buying on top and Selling on bottom for both Trade and Outfitter
+assert(html.indexOf('id="trade-planet-column"') < html.indexOf('id="trade-player-column"'), 'Trade buying column must precede selling column');
+assert(html.indexOf('id="outfitter-shop-column"') < html.indexOf('id="outfitter-installed-column"'), 'Outfitter buying column must precede selling column');
+console.log('✓ index.html Outfitter, expandable Shipyard, and responsive Planet menu CSS verified');
 
 // 2. Load data modules & verify pricing metadata
 const constantsMod = require('../data/constants.js');
@@ -488,18 +501,30 @@ function dispatchKeyDown(code, key, keyCode) {
   const expectedNet = expectedCrabPrice - expectedTradeIn;
   const creditsBeforeShip = playerShip.data.credits;
 
-  // Buy Crab via UI selection & button click
+  // Buy Crab via expandable accordion selection & Buy button click
   w.setPlanetTab('shipyard');
   const shipyardList = document.getElementById('shipyard-list');
+  // Ships start collapsed until clicked
+  assert.strictEqual(shipyardList.findByAttr('data-shipyard-detail-for', 'Crab').length, 0, 'Crab details must start collapsed before clicking');
+
   const crabRows = shipyardList.findByAttr('data-hull-name', 'Crab');
   assert.strictEqual(crabRows.length, 1, 'Shipyard list must render Crab row');
+  assert.strictEqual(crabRows[0].getAttribute('aria-expanded'), 'false');
   crabRows[0].click();
 
-  const detailEl = document.getElementById('shipyard-detail');
-  assert(detailEl.getAllText().includes('Crab'), 'Shipyard detail pane must display selected Crab');
-  const buyShipBtn = detailEl.findButtons('Buy Crab')[0];
-  assert(buyShipBtn && !buyShipBtn.disabled, 'Buy Crab button must be enabled');
-  buyShipBtn.click();
+  // Clicking Crab expands inline detail panel with full specs & Buy button
+  const crabExpandedPanels = shipyardList.findByAttr('data-shipyard-detail-for', 'Crab');
+  assert.strictEqual(crabExpandedPanels.length, 1, 'Clicking Crab must expand its inline details panel');
+  assert(crabExpandedPanels[0].getAllText().includes('Stock Loadout:'), 'Expanded panel must show full ship info and stock loadout');
+  const buyShipBtn = crabExpandedPanels[0].findButtons('Buy Crab')[0];
+  assert(buyShipBtn && !buyShipBtn.disabled, 'Expanded Crab panel must expose enabled Buy Crab button');
+
+  // Clicking Crab row again collapses it; clicking once more re-expands it
+  shipyardList.findByAttr('data-hull-name', 'Crab')[0].click();
+  assert.strictEqual(shipyardList.findByAttr('data-shipyard-detail-for', 'Crab').length, 0, 'Clicking expanded Crab row must collapse it');
+  shipyardList.findByAttr('data-hull-name', 'Crab')[0].click();
+  const buyCrabBtnAgain = shipyardList.findByAttr('data-shipyard-detail-for', 'Crab')[0].findButtons('Buy Crab')[0];
+  buyCrabBtnAgain.click();
 
   assert.strictEqual(playerShip.data.hull.name, 'Crab', 'Player hull must switch to Crab');
   assert.strictEqual(playerShip.data.credits, creditsBeforeShip - expectedNet, 'Credits adjusted by stockPrice - 75% tradeIn');
@@ -521,11 +546,13 @@ function dispatchKeyDown(code, key, keyCode) {
   assert.strictEqual(hammerBlocked.ok, false, 'Cannot buy Hammer when carrying 500 kg cargo (exceeds 100 kg hold)');
   assert.strictEqual(hammerBlocked.reason, 'cargo_overflow');
 
-  // Verify Shipyard UI also disables Buy Hammer button when cargo overflows
+  // Verify Shipyard expandable UI also disables Buy Hammer button when cargo overflows
   const hammerRow = document.getElementById('shipyard-list').findByAttr('data-hull-name', 'Hammer')[0];
   assert(hammerRow, 'Hammer row must exist in shipyard list');
   hammerRow.click();
-  const buyHammerBtn = document.getElementById('shipyard-detail').findButtons('Buy Hammer')[0];
+  const hammerExpanded = document.getElementById('shipyard-list').findByAttr('data-shipyard-detail-for', 'Hammer')[0];
+  assert(hammerExpanded, 'Clicking Hammer must expand its inline detail panel');
+  const buyHammerBtn = hammerExpanded.findButtons('Buy Hammer')[0];
   assert.strictEqual(buyHammerBtn.disabled, true, 'Buy Hammer button must be disabled when cargo exceeds capacity');
 
   // Buying Avocado (4,500 kg hold, Light Turret hardpoint) succeeds, transfers cargo, and mounts Light Blaster Turret

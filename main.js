@@ -11061,248 +11061,263 @@ function setup() {
     }
 
     if (
-      !selectedShipyardHullName ||
+      selectedShipyardHullName &&
       !availShips.some((h) => h && h.name === selectedShipyardHullName)
     ) {
-      selectedShipyardHullName = (availShips.find((h) => h && h.name === currentHullName) || availShips[0] || {}).name || null;
+      selectedShipyardHullName = null;
     }
 
-    // Left column: Shipyard catalog list
+    // Single-column expandable accordion catalog (all devices):
+    // clicking a ship expands it inline to show full specs, trade-in breakdown, and Buy button
     const listEl = document.getElementById('shipyard-list');
-    if (listEl) {
-      listEl.innerHTML = '';
-      if (availShips.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'trade-empty-msg';
-        empty.textContent = 'No ships available at this location.';
-        listEl.appendChild(empty);
-      } else {
-        for (let i = 0; i < availShips.length; i++) {
-          const hull = availShips[i];
-          const stockPrice = getHullStockPrice(hull);
-          const isSelected = hull.name === selectedShipyardHullName;
-          const isCurrent = hull.name === currentHullName;
+    if (!listEl) return;
 
-          const row = document.createElement('button');
-          row.type = 'button';
-          row.className = isSelected ? 'shipyard-row selected' : 'shipyard-row';
-          if (typeof row.setAttribute === 'function') row.setAttribute('data-hull-name', hull.name);
-
-          const left = document.createElement('div');
-          left.className = 'shipyard-row-left';
-
-          const thumb = document.createElement('img');
-          thumb.className = 'shipyard-thumb';
-          thumb.src = hull.img || '';
-          thumb.alt = hull.name;
-
-          const info = document.createElement('div');
-          info.className = 'trade-row-info';
-
-          const nameEl = document.createElement('div');
-          nameEl.className = 'trade-good-name';
-          nameEl.textContent = hull.name;
-
-          const meta = document.createElement('div');
-          meta.className = 'trade-good-meta';
-          const classSpan = document.createElement('span');
-          classSpan.textContent = hull.hullClass || 'Ship';
-          meta.appendChild(classSpan);
-          if (isCurrent) {
-            const curBadge = document.createElement('span');
-            curBadge.className = 'shipyard-current-badge';
-            curBadge.textContent = 'Current';
-            meta.appendChild(curBadge);
-          }
-
-          info.appendChild(nameEl);
-          info.appendChild(meta);
-          left.appendChild(thumb);
-          left.appendChild(info);
-
-          const priceSpan = document.createElement('span');
-          priceSpan.className = 'trade-price-tag';
-          priceSpan.textContent = `${stockPrice.toLocaleString()} cr`;
-
-          row.appendChild(left);
-          row.appendChild(priceSpan);
-          row.addEventListener('click', (event) => {
-            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-            selectedShipyardHullName = hull.name;
-            renderShipyardTab(planet);
-          });
-          listEl.appendChild(row);
-        }
-      }
+    listEl.innerHTML = '';
+    if (availShips.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'trade-empty-msg';
+      empty.textContent = 'No ships available at this location.';
+      listEl.appendChild(empty);
+      return;
     }
 
-    // Right column: Selected ship specs & Buy button
-    const detailEl = document.getElementById('shipyard-detail');
-    if (detailEl) {
-      detailEl.innerHTML = '';
-      const selectedHull = availShips.find((h) => h && h.name === selectedShipyardHullName);
-      if (!selectedHull) {
-        const empty = document.createElement('div');
-        empty.className = 'trade-empty-msg';
-        empty.textContent = 'Select a ship to view specifications.';
-        detailEl.appendChild(empty);
-        return;
+    for (let i = 0; i < availShips.length; i++) {
+      const hull = availShips[i];
+      const stockPrice = getHullStockPrice(hull);
+      const isExpanded = hull.name === selectedShipyardHullName;
+      const isCurrent = hull.name === currentHullName;
+
+      const itemWrap = document.createElement('div');
+      itemWrap.className = isExpanded ? 'shipyard-item expanded' : 'shipyard-item';
+      if (typeof itemWrap.setAttribute === 'function') itemWrap.setAttribute('data-hull-item', hull.name);
+
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = isExpanded ? 'shipyard-row selected' : 'shipyard-row';
+      if (typeof row.setAttribute === 'function') {
+        row.setAttribute('data-hull-name', hull.name);
+        row.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
       }
 
-      const stock = getHullStockStats(selectedHull);
-      const netCost = stock.stockPrice - tradeIn;
-      const newCargoCap = selectedHull.cargoCapacity != null ? Number(selectedHull.cargoCapacity) : 0;
-      const cargoOverflow = currentCargoMass > newCargoCap;
-      const canAfford = credits >= netCost;
-      const isCurrent = selectedHull.name === currentHullName;
+      const left = document.createElement('div');
+      left.className = 'shipyard-row-left';
 
-      // Hero card
-      const hero = document.createElement('div');
-      hero.className = 'shipyard-detail-hero';
+      const thumb = document.createElement('img');
+      thumb.className = 'shipyard-thumb';
+      thumb.src = hull.img || '';
+      thumb.alt = hull.name;
 
-      const heroImg = document.createElement('img');
-      heroImg.className = 'shipyard-hero-img';
-      heroImg.src = selectedHull.img || '';
-      heroImg.alt = selectedHull.name;
+      const info = document.createElement('div');
+      info.className = 'trade-row-info';
 
-      const heroMeta = document.createElement('div');
-      heroMeta.className = 'shipyard-hero-meta';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'trade-good-name';
+      nameEl.textContent = hull.name;
 
-      const heroName = document.createElement('div');
-      heroName.className = 'shipyard-hero-name';
-      heroName.textContent = selectedHull.name;
+      const meta = document.createElement('div');
+      meta.className = 'trade-good-meta';
+      const classSpan = document.createElement('span');
+      classSpan.textContent = hull.hullClass || 'Ship';
+      meta.appendChild(classSpan);
       if (isCurrent) {
-        const badge = document.createElement('span');
-        badge.className = 'shipyard-current-badge';
-        badge.textContent = 'Current Hull';
-        heroName.appendChild(badge);
+        const curBadge = document.createElement('span');
+        curBadge.className = 'shipyard-current-badge';
+        curBadge.textContent = 'Current';
+        meta.appendChild(curBadge);
       }
 
-      const heroClass = document.createElement('div');
-      heroClass.className = 'shipyard-hero-class';
-      heroClass.textContent = selectedHull.hullClass || 'Ship';
+      info.appendChild(nameEl);
+      info.appendChild(meta);
+      left.appendChild(thumb);
+      left.appendChild(info);
 
-      const heroSub = document.createElement('div');
-      heroSub.className = 'shipyard-hero-sub';
-      heroSub.textContent = `Hardpoints: ${formatHullHardpointsSummary(selectedHull)} • Engines: ${stock.engineCount}×`;
+      const right = document.createElement('div');
+      right.className = 'shipyard-row-right';
 
-      heroMeta.appendChild(heroName);
-      heroMeta.appendChild(heroClass);
-      heroMeta.appendChild(heroSub);
-      hero.appendChild(heroImg);
-      hero.appendChild(heroMeta);
-      detailEl.appendChild(hero);
+      const priceSpan = document.createElement('span');
+      priceSpan.className = 'trade-price-tag';
+      priceSpan.textContent = `${stockPrice.toLocaleString()} cr`;
 
-      // Stats grid
-      const grid = document.createElement('div');
-      grid.className = 'shipyard-stats-grid';
-      const addStat = (label, val, warn = false) => {
-        const cell = document.createElement('div');
-        cell.className = 'shipyard-stat-cell';
-        const l = document.createElement('span');
-        l.className = 'shipyard-stat-label';
-        l.textContent = label;
-        const v = document.createElement('span');
-        v.className = warn ? 'shipyard-stat-val warn' : 'shipyard-stat-val';
-        v.textContent = val;
-        cell.appendChild(l);
-        cell.appendChild(v);
-        grid.appendChild(cell);
-      };
+      const chevron = document.createElement('span');
+      chevron.className = 'shipyard-chevron';
+      chevron.textContent = isExpanded ? '▾' : '▸';
 
-      addStat('Hull / Stock Mass', `${selectedHull.mass.toLocaleString()} / ${Math.round(stock.totalMass).toLocaleString()} kg`);
-      addStat('Cargo Capacity', `${newCargoCap.toLocaleString()} kg`, cargoOverflow);
-      addStat('Armor / Shields', `${selectedHull.armor != null ? selectedHull.armor : 10} / ${stock.maxShield} kJ`);
-      addStat('Speed / Accel', `${Math.round(stock.maxSpeed)} px/s • ${stock.accel.toFixed(1)}`);
-      addStat('Power Gen / Cap', `${stock.energyGeneration} W / ${Math.round(stock.maxEnergy / 1000)} kJ`);
-      addStat('Jump Capability', stock.hasJumpDrive ? `Yes (${stock.maxJumpFuel} fuel)` : 'No Jump Drive');
-      detailEl.appendChild(grid);
+      right.appendChild(priceSpan);
+      right.appendChild(chevron);
 
-      // Stock outfits summary
-      const stockBox = document.createElement('div');
-      stockBox.className = 'shipyard-stock-outfits';
-      const stockParts = [];
-      if (stock.engine) {
-        stockParts.push(`${stock.engineCount}× ${getEngineDisplayName(stock.engine)}`);
-      }
-      const wCounts = new Map();
-      for (let i = 0; i < stock.weapons.length; i++) {
-        const wName = stock.weapons[i] && stock.weapons[i].weapon ? stock.weapons[i].weapon.name : null;
-        if (wName) wCounts.set(wName, (wCounts.get(wName) || 0) + 1);
-      }
-      for (const [wName, cnt] of wCounts.entries()) {
-        stockParts.push(`${cnt}× ${wName}`);
-      }
-      for (let i = 0; i < OUTFIT_DISPLAY_ORDER.length; i++) {
-        const id = OUTFIT_DISPLAY_ORDER[i];
-        const qty = Number(stock.outfits[id]) || 0;
-        const spec = getOutfitByIdLocal(id);
-        if (spec && qty > 0) {
-          stockParts.push(qty > 1 ? `${qty}× ${spec.name}` : spec.name);
-        }
-      }
-      const strongLbl = document.createElement('strong');
-      strongLbl.textContent = 'Stock Loadout: ';
-      stockBox.appendChild(strongLbl);
-      const stockText = document.createElement('span');
-      stockText.textContent = stockParts.join(', ');
-      stockBox.appendChild(stockText);
-      detailEl.appendChild(stockBox);
-
-      // Pricing & Trade-in box
-      const pricingBox = document.createElement('div');
-      pricingBox.className = 'shipyard-pricing-box';
-
-      const addPriceLine = (label, valueText, isTotal = false, valueClass = '') => {
-        const line = document.createElement('div');
-        line.className = isTotal ? 'shipyard-price-line total' : 'shipyard-price-line';
-        const l = document.createElement('span');
-        l.textContent = label;
-        const v = document.createElement('span');
-        if (valueClass) v.className = valueClass;
-        v.textContent = valueText;
-        line.appendChild(l);
-        line.appendChild(v);
-        pricingBox.appendChild(line);
-      };
-
-      addPriceLine(`${selectedHull.name} (Stock)`, `${stock.stockPrice.toLocaleString()} cr`);
-      addPriceLine(`Trade-In (${currentHullName || 'Current Ship'})`, `-${tradeIn.toLocaleString()} cr`, false, 'profit-pos');
-      if (netCost >= 0) {
-        addPriceLine('Net Cost', `${netCost.toLocaleString()} cr`, true, canAfford ? 'trade-price-tag' : 'profit-neg');
-      } else {
-        addPriceLine('Net Credit Refund', `+${Math.abs(netCost).toLocaleString()} cr`, true, 'profit-pos');
-      }
-      detailEl.appendChild(pricingBox);
-
-      // Buy bar
-      const buyBar = document.createElement('div');
-      buyBar.className = 'shipyard-buy-bar';
-
-      const warnEl = document.createElement('span');
-      warnEl.className = 'shipyard-buy-warning';
-      if (cargoOverflow) {
-        warnEl.textContent = `Cargo (${Math.round(currentCargoMass)} kg) exceeds ${newCargoCap} kg hold.`;
-      } else if (!canAfford) {
-        warnEl.textContent = `Need ${(netCost - credits).toLocaleString()} more credits.`;
-      } else {
-        warnEl.textContent = '';
-      }
-
-      const buyBtn = document.createElement('button');
-      buyBtn.id = 'shipyard-buy-btn';
-      buyBtn.type = 'button';
-      buyBtn.className = 'btn-buy-ship';
-      buyBtn.textContent = `Buy ${selectedHull.name}`;
-      buyBtn.disabled = cargoOverflow || !canAfford;
-      buyBtn.addEventListener('click', (event) => {
+      row.appendChild(left);
+      row.appendChild(right);
+      row.addEventListener('click', (event) => {
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-        buyShip(planet, selectedHull.name);
+        selectedShipyardHullName = (selectedShipyardHullName === hull.name) ? null : hull.name;
+        renderShipyardTab(planet);
       });
+      itemWrap.appendChild(row);
 
-      buyBar.appendChild(warnEl);
-      buyBar.appendChild(buyBtn);
-      detailEl.appendChild(buyBar);
+      if (isExpanded) {
+        const detailPanel = document.createElement('div');
+        detailPanel.className = 'shipyard-expanded-panel';
+        if (typeof detailPanel.setAttribute === 'function') {
+          detailPanel.setAttribute('data-shipyard-detail-for', hull.name);
+        }
+
+        const stock = getHullStockStats(hull);
+        const netCost = stock.stockPrice - tradeIn;
+        const newCargoCap = hull.cargoCapacity != null ? Number(hull.cargoCapacity) : 0;
+        const cargoOverflow = currentCargoMass > newCargoCap;
+        const canAfford = credits >= netCost;
+
+        // Hero card
+        const hero = document.createElement('div');
+        hero.className = 'shipyard-detail-hero';
+
+        const heroImg = document.createElement('img');
+        heroImg.className = 'shipyard-hero-img';
+        heroImg.src = hull.img || '';
+        heroImg.alt = hull.name;
+
+        const heroMeta = document.createElement('div');
+        heroMeta.className = 'shipyard-hero-meta';
+
+        const heroName = document.createElement('div');
+        heroName.className = 'shipyard-hero-name';
+        heroName.textContent = hull.name;
+        if (isCurrent) {
+          const badge = document.createElement('span');
+          badge.className = 'shipyard-current-badge';
+          badge.textContent = 'Current Hull';
+          heroName.appendChild(badge);
+        }
+
+        const heroClass = document.createElement('div');
+        heroClass.className = 'shipyard-hero-class';
+        heroClass.textContent = hull.hullClass || 'Ship';
+
+        const heroSub = document.createElement('div');
+        heroSub.className = 'shipyard-hero-sub';
+        heroSub.textContent = `Hardpoints: ${formatHullHardpointsSummary(hull)} • Engines: ${stock.engineCount}×`;
+
+        heroMeta.appendChild(heroName);
+        heroMeta.appendChild(heroClass);
+        heroMeta.appendChild(heroSub);
+        hero.appendChild(heroImg);
+        hero.appendChild(heroMeta);
+        detailPanel.appendChild(hero);
+
+        // Stats grid
+        const grid = document.createElement('div');
+        grid.className = 'shipyard-stats-grid';
+        const addStat = (label, val, warn = false) => {
+          const cell = document.createElement('div');
+          cell.className = 'shipyard-stat-cell';
+          const l = document.createElement('span');
+          l.className = 'shipyard-stat-label';
+          l.textContent = label;
+          const v = document.createElement('span');
+          v.className = warn ? 'shipyard-stat-val warn' : 'shipyard-stat-val';
+          v.textContent = val;
+          cell.appendChild(l);
+          cell.appendChild(v);
+          grid.appendChild(cell);
+        };
+
+        addStat('Hull / Stock Mass', `${hull.mass.toLocaleString()} / ${Math.round(stock.totalMass).toLocaleString()} kg`);
+        addStat('Cargo Capacity', `${newCargoCap.toLocaleString()} kg`, cargoOverflow);
+        addStat('Armor / Shields', `${hull.armor != null ? hull.armor : 10} / ${stock.maxShield} kJ`);
+        addStat('Speed / Accel', `${Math.round(stock.maxSpeed)} px/s • ${stock.accel.toFixed(1)}`);
+        addStat('Power Gen / Cap', `${stock.energyGeneration} W / ${Math.round(stock.maxEnergy / 1000)} kJ`);
+        addStat('Jump Capability', stock.hasJumpDrive ? `Yes (${stock.maxJumpFuel} fuel)` : 'No Jump Drive');
+        detailPanel.appendChild(grid);
+
+        // Stock outfits summary
+        const stockBox = document.createElement('div');
+        stockBox.className = 'shipyard-stock-outfits';
+        const stockParts = [];
+        if (stock.engine) {
+          stockParts.push(`${stock.engineCount}× ${getEngineDisplayName(stock.engine)}`);
+        }
+        const wCounts = new Map();
+        for (let wi = 0; wi < stock.weapons.length; wi++) {
+          const wName = stock.weapons[wi] && stock.weapons[wi].weapon ? stock.weapons[wi].weapon.name : null;
+          if (wName) wCounts.set(wName, (wCounts.get(wName) || 0) + 1);
+        }
+        for (const [wName, cnt] of wCounts.entries()) {
+          stockParts.push(`${cnt}× ${wName}`);
+        }
+        for (let oi = 0; oi < OUTFIT_DISPLAY_ORDER.length; oi++) {
+          const id = OUTFIT_DISPLAY_ORDER[oi];
+          const qty = Number(stock.outfits[id]) || 0;
+          const spec = getOutfitByIdLocal(id);
+          if (spec && qty > 0) {
+            stockParts.push(qty > 1 ? `${qty}× ${spec.name}` : spec.name);
+          }
+        }
+        const strongLbl = document.createElement('strong');
+        strongLbl.textContent = 'Stock Loadout: ';
+        stockBox.appendChild(strongLbl);
+        const stockText = document.createElement('span');
+        stockText.textContent = stockParts.join(', ');
+        stockBox.appendChild(stockText);
+        detailPanel.appendChild(stockBox);
+
+        // Pricing & Trade-in box
+        const pricingBox = document.createElement('div');
+        pricingBox.className = 'shipyard-pricing-box';
+
+        const addPriceLine = (label, valueText, isTotal = false, valueClass = '') => {
+          const line = document.createElement('div');
+          line.className = isTotal ? 'shipyard-price-line total' : 'shipyard-price-line';
+          const l = document.createElement('span');
+          l.textContent = label;
+          const v = document.createElement('span');
+          if (valueClass) v.className = valueClass;
+          v.textContent = valueText;
+          line.appendChild(l);
+          line.appendChild(v);
+          pricingBox.appendChild(line);
+        };
+
+        addPriceLine(`${hull.name} (Stock)`, `${stock.stockPrice.toLocaleString()} cr`);
+        addPriceLine(`Trade-In (${currentHullName || 'Current Ship'})`, `-${tradeIn.toLocaleString()} cr`, false, 'profit-pos');
+        if (netCost >= 0) {
+          addPriceLine('Net Cost', `${netCost.toLocaleString()} cr`, true, canAfford ? 'trade-price-tag' : 'profit-neg');
+        } else {
+          addPriceLine('Net Credit Refund', `+${Math.abs(netCost).toLocaleString()} cr`, true, 'profit-pos');
+        }
+        detailPanel.appendChild(pricingBox);
+
+        // Buy bar
+        const buyBar = document.createElement('div');
+        buyBar.className = 'shipyard-buy-bar';
+
+        const warnEl = document.createElement('span');
+        warnEl.className = 'shipyard-buy-warning';
+        if (cargoOverflow) {
+          warnEl.textContent = `Cargo (${Math.round(currentCargoMass)} kg) exceeds ${newCargoCap} kg hold.`;
+        } else if (!canAfford) {
+          warnEl.textContent = `Need ${(netCost - credits).toLocaleString()} more credits.`;
+        } else {
+          warnEl.textContent = '';
+        }
+
+        const buyBtn = document.createElement('button');
+        buyBtn.id = 'shipyard-buy-btn';
+        buyBtn.type = 'button';
+        buyBtn.className = 'btn-buy-ship';
+        buyBtn.textContent = `Buy ${hull.name}`;
+        buyBtn.disabled = cargoOverflow || !canAfford;
+        buyBtn.addEventListener('click', (event) => {
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+          buyShip(planet, hull.name);
+        });
+
+        buyBar.appendChild(warnEl);
+        buyBar.appendChild(buyBtn);
+        detailPanel.appendChild(buyBar);
+        itemWrap.appendChild(detailPanel);
+      }
+
+      listEl.appendChild(itemWrap);
     }
   }
 
