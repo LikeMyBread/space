@@ -1912,21 +1912,24 @@
 
     .pause-tabs {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       width: 100%;
     }
 
     .pause-tab-btn {
-      flex: 1;
+      flex: 1 1 115px;
+      min-width: 100px;
       background: #060d17;
       color: #94a3b8;
       border: 1px solid #1a2942;
       border-radius: 6px;
-      padding: 7px 14px;
+      padding: 7px 12px;
       font-size: 13px;
       font-weight: 600;
       letter-spacing: 0.06em;
       text-transform: uppercase;
+      white-space: nowrap;
       cursor: pointer;
       transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     }
@@ -1945,10 +1948,13 @@
 
     .pause-tab-panel {
       width: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 8px;
+      overflow-y: auto;
     }
 
     .pause-tab-panel.hidden {
@@ -2223,6 +2229,7 @@
       width: 100%;
       max-height: 365px;
       overflow: auto;
+      -webkit-overflow-scrolling: touch;
       background: #060d17;
       border: 1px solid #142238;
       border-radius: 8px;
@@ -2231,6 +2238,7 @@
 
     .diplomacy-table {
       width: 100%;
+      min-width: 822px;
       border-collapse: collapse;
       table-layout: fixed;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -2243,6 +2251,12 @@
       padding: 5px 4px;
       text-align: center;
       vertical-align: middle;
+    }
+
+    .diplomacy-table thead th:not(.diplomacy-corner),
+    .diplomacy-table td {
+      min-width: 76px;
+      width: 76px;
     }
 
     .diplomacy-table thead th {
@@ -2259,6 +2273,7 @@
 
     .diplomacy-table th.diplomacy-corner {
       width: 138px;
+      min-width: 138px;
       text-align: left;
       padding-left: 10px;
       color: #64748b;
@@ -2272,6 +2287,8 @@
       position: sticky;
       left: 0;
       z-index: 1;
+      width: 138px;
+      min-width: 138px;
       background: #0a1628;
       color: #e2e8f0;
       text-align: left;
@@ -2961,11 +2978,13 @@
         height: 98px;
       }
 
-      .planet-tabs {
+      .planet-tabs,
+      .pause-tabs {
         gap: 6px;
       }
 
-      .planet-tab-btn {
+      .planet-tab-btn,
+      .pause-tab-btn {
         flex: 1 1 calc(50% - 6px);
         min-width: 96px;
         padding: 6px 8px;

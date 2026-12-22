@@ -14,7 +14,16 @@ assert(html.includes('id="diplomacy-table"'), 'index.html must include #diplomac
 assert(!html.includes('diplomacy-header-row'), 'index.html must not include diplomacy-header-row');
 assert(!html.includes('pause-modal-subtitle'), 'index.html must not include pause-modal-subtitle');
 assert(html.includes('./data/diplomacy.js'), 'index.html must load ./data/diplomacy.js');
-console.log('✓ index.html contains Diplomacy tab button, panel, table, and script tag');
+const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+const pauseTabsCss = styleBlock.match(/\.pause-tabs\s*\{[^}]*\}/);
+assert(pauseTabsCss && pauseTabsCss[0].includes('flex-wrap: wrap'), '.pause-tabs must wrap onto multiple lines when needed');
+const diplomacyTableCss = styleBlock.match(/\.diplomacy-table\s*\{[^}]*\}/);
+assert(diplomacyTableCss && diplomacyTableCss[0].includes('min-width:'), '.diplomacy-table must enforce a minimum width for horizontal scrolling');
+const diplomacyColsCss = styleBlock.match(/\.diplomacy-table\s+thead\s+th:not\(\.diplomacy-corner\)[\s\S]*?\{[^}]*\}/);
+assert(diplomacyColsCss && diplomacyColsCss[0].includes('min-width:'), 'Diplomacy data columns must define minimum widths');
+const diplomacyRowHeaderCss = styleBlock.match(/\.diplomacy-table\s+tbody\s+th\.diplomacy-row-header\s*\{[^}]*\}/);
+assert(diplomacyRowHeaderCss && diplomacyRowHeaderCss[0].includes('min-width:'), 'Diplomacy row header column must define a minimum width');
+console.log('✓ index.html contains Diplomacy tab button, panel, table, wrapping pause tabs, and minimum column widths');
 
 // 2. Load all data modules into globalThis
 const constantsMod = require('../data/constants.js');
