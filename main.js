@@ -1349,9 +1349,38 @@ function getGalacticPriceRatingLocal(goodOrId, price) {
   return { tier: 'medium', label: 'Medium', ratio };
 }
 
+function getShipDryMass(ship) {
+  if (!ship || !ship.data || !ship.data.hull) return 0;
+  const hull = ship.data.hull;
+  const engine = ship.data.engine;
+  const mounts = getEngineMounts(hull);
+  const engineCount = mounts.length || 1;
+  const engineMass = engine && engine.mass != null ? (Number(engine.mass) || 0) * engineCount : 0;
+  return (
+    (Number(hull.mass) || 0) +
+    engineMass +
+    getShipOutfitsMass(ship) +
+    getShipWeaponsMass(ship)
+  );
+}
+
+function getShipMassLimit(ship) {
+  if (!ship || !ship.data || !ship.data.hull) return 0;
+  const hull = ship.data.hull;
+  if (hull.massLimit != null) return Number(hull.massLimit) || 0;
+  if (hull.cargoCapacity != null) return getShipDryMass(ship) + (Number(hull.cargoCapacity) || 0);
+  return 0;
+}
+
 function getShipCargoCapacity(ship) {
   if (!ship || !ship.data || !ship.data.hull) return 0;
-  return ship.data.hull.cargoCapacity != null ? ship.data.hull.cargoCapacity : 0;
+  const massLimit = getShipMassLimit(ship);
+  return Math.max(0, massLimit - getShipDryMass(ship));
+}
+
+function getShipAvailableMass(ship) {
+  if (!ship || !ship.data || !ship.data.hull) return 0;
+  return Math.max(0, getShipMassLimit(ship) - getShipTotalMass(ship));
 }
 
 function getShipCargoMass(ship) {
@@ -1459,6 +1488,7 @@ function recalculateShipPhysics(ship) {
   ship.data.shieldRegenRate = outfitStats.shieldRegenRate;
   ship.data.shieldEnergyCost = outfitStats.shieldEnergyCost;
 
+  ship.data.massLimit = getShipMassLimit(ship);
   ship.data.cargoCapacity = getShipCargoCapacity(ship);
   ship.data.cargoMass = cargoMass;
   ship.data.totalMass = totalMass;
@@ -2120,7 +2150,10 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
   const engineReverse = engineReverseSprites.length > 0 ? createEngineReverseProxy(shipObj, engineReverseSprites) : null;
 
   const baseArmor = (hull && hull.armor != null) ? hull.armor : 10;
-  const hullCargoCap = (hull && hull.cargoCapacity != null) ? hull.cargoCapacity : 0;
+  const hullMassLimit = (hull && hull.massLimit != null)
+    ? Number(hull.massLimit)
+    : (totalMass + ((hull && hull.cargoCapacity != null) ? Number(hull.cargoCapacity) : 0));
+  const hullCargoCap = Math.max(0, hullMassLimit - totalMass);
   const isMerchant = isMerchantHull(hull);
   const initialCredits = isMerchant
     ? Math.max(STARTING_CREDITS, Math.round(hullCargoCap * 3 + 2000))
@@ -2166,6 +2199,7 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     plunderTarget: null,
     repairTarget: null,
     cargo: {},
+    massLimit: hullMassLimit,
     cargoCapacity: hullCargoCap,
     cargoMass: 0,
     totalMass,
@@ -5002,7 +5036,9 @@ function setup() {
     const credits = Number(stateObj.credits) || 0;
     const fuelReserve = (stateObj.hasJumpDrive && originPlanetData.settled) ? DEFAULT_FUEL_PRICE * 2 : 0;
     const budget = Math.max(0, credits - fuelReserve);
-    const cargoCap = Number(stateObj.cargoCapacity) || (stateObj.hull && stateObj.hull.cargoCapacity) || 0;
+    const cargoCap = stateObj.cargoCapacity != null
+      ? Number(stateObj.cargoCapacity) || 0
+      : (stateObj.hull && getHullStockStats(stateObj.hull) ? getHullStockStats(stateObj.hull).cargoCapacity : 0);
     const usedMass = getCargoMassFromMap(stateObj.cargo);
     const freeMass = Math.max(0, cargoCap - usedMass);
     if (budget <= 0 || freeMass <= 0) return null;
@@ -5409,7 +5445,7 @@ function setup() {
       credits: d.credits != null ? d.credits : STARTING_CREDITS,
       boardingProtectedCredits: d.boardingProtectedCredits != null ? d.boardingProtectedCredits : null,
       cargo: cloneCargoMap(d.cargo),
-      cargoCapacity: d.cargoCapacity != null ? d.cargoCapacity : (hull && hull.cargoCapacity) || 0,
+      cargoCapacity: getShipCargoCapacity(ship),
       cargoMass: getCargoMassFromMap(d.cargo),
       hasJumpDrive: !!d.hasJumpDrive,
       jumpFuel: d.jumpFuel != null ? d.jumpFuel : 0,
@@ -5867,7 +5903,15 @@ function setup() {
       destroyed: false,
     };
 
-    const ship = {
+      const weaponsMassForRec = weapons.reduce((sum, s) => sum + ((s && s.weapon && s.weapon.mass != null) ? Number(s.weapon.mass) : 0), 0);
+      const engCountForRec = hull ? Math.max(1, getEngineMounts(hull).length) : 1;
+      const engMassForRec = engine && engine.mass != null ? Number(engine.mass) * engCountForRec : 0;
+      const dryMassForRec = (hull ? Number(hull.mass) || 0 : 0) + engMassForRec + outfitStats.mass + weaponsMassForRec;
+      const computedRecCargoCap = (hull && hull.massLimit != null)
+        ? Math.max(0, Number(hull.massLimit) - dryMassForRec)
+        : (record.cargoCapacity != null ? Number(record.cargoCapacity) : 0);
+
+      const ship = {
       sprite,
       data: {
         id: record.id,
@@ -5882,7 +5926,8 @@ function setup() {
         credits: record.credits != null ? record.credits : STARTING_CREDITS,
         boardingProtectedCredits: record.boardingProtectedCredits != null ? record.boardingProtectedCredits : null,
         cargo: cloneCargoMap(record.cargo),
-        cargoCapacity: record.cargoCapacity != null ? record.cargoCapacity : (hull && hull.cargoCapacity) || 0,
+        massLimit: (hull && hull.massLimit != null) ? Number(hull.massLimit) : (dryMassForRec + computedRecCargoCap),
+        cargoCapacity: computedRecCargoCap,
         cargoMass: getCargoMassFromMap(record.cargo),
         hasJumpDrive: outfitStats.hasJumpDrive,
         jumpFuel: record.jumpFuel != null ? record.jumpFuel : outfitStats.maxJumpFuel,
@@ -7270,7 +7315,8 @@ function setup() {
         weaponId: getWeaponCanonicalId(slot.weapon),
         hardpointIndex: hps.indexOf(slot.hardpoint),
       }));
-      const cargoCap = hull.cargoCapacity != null ? hull.cargoCapacity : 0;
+      const stockStats = getHullStockStats(hull);
+      const cargoCap = stockStats ? stockStats.cargoCapacity : 0;
       const credits = Math.max(STARTING_CREDITS, Math.round(cargoCap * 3 + 2500));
 
       const angle = Math.random() * Math.PI * 2;
@@ -9928,6 +9974,10 @@ function setup() {
     const enginesPrice = engine ? (Number(engine.price) || 0) * engineCount : 0;
     const totalThrust = engine ? (Number(engine.thrust) || 0) * engineCount : 0;
     const totalMass = (Number(hull.mass) || 0) + enginesMass + outfitStats.mass + weaponsMass;
+    const massLimit = hull.massLimit != null
+      ? Number(hull.massLimit)
+      : (totalMass + (hull.cargoCapacity != null ? Number(hull.cargoCapacity) : 0));
+    const cargoCapacity = Math.max(0, massLimit - totalMass);
     const accel = totalMass > 0 ? (totalThrust * 1000) / totalMass : 0;
     const maxSpeed = accel * ACCEL_LIMIT;
     const stockPrice = Math.round((Number(hull.price) || 0) + enginesPrice + outfitsPrice + weaponsPrice);
@@ -9941,6 +9991,8 @@ function setup() {
       outfitStats,
       totalThrust,
       totalMass,
+      massLimit,
+      cargoCapacity,
       accel,
       maxSpeed,
       maxShield: outfitStats.maxShield,
@@ -10037,6 +10089,13 @@ function setup() {
       return { ok: false, reason: 'credits' };
     }
 
+    const addedMass = (Number(spec.mass) || 0) * qty;
+    const availableMass = getShipAvailableMass(playerShip);
+    if (addedMass > availableMass) {
+      showGameNotification(`Not enough mass capacity for ${spec.name} (needs ${Math.round(addedMass).toLocaleString()} kg, ${Math.round(availableMass).toLocaleString()} kg free).`);
+      return { ok: false, reason: 'mass_limit', requiredMass: addedMass, availableMass };
+    }
+
     playerShip.data.credits = credits - totalCost;
     playerShip.data.outfits[outfitId] = currentQty + qty;
     recalculateShipPhysics(playerShip);
@@ -10118,6 +10177,13 @@ function setup() {
       return { ok: false, reason: 'credits' };
     }
 
+    const addedMass = Number(weaponRef.mass) || 0;
+    const availableMass = getShipAvailableMass(playerShip);
+    if (addedMass > availableMass) {
+      showGameNotification(`Not enough mass capacity for ${entry.name} (needs ${Math.round(addedMass).toLocaleString()} kg, ${Math.round(availableMass).toLocaleString()} kg free).`);
+      return { ok: false, reason: 'mass_limit', requiredMass: addedMass, availableMass };
+    }
+
     playerShip.data.credits = credits - totalCost;
     if (!Array.isArray(playerShip.data.weapons)) {
       playerShip.data.weapons = [];
@@ -10193,6 +10259,15 @@ function setup() {
       return { ok: false, reason: 'credits', netCost: swap.netCost };
     }
 
+    const currentEngineMass = (playerShip.data.engine && playerShip.data.engine.mass != null) ? Number(playerShip.data.engine.mass) : 0;
+    const newEngineMass = newEngine.mass != null ? Number(newEngine.mass) : 0;
+    const massDelta = (newEngineMass - currentEngineMass) * swap.engineCount;
+    const availableMass = getShipAvailableMass(playerShip);
+    if (massDelta > 0 && massDelta > availableMass) {
+      showGameNotification(`Not enough mass capacity to install ${getEngineDisplayName(newEngine)} (needs +${Math.round(massDelta).toLocaleString()} kg, ${Math.round(availableMass).toLocaleString()} kg free).`);
+      return { ok: false, reason: 'mass_limit', requiredMass: massDelta, availableMass };
+    }
+
     playerShip.data.credits = credits - swap.netCost;
     playerShip.data.engine = newEngine;
     if (engineSelect) {
@@ -10217,14 +10292,14 @@ function setup() {
       return { ok: false, reason: 'unavailable' };
     }
 
+    const stock = getHullStockStats(hull);
     const currentCargoMass = getShipCargoMass(playerShip);
-    const newCargoCap = hull.cargoCapacity != null ? Number(hull.cargoCapacity) : 0;
+    const newCargoCap = stock ? stock.cargoCapacity : 0;
     if (currentCargoMass > newCargoCap) {
       showGameNotification(`Sell excess cargo first (${Math.round(currentCargoMass)} kg exceeds ${hull.name}'s ${newCargoCap} kg hold).`);
       return { ok: false, reason: 'cargo_overflow', currentCargoMass, cargoCapacity: newCargoCap };
     }
 
-    const stock = getHullStockStats(hull);
     const shipPrice = stock.stockPrice;
     const tradeIn = getShipTradeInValue(playerShip);
     const netCost = shipPrice - tradeIn;
@@ -10737,11 +10812,13 @@ function setup() {
             const actions = document.createElement('div');
             actions.className = 'trade-row-actions';
 
+            const addedMass = Number(spec.mass) || 0;
+            const overMass = !atMax && addedMass > getShipAvailableMass(playerShip);
             const buyBtn = document.createElement('button');
             buyBtn.type = 'button';
             buyBtn.className = 'trade-btn';
-            buyBtn.textContent = atMax ? 'Installed' : 'Buy';
-            buyBtn.disabled = atMax || credits < price;
+            buyBtn.textContent = atMax ? 'Installed' : (overMass ? 'Over Mass' : 'Buy');
+            buyBtn.disabled = atMax || overMass || credits < price;
             buyBtn.addEventListener('click', (event) => {
               if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
               buyOutfit(planet, spec.id, 1);
@@ -10801,6 +10878,8 @@ function setup() {
             const actions = document.createElement('div');
             actions.className = 'trade-row-actions';
 
+            const addedMass = Number(wRef.mass) || 0;
+            const overMass = addedMass > getShipAvailableMass(playerShip);
             const buyBtn = document.createElement('button');
             buyBtn.type = 'button';
             buyBtn.className = 'trade-btn';
@@ -10809,6 +10888,9 @@ function setup() {
               buyBtn.disabled = true;
             } else if (!openHp) {
               buyBtn.textContent = 'No Slot';
+              buyBtn.disabled = true;
+            } else if (overMass) {
+              buyBtn.textContent = 'Over Mass';
               buyBtn.disabled = true;
             } else {
               buyBtn.textContent = 'Buy';
@@ -10878,11 +10960,14 @@ function setup() {
             const actions = document.createElement('div');
             actions.className = 'trade-row-actions';
 
+            const curEngMass = (playerShip.data.engine && playerShip.data.engine.mass != null) ? Number(playerShip.data.engine.mass) : 0;
+            const engMassDelta = ((Number(eng.mass) || 0) - curEngMass) * swap.engineCount;
+            const overMass = !isCurrent && engMassDelta > 0 && engMassDelta > getShipAvailableMass(playerShip);
             const buyBtn = document.createElement('button');
             buyBtn.type = 'button';
             buyBtn.className = 'trade-btn';
-            buyBtn.textContent = isCurrent ? 'Installed' : 'Install';
-            buyBtn.disabled = isCurrent || credits < swap.netCost;
+            buyBtn.textContent = isCurrent ? 'Installed' : (overMass ? 'Over Mass' : 'Install');
+            buyBtn.disabled = isCurrent || overMass || credits < swap.netCost;
             buyBtn.addEventListener('click', (event) => {
               if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
               buyEngine(planet, eng.name);
@@ -11190,7 +11275,7 @@ function setup() {
 
         const stock = getHullStockStats(hull);
         const netCost = stock.stockPrice - tradeIn;
-        const newCargoCap = hull.cargoCapacity != null ? Number(hull.cargoCapacity) : 0;
+        const newCargoCap = stock.cargoCapacity;
         const cargoOverflow = currentCargoMass > newCargoCap;
         const canAfford = credits >= netCost;
 
@@ -11248,7 +11333,7 @@ function setup() {
           grid.appendChild(cell);
         };
 
-        addStat('Hull / Stock Mass', `${hull.mass.toLocaleString()} / ${Math.round(stock.totalMass).toLocaleString()} kg`);
+        addStat('Stock / Mass Limit', `${Math.round(stock.totalMass).toLocaleString()} / ${Math.round(stock.massLimit).toLocaleString()} kg`);
         addStat('Cargo Capacity', `${newCargoCap.toLocaleString()} kg`, cargoOverflow);
         addStat('Armor / Shields', `${hull.armor != null ? hull.armor : 10} / ${stock.maxShield} kJ`);
         addStat('Speed / Accel', `${Math.round(stock.maxSpeed)} px/s • ${stock.accel.toFixed(1)}`);
@@ -14026,6 +14111,9 @@ function setup() {
     window.buyEngine = buyEngine;
     window.buyShip = buyShip;
     window.getShipCargoMass = getShipCargoMass;
+    window.getShipDryMass = getShipDryMass;
+    window.getShipMassLimit = getShipMassLimit;
+    window.getShipAvailableMass = getShipAvailableMass;
     window.getShipCargoCapacity = getShipCargoCapacity;
     window.getShipCargoEntries = getShipCargoEntries;
     window.getShipTotalMass = getShipTotalMass;

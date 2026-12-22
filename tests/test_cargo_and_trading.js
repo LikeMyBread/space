@@ -27,6 +27,7 @@ const keybindingsMod = require('../data/keybindings.js');
 const hullsMod = require('../data/hulls.js');
 const enginesMod = require('../data/engines.js');
 const weaponsMod = require('../data/weapons.js');
+const outfitsMod = require('../data/outfits.js');
 const goodsMod = require('../data/goods.js');
 const planetsMod = require('../data/planets.js');
 const systemsMod = require('../data/systems.js');
@@ -38,13 +39,14 @@ Object.assign(globalThis, keybindingsMod);
 Object.assign(globalThis, hullsMod);
 Object.assign(globalThis, enginesMod);
 Object.assign(globalThis, weaponsMod);
+Object.assign(globalThis, outfitsMod);
 Object.assign(globalThis, goodsMod);
 Object.assign(globalThis, planetsMod);
 Object.assign(globalThis, systemsMod);
 Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, assetsMod);
 
-const expectedCargoLimits = {
+const expectedStockCargoLimits = {
   Shuttle: 1500,
   Protogon: 2000,
   Delta: 200,
@@ -57,16 +59,26 @@ const expectedCargoLimits = {
   Boat: 13000,
 };
 
-for (const [hullName, expectedLimit] of Object.entries(expectedCargoLimits)) {
+const stdEngine = enginesMod.ENGINES_DATA[0];
+for (const [hullName, expectedStockCargo] of Object.entries(expectedStockCargoLimits)) {
   const hull = hullsMod.HULLS_DATA.find((h) => h.name === hullName);
   assert(hull, `Hull ${hullName} must exist`);
+  assert.strictEqual(hull.cargoCapacity, undefined, `Hull ${hullName} should replace static cargoCapacity with massLimit`);
+  const engCount = (hull.engine_mounts || [hull.engine_mount]).length;
+  const engMass = stdEngine.mass * engCount;
+  const outfitsMass = outfitsMod.computeOutfitsStats(hull.defaultOutfits).mass;
+  const weaponsMass = (hull.hardpoints || []).reduce(
+    (sum, hp) => sum + (hp.allowsTurret ? weaponsMod.WEAPONS_DATA.light_blaster_turret.mass : weaponsMod.WEAPONS_DATA.light_blaster.mass),
+    0
+  );
+  const expectedMassLimit = hull.mass + engMass + outfitsMass + weaponsMass + expectedStockCargo;
   assert.strictEqual(
-    hull.cargoCapacity,
-    expectedLimit,
-    `Hull ${hullName} cargoCapacity must be ${expectedLimit} kg (got ${hull.cargoCapacity})`
+    hull.massLimit,
+    expectedMassLimit,
+    `Hull ${hullName} massLimit must equal stock dry mass + ${expectedStockCargo} kg (${expectedMassLimit} kg, got ${hull.massLimit})`
   );
 }
-console.log('✓ All 10 hulls have exact specified cargo mass limits');
+console.log('✓ All 10 hulls define exact massLimit (replacing static cargoCapacity) matching default loadout + cargo capacity');
 
 // 3. Verify settled trait, fuel prices, and planet markets
 assert(goodsMod.GOODS_DATA.length >= 5, 'GOODS_DATA must define multiple tradable commodities');
@@ -336,13 +348,29 @@ assert.strictEqual(playerShip.data.credits, constantsMod.STARTING_CREDITS, 'Play
 assert(statusCreditsEl.textContent.includes('2,000'), `Ship readout must show credit balance (got "${statusCreditsEl.textContent}")`);
 assert(statusCargoListEl.getAllText().includes('Empty'), 'Empty cargo manifest must display Empty');
 
-// Switch player hull to Shuttle (1500 kg cargo) so we can test large cargo & mass physics clearly
+// Switch player hull to Shuttle + Standard Thruster (1500 kg stock cargo) so we can test cargo & mass physics deterministically
 const bodySelect = document.getElementById('body-select');
 bodySelect.value = 'Shuttle';
 if (bodySelect._listeners['change']) {
   for (const fn of bodySelect._listeners['change']) fn({ target: bodySelect });
 }
-assert.strictEqual(global.window.getShipCargoCapacity(playerShip), 1500, 'Shuttle cargo capacity must be 1500 kg');
+const engineSelect = document.getElementById('engine-select');
+engineSelect.value = 'thruster';
+if (engineSelect._listeners['change']) {
+  for (const fn of engineSelect._listeners['change']) fn({ target: engineSelect });
+}
+assert.strictEqual(global.window.getShipCargoCapacity(playerShip), 1500, 'Stock Shuttle cargo capacity must be 1500 kg');
+// Verify lighter Turbo Thruster dynamically increases Shuttle cargo capacity (+300 kg -> 1800 kg)
+engineSelect.value = 'turbo_thruster';
+if (engineSelect._listeners['change']) {
+  for (const fn of engineSelect._listeners['change']) fn({ target: engineSelect });
+}
+assert.strictEqual(global.window.getShipCargoCapacity(playerShip), 1800, 'Shuttle with lighter Turbo Thruster must have 1800 kg cargo capacity');
+engineSelect.value = 'thruster';
+if (engineSelect._listeners['change']) {
+  for (const fn of engineSelect._listeners['change']) fn({ target: engineSelect });
+}
+assert.strictEqual(global.window.getShipCargoCapacity(playerShip), 1500, 'Switching back to Standard Thruster restores 1500 kg cargo capacity');
 const emptyMass = global.window.getShipTotalMass(playerShip);
 const emptyAccel = playerShip.data.accel;
 const emptyMaxSpeed = playerShip.data.maxSpeed;

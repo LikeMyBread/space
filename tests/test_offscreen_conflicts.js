@@ -227,6 +227,17 @@ function makeRecord(overrides = {}) {
   const hullHealth = overrides.hullHealth != null ? overrides.hullHealth : maxArmor;
   const isMerchant = ['Utility', 'Courier', 'Light Freighter', 'Light Shuttle'].includes(hull.hullClass);
 
+  const engine = enginesMod.ENGINES_DATA.find((e) => e.name === engineName) || enginesMod.ENGINES_DATA[0];
+  const engCount = (hull.engine_mounts || [hull.engine_mount]).length || 1;
+  const weaponsMass = weapons.reduce((sum, w) => {
+    const spec = weaponsMod.WEAPONS_DATA[w.weaponId] || weaponsMod.WEAPONS_DATA.light_blaster;
+    return sum + ((spec && spec.mass) || 0);
+  }, 0);
+  const outfitsMass = outfitsMod.computeOutfitsStats(outfits).mass;
+  const computedCargoCap = hull.massLimit != null
+    ? Math.max(0, hull.massLimit - (hull.mass + (engine.mass || 0) * engCount + outfitsMass + weaponsMass))
+    : (hull.cargoCapacity || 0);
+
   return {
     id: overrides.id || (90000 + Math.floor(Math.random() * 100000)),
     shipName: overrides.shipName || `Test-${hullName}`,
@@ -240,7 +251,7 @@ function makeRecord(overrides = {}) {
     credits: overrides.credits != null ? overrides.credits : 10000,
     boardingProtectedCredits: overrides.boardingProtectedCredits != null ? overrides.boardingProtectedCredits : null,
     cargo: overrides.cargo || {},
-    cargoCapacity: hull.cargoCapacity || 0,
+    cargoCapacity: computedCargoCap,
     cargoMass: 0,
     hasJumpDrive: outfitStats.hasJumpDrive,
     jumpFuel: overrides.jumpFuel != null ? overrides.jumpFuel : outfitStats.maxJumpFuel,

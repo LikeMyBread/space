@@ -292,7 +292,7 @@ assert.strictEqual(domMap.get('pause-ship-hull-class').textContent, initialHull.
 assert.strictEqual(domMap.get('pause-ship-speed').textContent, `${expectedInitialSpeed} px/s`);
 assert.strictEqual(domMap.get('pause-ship-accel').textContent, `${expectedInitialAccel} px/s²`);
 assert.strictEqual(domMap.get('pause-ship-total-mass').textContent, `${Math.round(expectedInitialMass).toLocaleString()} kg`);
-assert.strictEqual(domMap.get('pause-ship-cargo').textContent, `0 / ${Math.round(initialHull.cargoCapacity).toLocaleString()} kg`);
+assert.strictEqual(domMap.get('pause-ship-cargo').textContent, `0 / ${Math.round(global.window.getShipCargoCapacity(playerShip)).toLocaleString()} kg`);
 
 const outfitsListEl = domMap.get('pause-ship-outfits-list');
 assert(outfitsListEl.children.length >= 4, 'Installed outfits must include engine, weapon(s), reactor, shield generator, and navigation outfits');
@@ -401,7 +401,7 @@ assert.strictEqual(domMap.get('pause-ship-total-mass').textContent, `${Math.roun
 assert.strictEqual(domMap.get('pause-ship-speed').textContent, `${Math.round(playerShip.data.maxSpeed)} px/s`);
 assert.strictEqual(
   domMap.get('pause-ship-cargo').textContent,
-  `${Math.round(expectedCargoMass).toLocaleString()} / ${Math.round(playerShip.data.hull.cargoCapacity).toLocaleString()} kg`
+  `${Math.round(expectedCargoMass).toLocaleString()} / ${Math.round(global.window.getShipCargoCapacity(playerShip)).toLocaleString()} kg`
 );
 assert.strictEqual(cargoListEl.children.length, 1, 'Cargo list must render 1 row for carried commodity');
 assert.strictEqual(cargoListEl.children[0].children[0].children[0].textContent, sampleGood.name);

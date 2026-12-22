@@ -404,10 +404,11 @@ function dispatchKeyDown(code, key, keyCode) {
   assert.strictEqual(w.activePlanetTab, 'overview');
   console.log('✓ All 4 planet tabs (Overview, Trade, Outfitter, Shipyard) switch via clicks and hotkeys');
 
-  // 4. Test Outfitter: System Outfits (buy, sell, maxPerShip, physics update, credits check)
+  // 4. Test Outfitter: System Outfits (buy, sell, maxPerShip, dynamic massLimit/cargoCapacity, physics update, credits check)
   playerShip.data.credits = 50000;
   const startFuelCap = playerShip.data.maxJumpFuel;
   const startMass = w.getShipTotalMass(playerShip);
+  const startCargoCap = w.getShipCargoCapacity(playerShip);
   const startAccel = playerShip.data.accel;
   const fuelCellPrice = outfitsMod.OUTFITS_DATA.jump_fuel_cell.price;
 
@@ -416,6 +417,7 @@ function dispatchKeyDown(code, key, keyCode) {
   assert.strictEqual(playerShip.data.credits, 50000 - fuelCellPrice, 'Credits must decrease by outfit price');
   assert.strictEqual(playerShip.data.maxJumpFuel, startFuelCap + 1, 'maxJumpFuel must increase by 1');
   assert.strictEqual(w.getShipTotalMass(playerShip), startMass + 100, 'Total mass must increase by 100 kg');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), startCargoCap - 100, 'Cargo capacity must shrink by 100 kg when adding 100 kg outfit');
   assert(playerShip.data.accel < startAccel, 'Increased mass must reduce acceleration');
 
   // Jump Drive maxPerShip: 1
@@ -434,43 +436,52 @@ function dispatchKeyDown(code, key, keyCode) {
   assert.strictEqual(playerShip.data.credits, creditsBeforeSell + expectedCellRefund);
   assert.strictEqual(playerShip.data.maxJumpFuel, startFuelCap, 'maxJumpFuel restored after sell');
   assert.strictEqual(w.getShipTotalMass(playerShip), startMass, 'Total mass restored after sell');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), startCargoCap, 'Cargo capacity restored after sell');
 
   // Insufficient credits check
   playerShip.data.credits = 10;
   const brokeRes = w.buyOutfit(settledPlanet, 'medium_reactor', 1);
   assert.strictEqual(brokeRes.ok, false);
   assert.strictEqual(brokeRes.reason, 'credits');
-  console.log('✓ Outfitter system outfit buy/sell, maxPerShip, credits, and physics updates verified');
+  console.log('✓ Outfitter system outfit buy/sell, maxPerShip, dynamic cargo capacity, credits, and physics updates verified');
 
-  // 5. Test Outfitter: Weapons (sell, buy, hardpoint compatibility)
+  // 5. Test Outfitter: Weapons (sell, buy, hardpoint compatibility, dynamic massLimit cargo capacity)
   playerShip.data.credits = 100000;
-  // Ensure player starts on Anvil (1 Light fixed hardpoint)
+  // Ensure player starts on Anvil (1 Light fixed hardpoint, 200 kg stock cargo capacity)
   const anvilBuy = w.buyShip(settledPlanet, 'Anvil');
   assert.strictEqual(anvilBuy.ok, true, 'Switching to Anvil via Shipyard should succeed');
   assert.strictEqual(playerShip.data.hull.name, 'Anvil');
   assert.strictEqual(playerShip.data.weapons.length, 1, 'Anvil starts with 1 Light Blaster');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), 200, 'Stock Anvil cargo capacity = massLimit - stock dry mass = 200 kg');
+
+  // Mass limit enforcement: buying 600 kg Medium Reactor on Anvil with only 200 kg free fails with mass_limit
+  const overMassOutfit = w.buyOutfit(settledPlanet, 'medium_reactor', 1);
+  assert.strictEqual(overMassOutfit.ok, false, 'Buying 600 kg outfit on Anvil with 200 kg free must fail');
+  assert.strictEqual(overMassOutfit.reason, 'mass_limit');
 
   // Trying to buy another weapon when hardpoint is full fails with no_hardpoint
   const fullHpRes = w.buyWeapon(settledPlanet, 'light_blaster');
   assert.strictEqual(fullHpRes.ok, false);
   assert.strictEqual(fullHpRes.reason, 'no_hardpoint');
 
-  // Trying to buy turret on fixed-only Anvil fails with incompatible_hardpoint
+  // Selling 50 kg Light Blaster frees +50 kg cargo capacity (200 -> 250 kg)
   const sellBlasterRes = w.sellWeapon(settledPlanet, 'light_blaster');
   assert.strictEqual(sellBlasterRes.ok, true, 'Selling Light Blaster should succeed');
   assert.strictEqual(playerShip.data.weapons.length, 0, 'Weapon slot must be empty after sell');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), 250, 'Removing 50 kg weapon must expand cargo capacity by +50 kg');
 
   const turretOnAnvil = w.buyWeapon(settledPlanet, 'light_blaster_turret');
   assert.strictEqual(turretOnAnvil.ok, false, 'Turret cannot mount on fixed-only Light hardpoint');
   assert.strictEqual(turretOnAnvil.reason, 'incompatible_hardpoint');
 
-  // Re-buy Light Blaster on open hardpoint
+  // Re-buy Light Blaster on open hardpoint -> cargo capacity returns to 200 kg
   const rebuyBlaster = w.buyWeapon(settledPlanet, 'light_blaster');
   assert.strictEqual(rebuyBlaster.ok, true, 'Re-buying Light Blaster on open hardpoint should succeed');
   assert.strictEqual(playerShip.data.weapons.length, 1);
-  console.log('✓ Outfitter weapon buy/sell and hardpoint compatibility verified');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), 200, 'Re-mounting 50 kg weapon returns cargo capacity to 200 kg');
+  console.log('✓ Outfitter weapon buy/sell, hardpoint compatibility, and massLimit enforcement verified');
 
-  // 6. Test Outfitter: Engine swapping
+  // 6. Test Outfitter: Engine swapping (lighter Turbo Thruster adds +300 kg cargo capacity; heavier Standard Thruster blocked if cargo occupies it)
   playerShip.data.credits = 50000;
   assert.strictEqual(playerShip.data.engine.name, 'thruster', 'Stock Anvil uses Standard Thruster');
   const dupEng = w.buyEngine(settledPlanet, 'thruster');
@@ -484,15 +495,26 @@ function dispatchKeyDown(code, key, keyCode) {
   assert.strictEqual(playerShip.data.engine.name, 'turbo_thruster');
   assert.strictEqual(playerShip.data.credits, 50000 - expectedSwap.netCost);
   assert(playerShip.data.accel > accelStd, 'Turbo Thruster must increase acceleration');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), 500, 'Swapping 1500 kg Std Thruster -> 1200 kg Turbo Thruster must add +300 kg cargo capacity (200 -> 500 kg)');
   assert.strictEqual(document.getElementById('engine-select').value, 'turbo_thruster', 'Sidebar engine dropdown synced');
 
-  // Swapping back from Turbo Thruster to Standard Thruster refunds net difference
+  // Loading 400 kg of cargo onto Turbo Anvil (500 kg cap) blocks swapping back to heavier Std Thruster (+300 kg > 100 kg free)
+  playerShip.data.cargo = { ore: { goodId: 'ore', name: 'Raw Ore', unitMass: 100, quantity: 4, avgPrice: 90 } };
+  w.recalculateShipPhysics(playerShip);
+  const blockedEngSwap = w.buyEngine(settledPlanet, 'thruster');
+  assert.strictEqual(blockedEngSwap.ok, false, 'Swapping to heavier engine that would exceed massLimit with cargo aboard must fail');
+  assert.strictEqual(blockedEngSwap.reason, 'mass_limit');
+  playerShip.data.cargo = {};
+  w.recalculateShipPhysics(playerShip);
+
+  // Swapping back from Turbo Thruster to Standard Thruster refunds net difference and restores 200 kg cargo capacity
   const creditsBeforeDowngradeEng = playerShip.data.credits;
   const swapBackRes = w.buyEngine(settledPlanet, 'thruster');
   assert.strictEqual(swapBackRes.ok, true);
   assert(swapBackRes.netCost < 0, 'Downgrading from Turbo to Standard Thruster should have negative netCost (refund)');
   assert.strictEqual(playerShip.data.credits, creditsBeforeDowngradeEng - swapBackRes.netCost);
-  console.log('✓ Outfitter engine swap, trade-in math, physics recalculation, and dropdown sync verified');
+  assert.strictEqual(w.getShipCargoCapacity(playerShip), 200, 'Swapping back to Std Thruster restores 200 kg cargo capacity');
+  console.log('✓ Outfitter engine swap, dynamic cargo capacity, massLimit guard, physics recalculation, and dropdown sync verified');
 
   // 7. Test Shipyard: Ship purchase, 75% trade-in, cargo preservation & overflow guard, UI clicks
   playerShip.data.credits = 200000;

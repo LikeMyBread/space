@@ -22,7 +22,7 @@
       hullClass: 'Fighter',
       price: 28000, // base hull credits
       mass: 1416, // kg
-      cargoCapacity: 200, // kg
+      massLimit: 4646, // kg (hull + stock outfits/weapons/engines + 200 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -54,7 +54,7 @@
       hullClass: 'Utility',
       price: 45000, // base hull credits
       mass: 3804, // kg
-      cargoCapacity: 4500, // kg
+      massLimit: 11614, // kg (hull + stock outfits/weapons/engines + 4500 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -86,7 +86,7 @@
       hullClass: 'Light Freighter',
       price: 110000, // base hull credits
       mass: 8977, // kg
-      cargoCapacity: 13000, // kg
+      massLimit: 27627, // kg (hull + stock outfits/weapons/engines + 13000 kg cargo)
       armor: 40,
       defaultOutfits: {
         jump_drive: 1,
@@ -119,7 +119,7 @@
       hullClass: 'Utility',
       price: 32000, // base hull credits
       mass: 2119, // kg
-      cargoCapacity: 2400, // kg
+      massLimit: 7999, // kg (hull + stock outfits/weapons/engines + 2400 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -159,7 +159,7 @@
       hullClass: 'Interceptor',
       price: 12000, // base hull credits
       mass: 906, // kg
-      cargoCapacity: 200, // kg
+      massLimit: 2916, // kg (hull + stock outfits/weapons/engines + 200 kg cargo)
       armor: 10,
       defaultOutfits: {
         small_reactor: 1,
@@ -189,7 +189,7 @@
       hullClass: 'Heavy Fighter',
       price: 85000, // base hull credits
       mass: 1743, // kg
-      cargoCapacity: 100, // kg
+      massLimit: 5123, // kg (hull + stock outfits/weapons/engines + 100 kg cargo)
       armor: 100,
       defaultOutfits: {
         jump_drive: 1,
@@ -245,7 +245,7 @@
       hullClass: 'Courier',
       price: 52000, // base hull credits
       mass: 3643, // kg
-      cargoCapacity: 2000, // kg
+      massLimit: 9493, // kg (hull + stock outfits/weapons/engines + 2000 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -277,7 +277,7 @@
       hullClass: 'Heavy Interceptor',
       price: 68000, // base hull credits
       mass: 2767, // kg
-      cargoCapacity: 200, // kg
+      massLimit: 8167, // kg (hull + stock outfits/weapons/engines + 200 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -318,7 +318,7 @@
       hullClass: 'Light Shuttle',
       price: 16000, // base hull credits
       mass: 2050, // kg
-      cargoCapacity: 1500, // kg
+      massLimit: 6560, // kg (hull + stock outfits/weapons/engines + 1500 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -350,7 +350,7 @@
       hullClass: 'Light Fighter',
       price: 22000, // base hull credits
       mass: 1865, // kg
-      cargoCapacity: 150, // kg
+      massLimit: 4925, // kg (hull + stock outfits/weapons/engines + 150 kg cargo)
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
