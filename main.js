@@ -2804,7 +2804,7 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
       particle: headlessSprite,
       container: null,
       img: projData.img,
-      pivot: projData.pivot || { x: 1, y: 1 },
+      pivot: projData.pivot || { x: 2, y: 2 },
       onTop: !!hardpoint.onTop,
       vx,
       vy,
@@ -2835,10 +2835,10 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
   const targetContainer = hardpoint.onTop ? projectileContainerOver : projectileContainerUnder;
 
   if (hasParticleSupport && targetContainer) {
-    const texW = (texture && texture.width) ? texture.width : 3;
-    const texH = (texture && texture.height) ? texture.height : 3;
-    const anchorX = projData.pivot ? (projData.pivot.x / texW) : 0.5;
-    const anchorY = projData.pivot ? (projData.pivot.y / texH) : 0.5;
+    const texW = (texture && texture.width) ? texture.width : 5;
+    const texH = (texture && texture.height) ? texture.height : 5;
+    const anchorX = projData.pivot ? ((projData.pivot.x + 0.5) / texW) : 0.5;
+    const anchorY = projData.pivot ? ((projData.pivot.y + 0.5) / texH) : 0.5;
 
     const particle = new PIXI.Particle({
       texture: texture,
@@ -2857,7 +2857,7 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
       sprite: particle,
       container: targetContainer,
       img: projData.img,
-      pivot: projData.pivot || { x: 1, y: 1 },
+      pivot: projData.pivot || { x: 2, y: 2 },
       onTop: !!hardpoint.onTop,
       vx,
       vy,
@@ -2884,7 +2884,7 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
     // Fallback if ParticleContainer is unavailable (e.g. headless unit tests)
     const sprite = (typeof PIXI !== 'undefined' && typeof PIXI.Sprite === 'function') ? new PIXI.Sprite(texture) : { x: spawnX, y: spawnY, rotation: fireAngle };
     if (sprite.pivot && typeof sprite.pivot.set === 'function') {
-      sprite.pivot.set(projData.pivot.x, projData.pivot.y);
+      sprite.pivot.set(projData.pivot.x + 0.5, projData.pivot.y + 0.5);
     }
     if (sprite.position && typeof sprite.position.set === 'function') {
       sprite.position.set(spawnX, spawnY);
@@ -2913,7 +2913,7 @@ function spawnProjectile(ship, weaponSlot, selectedTargetOverride) {
       particle: sprite,
       container: null,
       img: projData.img,
-      pivot: projData.pivot || { x: 1, y: 1 },
+      pivot: projData.pivot || { x: 2, y: 2 },
       onTop: !!hardpoint.onTop,
       vx,
       vy,
@@ -14862,8 +14862,8 @@ function setup() {
       const rot = pNode.rotation || 0;
       const imgKey = p.img || defaultProjImg;
       const projImg = imgKey ? rawImages[imgKey] : null;
-      const pivotX = (p.pivot && p.pivot.x != null) ? p.pivot.x : 1;
-      const pivotY = (p.pivot && p.pivot.y != null) ? p.pivot.y : 1;
+      const pivotX = (p.pivot && p.pivot.x != null) ? p.pivot.x : 2;
+      const pivotY = (p.pivot && p.pivot.y != null) ? p.pivot.y : 2;
 
       const prevAlpha = ctx.globalAlpha != null ? ctx.globalAlpha : 1;
       ctx.save();
@@ -14873,10 +14873,10 @@ function setup() {
       ctx.scale(zoom, zoom);
       ctx.rotate(rot);
       if (projImg) {
-        ctx.drawImage(projImg, -pivotX, -pivotY);
+        ctx.drawImage(projImg, -(pivotX + 0.5), -(pivotY + 0.5));
       } else {
         ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(-1.5, -1.5, 3, 3);
+        ctx.fillRect(-2.5, -2.5, 5, 5);
       }
       ctx.restore();
       ctx.globalAlpha = prevAlpha;

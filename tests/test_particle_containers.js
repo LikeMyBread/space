@@ -141,7 +141,7 @@ sandbox.app = {
 
 // Mock PIXI.Assets.get to return a dummy texture
 sandbox.PIXI.Assets = {
-  get: (key) => sandbox.PIXI.Texture.WHITE,
+  get: (key) => String(key).includes('Blaster Bolt') ? { width: 5, height: 5 } : sandbox.PIXI.Texture.WHITE,
 };
 sandbox.PIXI.Texture.from = () => sandbox.PIXI.Texture.WHITE;
 
@@ -213,7 +213,7 @@ const slotUnder = {
       lifetime: 2,
       damage: 2,
       rotation: 0.1,
-      pivot: { x: 1, y: 1 },
+      pivot: { x: 2, y: 2 },
       img: 'img/weapons/Blaster Bolt.png',
     }
   },
@@ -233,7 +233,7 @@ const slotOver = {
       lifetime: 2,
       damage: 2,
       rotation: 0.1,
-      pivot: { x: 1, y: 1 },
+      pivot: { x: 2, y: 2 },
       img: 'img/weapons/Blaster Bolt.png',
     }
   },
@@ -256,7 +256,12 @@ assert.strictEqual(projContainerOver.particleChildren.length, countOverBefore + 
 const latestProj = exp.projectiles[exp.projectiles.length - 1];
 assert(latestProj.particle instanceof sandbox.PIXI.Particle, 'Projectile particle must be instance of PIXI.Particle');
 assert.strictEqual(latestProj.sprite, latestProj.particle, 'proj.sprite should alias proj.particle');
-console.log('✓ Projectiles spawn into correct under/over ParticleContainers according to hardpoint.onTop');
+assert.strictEqual(latestProj.particle.anchorX, 0.5, '5x5 blaster bolt with pivot (2,2) must center anchorX at 0.5');
+assert.strictEqual(latestProj.particle.anchorY, 0.5, '5x5 blaster bolt with pivot (2,2) must center anchorY at 0.5');
+const weaponsDataMod = require('../data/weapons.js');
+assert.deepStrictEqual(weaponsDataMod.WEAPONS_DATA.light_blaster.projectile.pivot, { x: 2, y: 2 }, 'Light Blaster projectile pivot must be (2,2)');
+assert.deepStrictEqual(weaponsDataMod.WEAPONS_DATA.light_blaster_turret.projectile.pivot, { x: 2, y: 2 }, 'Light Blaster Turret projectile pivot must inherit (2,2)');
+console.log('✓ Projectiles spawn into correct under/over ParticleContainers with centered 5x5 (2,2) pivot');
 
 console.log('4. Testing projectile movement and rotation in ParticleContainer...');
 const initialProjX = latestProj.particle.x;

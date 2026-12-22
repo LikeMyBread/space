@@ -269,7 +269,7 @@ const nearProjUnder = {
   particle: { x: 510, y: 305, rotation: 0.7, alpha: 1.0 },
   sprite: { x: 510, y: 305, rotation: 0.7, alpha: 1.0 },
   img: 'img/weapons/Blaster Bolt.png',
-  pivot: { x: 1, y: 1 },
+  pivot: { x: 2, y: 2 },
   onTop: false,
   fadeFactor: 1.0,
 };
@@ -277,7 +277,7 @@ const nearProjOver = {
   particle: { x: 490, y: 292, rotation: -0.4, alpha: 0.5 },
   sprite: { x: 490, y: 292, rotation: -0.4, alpha: 0.5 },
   img: 'img/weapons/Blaster Bolt.png',
-  pivot: { x: 1, y: 1 },
+  pivot: { x: 2, y: 2 },
   onTop: true,
   fadeFactor: 0.5,
 };
@@ -285,7 +285,7 @@ const farProj = {
   particle: { x: 900, y: 300, rotation: 0, alpha: 1.0 },
   sprite: { x: 900, y: 300, rotation: 0, alpha: 1.0 },
   img: 'img/weapons/Blaster Bolt.png',
-  pivot: { x: 1, y: 1 },
+  pivot: { x: 2, y: 2 },
   onTop: true,
   fadeFactor: 1.0,
 };

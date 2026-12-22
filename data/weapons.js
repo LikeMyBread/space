@@ -47,7 +47,7 @@
     projectile: {
       damage: 4,
       img: 'img/weapons/Blaster Bolt.png',
-      pivot: { x: 1, y: 1 },
+      pivot: { x: 2, y: 2 },
       speed: 100, // px/s
       rotation: 0.1, // spin speed in rad/tick
       rotationSpeed: 0.1,
