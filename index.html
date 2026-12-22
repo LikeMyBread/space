@@ -662,11 +662,13 @@
       gap: 5px;
       overflow-y: auto;
       flex: 1;
+      min-height: 0;
       padding-right: 2px;
     }
 
     .trade-row {
       display: flex;
+      flex-shrink: 0;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
@@ -838,6 +840,7 @@
     .shipyard-item {
       display: flex;
       flex-direction: column;
+      flex-shrink: 0;
       border: 1px solid #15253e;
       border-radius: 6px;
       background: #0a1628;
@@ -852,6 +855,7 @@
 
     .shipyard-row {
       display: flex;
+      flex-shrink: 0;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
@@ -899,6 +903,7 @@
     .shipyard-expanded-panel {
       display: flex;
       flex-direction: column;
+      flex-shrink: 0;
       gap: 8px;
       padding: 10px 12px 12px;
       border-top: 1px solid #1a2e4c;

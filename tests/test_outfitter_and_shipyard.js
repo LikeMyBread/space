@@ -26,6 +26,8 @@ assert(tradeColsCss && tradeColsCss[0].includes('auto-fit'), '.trade-columns mus
 const compactMediaBlock = styleBlock.slice(styleBlock.indexOf('@media (max-width: 799px)'));
 const compactTradeColsCss = compactMediaBlock.match(/\.trade-columns\s*\{[^}]*\}/);
 assert(compactTradeColsCss && compactTradeColsCss[0].includes('grid-template-columns: 1fr'), 'Compact (<800px) .trade-columns must stack into 1 column');
+const shipyardItemCss = styleBlock.match(/\.shipyard-item\s*\{[^}]*\}/);
+assert(shipyardItemCss && shipyardItemCss[0].includes('flex-shrink: 0'), '.shipyard-item must set flex-shrink: 0 so wide-screen scrollable list does not squish items');
 // Verify DOM order puts Buying on top and Selling on bottom for both Trade and Outfitter
 assert(html.indexOf('id="trade-planet-column"') < html.indexOf('id="trade-player-column"'), 'Trade buying column must precede selling column');
 assert(html.indexOf('id="outfitter-shop-column"') < html.indexOf('id="outfitter-installed-column"'), 'Outfitter buying column must precede selling column');
