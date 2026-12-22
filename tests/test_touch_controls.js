@@ -315,8 +315,9 @@ console.log('✓ Cross-browser & all-screen-size touchscreen detection (Android 
   console.log('✓ Fullscreen toggle button (native API + pseudo-fullscreen fallback) verified');
 }
 
-// 4. Directional drag: turn first, fire forward engines once aligned
-// Joystick center is (856 + 60, 456 + 60) = (916, 516); maxRadius = (120 - 52)/2 = 34
+// 4. Directional drag: turn first, fire forward engines once aligned, knob travels to outer perimeter (60px)
+// Joystick center is (856 + 60, 456 + 60) = (916, 516); outer perimeter maxRadius = 120 / 2 = 60
+// Deadzone is 25% of 60px = 15px
 playerShip.sprite.rotation = 0; // North
 playerShip.data.vx = 0;
 playerShip.data.vy = 0;
@@ -324,7 +325,7 @@ playerShip.data.vy = 0;
 let bubbled = true;
 joystickBase.dispatch('pointerdown', {
   pointerId: 20,
-  clientX: 916 + 34, // directly East (+90 deg)
+  clientX: 916 + 60, // directly East at outer perimeter (full thrust)
   clientY: 516,
   stopPropagation: () => { bubbled = false; },
   preventDefault: () => {},
@@ -332,7 +333,8 @@ joystickBase.dispatch('pointerdown', {
 assert.strictEqual(bubbled, false, 'Joystick pointerdown must stop propagation');
 assert.strictEqual(global.window.touchControlState.joystickActive, true);
 assert(Math.abs(global.window.touchControlState.joystickAngle - Math.PI / 2) < 1e-6);
-assert(joystickKnob.style.transform.includes('34.0px'));
+assert(Math.abs(global.window.touchControlState.joystickThrottle - 1) < 1e-6, 'Outer perimeter drag must yield full thrust (throttle=1)');
+assert(joystickKnob.style.transform.includes('60.0px'), `Knob center must travel to outer perimeter 60.0px (got ${joystickKnob.style.transform})`);
 
 // Step 5 frames while turning: must NOT fire engines yet while unaligned
 for (let i = 0; i < 5; i++) tickerFn({ deltaTime: 1 });
@@ -350,19 +352,76 @@ assert.strictEqual(global.window.touchControlState.joystickMode, 'forward_thrust
 assert(playerShip.data.vx > 0 && Math.abs(playerShip.data.vy) < 1e-4);
 assert.strictEqual(playerShip.data.engineLitSprite.visible, true);
 
-// Drag beyond outer radius to West (-X) -> knob clamps to -34px
+// Drag beyond outer perimeter to West (-X) -> knob center clamps to -60.0px
 joystickBase.dispatch('pointermove', {
   pointerId: 20,
   clientX: 916 - 200,
   clientY: 516,
   preventDefault: () => {},
 });
-assert(joystickKnob.style.transform.includes('-34.0px'));
+assert(joystickKnob.style.transform.includes('-60.0px'), `Knob center must clamp at outer perimeter -60.0px (got ${joystickKnob.style.transform})`);
 joystickBase.dispatch('pointerup', { pointerId: 20 });
 assert.strictEqual(global.window.touchControlState.joystickActive, false);
+assert.strictEqual(global.window.touchControlState.joystickThrottle, 0);
 assert.strictEqual(global.window.touchControlState.joystickMode, 'idle');
 assert.strictEqual(joystickKnob.style.transform, 'translate(-50%, -50%)');
-console.log('✓ Joystick turns toward input direction and fires forward engines once aligned');
+console.log('✓ Joystick turns toward input direction, reaches outer perimeter (60px), and fires forward engines once aligned');
+
+// 4b. Proportional analog thrust scaling from deadzone edge (0 thrust) to perimeter (full thrust)
+{
+  // Aligned North (0), measure 1-frame acceleration at full perimeter (dist=60 -> throttle=1.0)
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 22,
+    clientX: 916,
+    clientY: 516 - 60, // North at perimeter
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  assert(Math.abs(global.window.touchControlState.joystickThrottle - 1.0) < 1e-6);
+  tickerFn({ deltaTime: 1 });
+  const fullDv = Math.abs(playerShip.data.vy);
+  assert(fullDv > 0, 'Full perimeter thrust must accelerate ship');
+  joystickBase.dispatch('pointerup', { pointerId: 22 });
+
+  // Measure 1-frame acceleration halfway between deadzone edge (15px) and perimeter (60px) -> dist = 37.5px -> throttle = 0.5
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 23,
+    clientX: 916,
+    clientY: 516 - 37.5, // halfway between deadzone (15px) and perimeter (60px)
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  assert(Math.abs(global.window.touchControlState.joystickThrottle - 0.5) < 1e-6, `Midpoint drag must give 0.5 throttle (got ${global.window.touchControlState.joystickThrottle})`);
+  tickerFn({ deltaTime: 1 });
+  const halfDv = Math.abs(playerShip.data.vy);
+  assert(Math.abs(halfDv - fullDv * 0.5) < 1e-6, `Midpoint thrust must apply 50% acceleration (halfDv=${halfDv}, fullDv=${fullDv})`);
+  joystickBase.dispatch('pointerup', { pointerId: 23 });
+
+  // Measure proportional reverse thrust at 50% throttle (South at 37.5px while facing North)
+  engineSelect.value = stdEngine.name;
+  engineSelect.dispatch('change', { target: engineSelect });
+  playerShip.sprite.rotation = 0;
+  playerShip.data.vx = 0;
+  playerShip.data.vy = 0;
+  joystickBase.dispatch('pointerdown', {
+    pointerId: 24,
+    clientX: 916,
+    clientY: 516 + 37.5, // South at 50% throttle
+    stopPropagation: () => {},
+    preventDefault: () => {},
+  });
+  tickerFn({ deltaTime: 1 });
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'reverse_thrust');
+  assert(Math.abs(playerShip.data.vy - fullDv * 0.5) < 1e-6, `50% reverse thrust must apply 50% backward acceleration (vy=${playerShip.data.vy}, expected=${fullDv * 0.5})`);
+  joystickBase.dispatch('pointerup', { pointerId: 24 });
+  console.log('✓ Proportional joystick thrust ratio (0 at deadzone edge -> 50% midpoint -> 100% perimeter) verified for forward & reverse');
+}
 
 // 5. 90-degree rear reverse cone (±45° from directly backward)
 {
@@ -440,7 +499,7 @@ console.log('✓ Joystick turns toward input direction and fires forward engines
   console.log('✓ 90-degree total rear reverse cone (±45° from backward, with & without reverse thrusters) verified');
 }
 
-// 6. Tap / center press in deadzone must NOT thrust or turn (tap-to-thrust removed)
+// 6. Expanded deadzone (25% of 60px = 15px): press inside deadzone (e.g. 14px) must NOT thrust or turn
 {
   const initialRot = Math.PI / 4;
   playerShip.sprite.rotation = initialRot;
@@ -449,23 +508,24 @@ console.log('✓ Joystick turns toward input direction and fires forward engines
 
   joystickBase.dispatch('pointerdown', {
     pointerId: 30,
-    clientX: 916 + 1,
-    clientY: 516 + 1,
+    clientX: 916 + 14,
+    clientY: 516,
     stopPropagation: () => {},
     preventDefault: () => {},
   });
   assert.strictEqual(global.window.touchControlState.joystickActive, true);
-  assert.strictEqual(global.window.touchControlState.joystickAngle, null);
+  assert.strictEqual(global.window.touchControlState.joystickAngle, null, '14px drag inside 15px expanded deadzone must have null angle');
+  assert.strictEqual(global.window.touchControlState.joystickThrottle, 0, 'Drag inside deadzone must have 0 throttle');
 
   for (let i = 0; i < 5; i++) tickerFn({ deltaTime: 1 });
-  assert.strictEqual(global.window.touchControlState.joystickMode, 'idle', 'Center tap inside deadzone must stay idle');
-  assert.strictEqual(playerShip.sprite.rotation, initialRot, 'Center tap must NOT rotate ship');
-  assert.strictEqual(playerShip.data.vx, 0, 'Center tap must NOT fire forward engines');
-  assert.strictEqual(playerShip.data.vy, 0, 'Center tap must NOT fire forward engines');
-  assert.strictEqual(playerShip.data.engineLitSprite.visible, false, 'Forward thruster flame must stay off on center tap');
+  assert.strictEqual(global.window.touchControlState.joystickMode, 'idle', 'Press inside deadzone must stay idle');
+  assert.strictEqual(playerShip.sprite.rotation, initialRot, 'Press inside deadzone must NOT rotate ship');
+  assert.strictEqual(playerShip.data.vx, 0, 'Press inside deadzone must NOT fire forward engines');
+  assert.strictEqual(playerShip.data.vy, 0, 'Press inside deadzone must NOT fire forward engines');
+  assert.strictEqual(playerShip.data.engineLitSprite.visible, false, 'Forward thruster flame must stay off inside deadzone');
 
   joystickBase.dispatch('pointerup', { pointerId: 30 });
-  console.log('✓ Tap-to-thrust removed: center press stays idle without firing engines');
+  console.log('✓ Expanded deadzone (25% = 15px) stays idle without firing engines');
 }
 
 // 7. Bottom-left Fire button fires primary weapons & works simultaneously with joystick (multi-touch)

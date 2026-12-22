@@ -1063,6 +1063,7 @@ function handleKeyup(event) {
 
 // 90-degree total rear reverse cone (±45° from directly backward)
 const JOYSTICK_REVERSE_CONE_RAD = (45 * Math.PI) / 180;
+const JOYSTICK_DEADZONE = 0.25;
 
 const touchControlState = {
   enabled: false,
@@ -1074,6 +1075,7 @@ const touchControlState = {
   joystickDy: 0,
   joystickAngle: null,
   joystickMagnitude: 0,
+  joystickThrottle: 0,
   joystickMode: 'idle',
   joystickPointerId: null,
 };
@@ -1106,6 +1108,7 @@ function resetTouchControls() {
   touchControlState.joystickDy = 0;
   touchControlState.joystickAngle = null;
   touchControlState.joystickMagnitude = 0;
+  touchControlState.joystickThrottle = 0;
   touchControlState.joystickMode = 'idle';
   touchControlState.joystickPointerId = null;
 
@@ -2614,20 +2617,22 @@ function checkSpeed(vx, vy, speedLimit) {
   return { vx: vx, vy: vy };
 }
 
-function applyThrust(ship, delta, accelLimit) {
+function applyThrust(ship, delta, accelLimit, throttle = 1) {
   const speedLimit = ship.data.accel * accelLimit;
-  const dvx = ship.data.accel * delta * (60 / 1000) * Math.sin(ship.sprite.rotation);
-  const dvy = ship.data.accel * delta * (60 / 1000) * Math.cos(ship.sprite.rotation);
+  const effThrottle = Math.max(0, Math.min(1, Number.isFinite(throttle) ? throttle : 1));
+  const dvx = ship.data.accel * effThrottle * delta * (60 / 1000) * Math.sin(ship.sprite.rotation);
+  const dvy = ship.data.accel * effThrottle * delta * (60 / 1000) * Math.cos(ship.sprite.rotation);
   const vx = ship.data.vx + dvx;
   const vy = ship.data.vy - dvy;
 
   return checkSpeed(vx, vy, speedLimit);
 }
 
-function applyReverseThrust(ship, delta, accelLimit) {
+function applyReverseThrust(ship, delta, accelLimit, throttle = 1) {
   const speedLimit = ship.data.accel * accelLimit;
-  const dvx = ship.data.accel * delta * (60 / 1000) * Math.sin(ship.sprite.rotation);
-  const dvy = ship.data.accel * delta * (60 / 1000) * Math.cos(ship.sprite.rotation);
+  const effThrottle = Math.max(0, Math.min(1, Number.isFinite(throttle) ? throttle : 1));
+  const dvx = ship.data.accel * effThrottle * delta * (60 / 1000) * Math.sin(ship.sprite.rotation);
+  const dvy = ship.data.accel * effThrottle * delta * (60 / 1000) * Math.cos(ship.sprite.rotation);
   const vx = ship.data.vx - dvx;
   const vy = ship.data.vy + dvy;
 
@@ -4173,8 +4178,6 @@ function setup() {
       cycleTarget(false);
     });
 
-    const JOYSTICK_DEADZONE = 0.15;
-
     const updateJoystickFromPoint = (clientX, clientY) => {
       if (!joystickBase) return;
       const rect = typeof joystickBase.getBoundingClientRect === 'function'
@@ -4185,11 +4188,8 @@ function setup() {
       const cx = rect.left + baseW / 2;
       const cy = rect.top + baseH / 2;
 
-      const knobRect = joystickKnob && typeof joystickKnob.getBoundingClientRect === 'function'
-        ? joystickKnob.getBoundingClientRect()
-        : { width: baseW * (52 / 120) };
-      const knobW = (knobRect && knobRect.width > 0) ? knobRect.width : (baseW * (52 / 120));
-      const maxRadius = Math.max(12, (Math.min(baseW, baseH) - knobW) / 2);
+      // Movable circle's center can travel all the way to the perimeter of the outer circle
+      const maxRadius = Math.max(12, Math.min(baseW, baseH) / 2);
 
       const rawDx = clientX - cx;
       const rawDy = clientY - cy;
@@ -4200,11 +4200,17 @@ function setup() {
       const clampedY = rawDy * scale;
 
       const normMag = maxRadius > 0 ? Math.min(1, dist / maxRadius) : 0;
+      const outsideDeadzone = normMag > JOYSTICK_DEADZONE;
+      const throttle = outsideDeadzone
+        ? Math.max(0, Math.min(1, (normMag - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE)))
+        : 0;
+
       touchControlState.joystickActive = true;
       touchControlState.joystickDx = maxRadius > 0 ? (clampedX / maxRadius) : 0;
       touchControlState.joystickDy = maxRadius > 0 ? (clampedY / maxRadius) : 0;
       touchControlState.joystickMagnitude = normMag;
-      touchControlState.joystickAngle = normMag >= JOYSTICK_DEADZONE
+      touchControlState.joystickThrottle = throttle;
+      touchControlState.joystickAngle = outsideDeadzone
         ? Math.atan2(rawDx, -rawDy)
         : null;
 
@@ -4224,6 +4230,7 @@ function setup() {
       touchControlState.joystickDy = 0;
       touchControlState.joystickAngle = null;
       touchControlState.joystickMagnitude = 0;
+      touchControlState.joystickThrottle = 0;
       touchControlState.joystickMode = 'idle';
       if (joystickKnob) {
         if (joystickKnob.classList) joystickKnob.classList.remove('active');
@@ -15646,12 +15653,16 @@ function setup() {
         if (Math.abs(angleDiff) <= TURN_RATE) {
           playerShip.sprite.rotation = desiredAngle;
           playerShip.data.turnDirection = null;
-          if (useReverse) {
-            joystickAutoReverse = true;
-            touchControlState.joystickMode = 'reverse_thrust';
+          if (touchControlState.joystickThrottle > 0) {
+            if (useReverse) {
+              joystickAutoReverse = true;
+              touchControlState.joystickMode = 'reverse_thrust';
+            } else {
+              joystickAutoThrust = true;
+              touchControlState.joystickMode = 'forward_thrust';
+            }
           } else {
-            joystickAutoThrust = true;
-            touchControlState.joystickMode = 'forward_thrust';
+            touchControlState.joystickMode = 'idle';
           }
         } else if (angleDiff < 0) {
           playerShip.sprite.rotation -= TURN_RATE;
@@ -15667,11 +15678,13 @@ function setup() {
         touchControlState.joystickMode = 'idle';
       }
 
-      const effectiveThrusting = isThrusting() || joystickAutoThrust;
-      const effectiveReversing = isReversing() || joystickAutoReverse;
+      const keyboardThrusting = isThrusting();
+      const keyboardReversing = isReversing();
+      const forwardThrottle = keyboardThrusting ? 1 : (joystickAutoThrust ? touchControlState.joystickThrottle : 0);
+      const reverseThrottle = keyboardReversing ? 1 : (joystickAutoReverse ? touchControlState.joystickThrottle : 0);
 
-      if (effectiveThrusting) {
-        const newSpeed = applyThrust(playerShip, delta, ACCEL_LIMIT);
+      if (forwardThrottle > 0) {
+        const newSpeed = applyThrust(playerShip, delta, ACCEL_LIMIT, forwardThrottle);
         playerShip.data.vx = newSpeed.vx;
         playerShip.data.vy = newSpeed.vy;
 
@@ -15683,8 +15696,8 @@ function setup() {
       }
       updateShipEngineVisuals(playerShip);
 
-      if (effectiveReversing && playerShip.data.engine.reversible) {
-        const newSpeed = applyReverseThrust(playerShip, delta, ACCEL_LIMIT);
+      if (reverseThrottle > 0 && playerShip.data.engine.reversible) {
+        const newSpeed = applyReverseThrust(playerShip, delta, ACCEL_LIMIT, reverseThrottle);
         playerShip.data.vx = newSpeed.vx;
         playerShip.data.vy = newSpeed.vy;
 
