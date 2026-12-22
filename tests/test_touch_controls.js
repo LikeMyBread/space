@@ -46,8 +46,14 @@ assert(
   'Joystick must be a translucent circle at bottom-right'
 );
 assert(html.includes('id="fullscreen-btn"'), 'Fullscreen toggle button must exist in index.html');
+assert(html.includes('id="mobile-pause-btn"'), 'Mobile pause button must exist in index.html');
 const fsBtnCss = styleBlock.match(/#fullscreen-btn\s*\{[^}]*\}/);
 assert(fsBtnCss && fsBtnCss[0].includes('top:') && fsBtnCss[0].includes('right:'), 'Fullscreen button must sit in the upper-right corner');
+const mobilePauseCss = styleBlock.match(/#mobile-pause-btn\s*\{[^}]*\}/);
+assert(mobilePauseCss && mobilePauseCss[0].includes('top: 194px') && mobilePauseCss[0].includes('right:'), 'Mobile pause button must sit on the right directly under the radar');
+const compactBlock = styleBlock.slice(styleBlock.indexOf('@media (max-width: 799px)'));
+const compactPauseCss = compactBlock.match(/#mobile-pause-btn\s*\{[^}]*\}/);
+assert(compactPauseCss && compactPauseCss[0].includes('display: flex') && compactPauseCss[0].includes('top: 148px'), 'Mobile pause button must be shown under the 75% radar on <800px viewports');
 const gameContainerCss = styleBlock.match(/#game-container\s*\{[^}]*\}/);
 assert(gameContainerCss && gameContainerCss[0].includes('100dvh'), '#game-container must use 100dvh so mobile browser toolbars do not clip the bottom joystick');
 const touchNotifCss = styleBlock.match(/#game-container\.touch-controls-active\s+#game-notification\s*\{[^}]*\}/);
@@ -369,6 +375,10 @@ console.log('✓ Joystick turns toward input direction, reaches outer perimeter 
 
 // 4b. Proportional analog thrust scaling from deadzone edge (0 thrust) to perimeter (full thrust)
 {
+  // Ensure deterministic reversible Standard Thruster before measuring forward & reverse acceleration
+  engineSelect.value = stdEngine.name;
+  engineSelect.dispatch('change', { target: engineSelect });
+
   // Aligned North (0), measure 1-frame acceleration at full perimeter (dist=60 -> throttle=1.0)
   playerShip.sprite.rotation = 0;
   playerShip.data.vx = 0;
@@ -404,8 +414,6 @@ console.log('✓ Joystick turns toward input direction, reaches outer perimeter 
   joystickBase.dispatch('pointerup', { pointerId: 23 });
 
   // Measure proportional reverse thrust at 50% throttle (South at 37.5px while facing North)
-  engineSelect.value = stdEngine.name;
-  engineSelect.dispatch('change', { target: engineSelect });
   playerShip.sprite.rotation = 0;
   playerShip.data.vx = 0;
   playerShip.data.vy = 0;
@@ -661,6 +669,22 @@ console.log('✓ Joystick turns toward input direction, reaches outer perimeter 
   hostileBtn.dispatch('click', { stopPropagation: () => {} });
   assert.strictEqual(global.window.getCurrentTarget().data.id, nearHostile.data.id, 'Nearest Enemy button must select nearest hostile ship');
   console.log('✓ Three targeting touch buttons (< previous, nearest enemy, > next) verified');
+}
+
+// 10. Mobile Pause button on the right under the radar toggles Pause modal
+{
+  const pauseBtn = domMap.get('mobile-pause-btn');
+  const pauseModal = domMap.get('pause-modal');
+  pauseModal.classList.add('hidden');
+  let pauseBubbled = true;
+
+  pauseBtn.dispatch('click', { stopPropagation: () => { pauseBubbled = false; } });
+  assert.strictEqual(pauseBubbled, false, 'Mobile pause button click must stop propagation');
+  assert.strictEqual(pauseModal.classList.contains('hidden'), false, 'Tapping mobile pause button must open Pause modal');
+
+  pauseBtn.dispatch('click', { stopPropagation: () => {} });
+  assert.strictEqual(pauseModal.classList.contains('hidden'), true, 'Tapping mobile pause button again must resume game');
+  console.log('✓ Mobile pause button under radar toggles pause cleanly');
 }
 
 console.log('\nALL MOBILE TOUCHSCREEN JOYSTICK TESTS PASSED!');

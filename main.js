@@ -4486,6 +4486,26 @@ function setup() {
         if (typeof btn.blur === 'function') btn.blur();
       });
     }
+    const mobilePauseBtn = document.getElementById('mobile-pause-btn');
+    if (mobilePauseBtn && typeof mobilePauseBtn.addEventListener === 'function') {
+      mobilePauseBtn.addEventListener('pointerdown', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (mobilePauseBtn.classList) mobilePauseBtn.classList.add('active');
+      });
+      const clearPauseActive = () => {
+        if (mobilePauseBtn.classList) mobilePauseBtn.classList.remove('active');
+      };
+      mobilePauseBtn.addEventListener('pointerup', clearPauseActive);
+      mobilePauseBtn.addEventListener('pointercancel', clearPauseActive);
+      mobilePauseBtn.addEventListener('pointerleave', clearPauseActive);
+      mobilePauseBtn.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        clearPauseActive();
+        if (isHailing || isBoarding || isRecovering) return;
+        togglePause('controls');
+        if (typeof mobilePauseBtn.blur === 'function') mobilePauseBtn.blur();
+      });
+    }
     const onFsChange = () => {
       if (!getNativeFullscreenElement() && isPseudoFullscreen) {
         // Leave pseudo-fullscreen untouched if not driven by native exit
@@ -15008,9 +15028,9 @@ function setup() {
 
     if (!targetShip || !targetShip.data || targetShip.data.isDestroyed) {
       targetCtx.fillStyle = '#64748b';
-      targetCtx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      targetCtx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.textAlign = 'center';
-      targetCtx.fillText('NO TARGET ACQUIRED', cx, cy + 4);
+      targetCtx.fillText('NO TARGET ACQUIRED', cx, cy + 5);
       targetCtx.textAlign = 'start';
       if (targetIdBadge) targetIdBadge.textContent = 'NONE';
       if (targetHullVal) targetHullVal.textContent = '--';
@@ -15048,13 +15068,15 @@ function setup() {
       targetCtx.restore();
 
       // Upper OSD header: centered "Target: Wormhole to <destination system>"
-      targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const maxHeaderWidth = Math.max(80, width - 16);
+      targetCtx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.textAlign = 'center';
       targetCtx.fillStyle = '#c084fc';
       const destSysLabel = targetShip.data.targetSystemName || 'Unknown';
-      targetCtx.fillText(`Target: Wormhole to ${destSysLabel}`, cx, 22);
+      targetCtx.fillText(`Target: Wormhole to ${destSysLabel}`, cx, 22, maxHeaderWidth);
       targetCtx.textAlign = 'start';
 
+      targetCtx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.fillStyle = '#94a3b8';
       targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
       targetCtx.textAlign = 'right';
@@ -15114,10 +15136,11 @@ function setup() {
       targetCtx.restore();
 
       // Upper OSD header: centered "Target: <planet name>" + governing faction on second line
-      targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const maxHeaderWidth = Math.max(80, width - 16);
+      targetCtx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.textAlign = 'center';
       targetCtx.fillStyle = '#facc15';
-      targetCtx.fillText(`Target: ${targetShip.data.name || 'Planet'}`, cx, 22);
+      targetCtx.fillText(`Target: ${targetShip.data.name || 'Planet'}`, cx, 22, maxHeaderWidth);
       const planetFactionKey = getPlanetGoverningFaction(targetShip);
       const planetFactionPaint = planetFactionKey
         ? FACTION_PAINTS.find((p) => p.name === planetFactionKey) || null
@@ -15126,12 +15149,14 @@ function setup() {
         ? (planetFactionPaint.label || planetFactionPaint.name)
         : planetFactionKey;
       if (planetFactionLabel) {
+        targetCtx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
         targetCtx.fillStyle = (planetFactionPaint && planetFactionPaint.hex) ? planetFactionPaint.hex : '#94a3b8';
-        targetCtx.fillText(planetFactionLabel, cx, 35);
+        targetCtx.fillText(planetFactionLabel, cx, 37, maxHeaderWidth);
       }
       targetCtx.textAlign = 'start';
 
       // Range & Bearing
+      targetCtx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.fillStyle = '#94a3b8';
       targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
       targetCtx.textAlign = 'right';
@@ -15201,11 +15226,12 @@ function setup() {
     }
 
     // 2. Tactical OSD overlay — upper segment shows centered "Target: <ship name>" + faction on second line
-    targetCtx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const maxHeaderWidth = Math.max(80, width - 16);
+    targetCtx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
     targetCtx.textAlign = 'center';
     targetCtx.fillStyle = '#e2e8f0';
     const targetNameLabel = targetShip.data.shipName || (hull ? hull.name : 'Unknown');
-    targetCtx.fillText(`Target: ${targetNameLabel}`, cx, 22);
+    targetCtx.fillText(`Target: ${targetNameLabel}`, cx, 22, maxHeaderWidth);
     const shipPaint = targetShip.data.paint || null;
     const shipFactionKey = !shipPaint ? getShipFactionName(targetShip) : null;
     const resolvedShipPaint = shipPaint || (shipFactionKey ? FACTION_PAINTS.find((p) => p.name === shipFactionKey) || null : null);
@@ -15213,8 +15239,9 @@ function setup() {
       ? (resolvedShipPaint.label || resolvedShipPaint.name)
       : shipFactionKey;
     if (shipFactionLabel) {
+      targetCtx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
       targetCtx.fillStyle = (resolvedShipPaint && resolvedShipPaint.hex) ? resolvedShipPaint.hex : '#94a3b8';
-      targetCtx.fillText(shipFactionLabel, cx, 35);
+      targetCtx.fillText(shipFactionLabel, cx, 37, maxHeaderWidth);
     }
     targetCtx.textAlign = 'start';
 
@@ -15270,8 +15297,9 @@ function setup() {
     }
 
     // State, Range & Bearing (lower segment)
+    targetCtx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
     targetCtx.fillStyle = stateColor;
-    targetCtx.fillText(stateText, 12, height - 21);
+    targetCtx.fillText(stateText, 12, height - 24, maxHeaderWidth);
     targetCtx.fillStyle = '#94a3b8';
     targetCtx.fillText(`RNG: ${Math.round(dist)}m`, 12, height - 9);
     targetCtx.textAlign = 'right';

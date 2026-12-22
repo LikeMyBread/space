@@ -335,7 +335,7 @@ assert.deepStrictEqual(
 assert.strictEqual(upperOsdOps[0].x, targetCanvas.width / 2, 'Target header text must be horizontally centered');
 assert.strictEqual(upperOsdOps[0].y, 22, 'Target header text must be moved slightly downward (y=22)');
 assert.strictEqual(upperOsdOps[1].x, targetCanvas.width / 2, 'Planet faction line must be horizontally centered');
-assert.strictEqual(upperOsdOps[1].y, 35, 'Planet faction line must sit directly below target name (y=35)');
+assert.strictEqual(upperOsdOps[1].y, 37, 'Planet faction line must sit directly below enlarged target name (y=37)');
 assert(osdTexts.some(t => t.includes('RNG:')), 'Target OSD must include range');
 assert(osdTexts.some(t => t.includes('BRG:')), 'Target OSD must include bearing');
 console.log('✓ Target Monitor and HUD panel correctly display planet destination vitals and governing faction');
@@ -365,7 +365,7 @@ if (testShip) {
   assert.strictEqual(upperShipOps[0].y, 22, 'Ship target header text must be at y=22');
   if (expectedShipFaction) {
     assert.strictEqual(upperShipOps[1].x, targetCanvas.width / 2, 'Ship faction line must be horizontally centered');
-    assert.strictEqual(upperShipOps[1].y, 35, 'Ship faction line must be at y=35');
+    assert.strictEqual(upperShipOps[1].y, 37, 'Ship faction line must be at y=37');
   }
   global.window.currentTargetId = prevTargetId;
   console.log('✓ Target Monitor upper segment shows "Target: <ship name>" and faction line for ship targets');
