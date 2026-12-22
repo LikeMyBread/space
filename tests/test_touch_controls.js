@@ -50,10 +50,22 @@ assert(html.includes('id="mobile-pause-btn"'), 'Mobile pause button must exist i
 const fsBtnCss = styleBlock.match(/#fullscreen-btn\s*\{[^}]*\}/);
 assert(fsBtnCss && fsBtnCss[0].includes('top:') && fsBtnCss[0].includes('right:'), 'Fullscreen button must sit in the upper-right corner');
 const mobilePauseCss = styleBlock.match(/#mobile-pause-btn\s*\{[^}]*\}/);
-assert(mobilePauseCss && mobilePauseCss[0].includes('top: 194px') && mobilePauseCss[0].includes('right:'), 'Mobile pause button must sit on the right directly under the radar');
+assert(
+  mobilePauseCss &&
+  mobilePauseCss[0].includes('display: flex') &&
+  !mobilePauseCss[0].includes('display: none') &&
+  mobilePauseCss[0].includes('top: 194px') &&
+  mobilePauseCss[0].includes('right:'),
+  'Pause button must be visible on all layouts (including desktop) on the right directly under the radar'
+);
 const compactBlock = styleBlock.slice(styleBlock.indexOf('@media (max-width: 799px)'));
 const compactPauseCss = compactBlock.match(/#mobile-pause-btn\s*\{[^}]*\}/);
-assert(compactPauseCss && compactPauseCss[0].includes('display: flex') && compactPauseCss[0].includes('top: 148px'), 'Mobile pause button must be shown under the 75% radar on <800px viewports');
+assert(
+  compactPauseCss &&
+  !compactPauseCss[0].includes('display: none') &&
+  compactPauseCss[0].includes('top: 148px'),
+  'Pause button must stay visible and reposition under the 75% radar on <800px viewports'
+);
 const gameContainerCss = styleBlock.match(/#game-container\s*\{[^}]*\}/);
 assert(gameContainerCss && gameContainerCss[0].includes('100dvh'), '#game-container must use 100dvh so mobile browser toolbars do not clip the bottom joystick');
 const touchNotifCss = styleBlock.match(/#game-container\.touch-controls-active\s+#game-notification\s*\{[^}]*\}/);

@@ -2555,7 +2555,7 @@
       display: none;
     }
 
-    /* Mobile / Touch Pause Button (right side under the radar) */
+    /* Pause Button (right side under the radar, visible on all layouts) */
     #mobile-pause-btn {
       position: absolute;
       top: 194px;
@@ -2564,7 +2564,7 @@
       height: 44px;
       padding: 0;
       border-radius: 50%;
-      display: none;
+      display: flex;
       align-items: center;
       justify-content: center;
       background: rgba(15, 29, 52, 0.48);
@@ -2577,10 +2577,6 @@
       touch-action: none;
       -webkit-tap-highlight-color: transparent;
       transition: background-color 0.1s ease, border-color 0.1s ease, transform 0.08s ease;
-    }
-
-    #game-container.touch-controls-active #mobile-pause-btn {
-      display: flex;
     }
 
     #mobile-pause-btn:hover {
@@ -3052,7 +3048,6 @@
       }
 
       #mobile-pause-btn {
-        display: flex;
         top: 148px;
         right: 12px;
         width: 38px;
