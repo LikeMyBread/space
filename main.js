@@ -59,6 +59,18 @@ const bodySelect = document.getElementById("body-select");
 const engineSelect = document.getElementById("engine-select");
 const paintSelect = document.getElementById("paint-select");
 const strategySelect = document.getElementById("strategy-select");
+const pauseDebugFpsDisplay = document.getElementById("pause-debug-fps-counter");
+const pauseDebugShipCountDisplay = document.getElementById("pause-debug-ship-count");
+const pauseDebugSpawnBtn = document.getElementById("pause-debug-spawn-btn");
+const pauseDebugSpawnTenBtn = document.getElementById("pause-debug-spawn-ten-btn");
+const pauseDebugCloneBtn = document.getElementById("pause-debug-clone-btn");
+const pauseDebugGodModeBtn = document.getElementById("pause-debug-god-mode-btn");
+const pauseDebugHitboxBtn = document.getElementById("pause-debug-hitbox-btn");
+const pauseDebugPivotBtn = document.getElementById("pause-debug-pivot-btn");
+const pauseDebugBodySelect = document.getElementById("pause-debug-body-select");
+const pauseDebugEngineSelect = document.getElementById("pause-debug-engine-select");
+const pauseDebugPaintSelect = document.getElementById("pause-debug-paint-select");
+const pauseDebugStrategySelect = document.getElementById("pause-debug-strategy-select");
 const radarCanvas = document.getElementById("radar-canvas");
 const radarCtx = radarCanvas ? radarCanvas.getContext("2d") : null;
 
@@ -102,6 +114,7 @@ let onRefuelPressed = null;
 let onPauseMapOpened = null;
 let onPauseShipOpened = null;
 let onPauseDiplomacyOpened = null;
+let onPauseDebugOpened = null;
 let isLanded = false;
 let isHailing = false;
 let isRecovering = false;
@@ -151,17 +164,21 @@ function setPauseTab(tabName) {
     ? 'map'
     : (tabName === 'diplomacy'
         ? 'diplomacy'
-        : (tabName === 'ship' ? 'ship' : 'controls'));
+        : (tabName === 'ship'
+            ? 'ship'
+            : (tabName === 'debug' ? 'debug' : 'controls')));
   activePauseTab = normalized;
 
   const controlsTabBtn = document.getElementById('pause-tab-controls');
   const shipTabBtn = document.getElementById('pause-tab-ship');
   const mapTabBtn = document.getElementById('pause-tab-map');
   const diplomacyTabBtn = document.getElementById('pause-tab-diplomacy');
+  const debugTabBtn = document.getElementById('pause-tab-debug');
   const controlsPanel = document.getElementById('pause-panel-controls');
   const shipPanel = document.getElementById('pause-panel-ship');
   const mapPanel = document.getElementById('pause-panel-map');
   const diplomacyPanel = document.getElementById('pause-panel-diplomacy');
+  const debugPanel = document.getElementById('pause-panel-debug');
   const pauseModalEl = document.getElementById('pause-modal');
   const pauseContentEl = pauseModalEl && typeof pauseModalEl.querySelector === 'function'
     ? pauseModalEl.querySelector('.pause-modal-content')
@@ -183,6 +200,10 @@ function setPauseTab(tabName) {
     if (normalized === 'diplomacy') diplomacyTabBtn.classList.add('active');
     else diplomacyTabBtn.classList.remove('active');
   }
+  if (debugTabBtn) {
+    if (normalized === 'debug') debugTabBtn.classList.add('active');
+    else debugTabBtn.classList.remove('active');
+  }
   if (controlsPanel) {
     if (normalized === 'controls') controlsPanel.classList.remove('hidden');
     else controlsPanel.classList.add('hidden');
@@ -199,6 +220,10 @@ function setPauseTab(tabName) {
     if (normalized === 'diplomacy') diplomacyPanel.classList.remove('hidden');
     else diplomacyPanel.classList.add('hidden');
   }
+  if (debugPanel) {
+    if (normalized === 'debug') debugPanel.classList.remove('hidden');
+    else debugPanel.classList.add('hidden');
+  }
   if (pauseContentEl && pauseContentEl.classList) {
     if (normalized === 'map') pauseContentEl.classList.add('pause-map-active');
     else pauseContentEl.classList.remove('pause-map-active');
@@ -214,6 +239,9 @@ function setPauseTab(tabName) {
   }
   if (normalized === 'diplomacy' && typeof onPauseDiplomacyOpened === 'function') {
     onPauseDiplomacyOpened();
+  }
+  if (normalized === 'debug' && typeof onPauseDebugOpened === 'function') {
+    onPauseDebugOpened();
   }
 }
 
@@ -7869,10 +7897,86 @@ function setup() {
   }
 
   function updateShipCount() {
+    const totalNpc = ships.length;
+    const formatted = totalNpc.toLocaleString();
     if (shipCountDisplay) {
-      const totalNpc = ships.length;
-      shipCountDisplay.textContent = totalNpc.toLocaleString();
+      shipCountDisplay.textContent = formatted;
     }
+    if (pauseDebugShipCountDisplay) {
+      pauseDebugShipCountDisplay.textContent = formatted;
+    }
+  }
+
+  function updateFpsDisplays() {
+    if (!(app && app.ticker)) return;
+    const fps = Math.round(app.ticker.FPS);
+    const cls = fps >= 50 ? 'fps-good' : (fps >= 30 ? 'fps-mid' : 'fps-low');
+    if (fpsDisplay) {
+      fpsDisplay.textContent = fps;
+      fpsDisplay.className = cls;
+    }
+    if (pauseDebugFpsDisplay) {
+      pauseDebugFpsDisplay.textContent = fps;
+      pauseDebugFpsDisplay.className = cls;
+    }
+  }
+
+  function syncGodModeButtons() {
+    const label = isGodMode ? 'God Mode: ON' : 'God Mode: OFF';
+    for (const btn of [godModeBtn, pauseDebugGodModeBtn]) {
+      if (!btn) continue;
+      btn.textContent = label;
+      if (btn.classList) {
+        if (isGodMode) btn.classList.add('active');
+        else btn.classList.remove('active');
+      }
+    }
+  }
+
+  function syncHitboxButtons() {
+    const label = showHitboxes ? 'Hitboxes: ON' : 'Hitboxes: OFF';
+    for (const btn of [hitboxBtn, pauseDebugHitboxBtn]) {
+      if (!btn) continue;
+      btn.textContent = label;
+      if (btn.classList) {
+        if (showHitboxes) btn.classList.add('active');
+        else btn.classList.remove('active');
+      }
+    }
+  }
+
+  function syncPivotButtons() {
+    const label = showPivots ? 'Pivots: ON' : 'Pivots: OFF';
+    for (const btn of [pivotBtn, pauseDebugPivotBtn]) {
+      if (!btn) continue;
+      btn.textContent = label;
+      if (btn.classList) {
+        if (showPivots) btn.classList.add('active');
+        else btn.classList.remove('active');
+      }
+    }
+  }
+
+  function syncDebugControlsUI() {
+    if (playerShip && playerShip.data) {
+      const hullName = playerShip.data.hull ? playerShip.data.hull.name : '';
+      const engineName = playerShip.data.engine ? playerShip.data.engine.name : '';
+      const paintName = playerShip.data.paint ? playerShip.data.paint.name : '';
+      const strategyVal = playerShip.data.combatStrategy || 'random';
+      if (bodySelect && hullName) bodySelect.value = hullName;
+      if (pauseDebugBodySelect && hullName) pauseDebugBodySelect.value = hullName;
+      if (engineSelect && engineName) engineSelect.value = engineName;
+      if (pauseDebugEngineSelect && engineName) pauseDebugEngineSelect.value = engineName;
+      if (paintSelect && paintName) paintSelect.value = paintName;
+      if (pauseDebugPaintSelect && paintName) pauseDebugPaintSelect.value = paintName;
+      if (strategySelect) strategySelect.value = strategyVal;
+      if (pauseDebugStrategySelect) pauseDebugStrategySelect.value = strategyVal;
+    }
+    syncGodModeButtons();
+    syncHitboxButtons();
+    syncPivotButtons();
+    updateShipCount();
+    updateFpsDisplays();
   }
 
   function getRandomCombatStrategy() {
@@ -8006,88 +8110,88 @@ function setup() {
   seedGalaxyMerchants();
   materializeSystemNpcs(currentSystemId);
 
-  if (spawnTenBtn) {
-    spawnTenBtn.addEventListener('click', (event) => {
-      spawnNpcShips(10);
-      event.target.blur();
-    });
+  function handleSpawnTenClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    spawnNpcShips(10);
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (spawnBtn) {
-    spawnBtn.addEventListener('click', (event) => {
-      spawnNpcShips(1000);
-      event.target.blur();
-    });
+  function handleSpawnThousandClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    spawnNpcShips(1000);
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (cloneBtn) {
-    cloneBtn.addEventListener('click', (event) => {
-      clonePlayerShip();
-      event.target.blur();
-    });
+  function handleCloneClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    clonePlayerShip();
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (godModeBtn) {
-    godModeBtn.addEventListener('click', (event) => {
-      isGodMode = !isGodMode;
-      if (typeof window !== 'undefined') window.isGodMode = isGodMode;
-      if (isGodMode) {
-        godModeBtn.textContent = 'God Mode: ON';
-        godModeBtn.classList.add('active');
-        playerShip.data.shield = playerShip.data.maxShield || DEFAULT_MAX_SHIELD;
-        playerShip.data.hullHealth = playerShip.data.maxHullHealth || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
-        playerShip.data.armor = playerShip.data.maxArmor || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
-        playerShip.data.isDisabled = false;
-        playerShip.data.isDestroyed = false;
+  function handleGodModeClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    isGodMode = !isGodMode;
+    if (typeof window !== 'undefined') window.isGodMode = isGodMode;
+    if (isGodMode) {
+      playerShip.data.shield = playerShip.data.maxShield || DEFAULT_MAX_SHIELD;
+      playerShip.data.hullHealth = playerShip.data.maxHullHealth || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
+      playerShip.data.armor = playerShip.data.maxArmor || (playerShip.data.hull && playerShip.data.hull.armor) || 10;
+      playerShip.data.isDisabled = false;
+      playerShip.data.isDestroyed = false;
 
-        // Drop player as combat target for all NPCs if god mode is enabled
-        const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
-        for (const s of ships) {
-          if (s && s.data && s.data.combatTarget === playerShip) {
-            s.data.combatTarget = findNearestHostile(s, allCombatants);
-          }
+      // Drop player as combat target for all NPCs if god mode is enabled
+      const allCombatants = [playerShip, ...ships].filter((s) => s && s.data && !s.data.isDestroyed);
+      for (const s of ships) {
+        if (s && s.data && s.data.combatTarget === playerShip) {
+          s.data.combatTarget = findNearestHostile(s, allCombatants);
         }
-
-        updatePlayerStatusUI();
-      } else {
-        godModeBtn.textContent = 'God Mode: OFF';
-        godModeBtn.classList.remove('active');
-        updatePlayerStatusUI();
       }
-      event.target.blur();
-    });
+    }
+    syncGodModeButtons();
+    updatePlayerStatusUI();
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (hitboxBtn) {
-    hitboxBtn.addEventListener('click', (event) => {
-      showHitboxes = !showHitboxes;
-      if (typeof window !== 'undefined') window.showHitboxes = showHitboxes;
-      if (showHitboxes) {
-        hitboxBtn.textContent = 'Hitboxes: ON';
-        hitboxBtn.classList.add('active');
-      } else {
-        hitboxBtn.textContent = 'Hitboxes: OFF';
-        hitboxBtn.classList.remove('active');
-      }
-      updateHitboxGraphics();
-      event.target.blur();
-    });
+  function handleHitboxClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    showHitboxes = !showHitboxes;
+    if (typeof window !== 'undefined') window.showHitboxes = showHitboxes;
+    syncHitboxButtons();
+    updateHitboxGraphics();
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (pivotBtn) {
-    pivotBtn.addEventListener('click', (event) => {
-      showPivots = !showPivots;
-      if (typeof window !== 'undefined') window.showPivots = showPivots;
-      if (showPivots) {
-        pivotBtn.textContent = 'Pivots: ON';
-        pivotBtn.classList.add('active');
-      } else {
-        pivotBtn.textContent = 'Pivots: OFF';
-        pivotBtn.classList.remove('active');
-      }
-      updatePivotGraphics();
-      event.target.blur();
-    });
+  function handlePivotClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    showPivots = !showPivots;
+    if (typeof window !== 'undefined') window.showPivots = showPivots;
+    syncPivotButtons();
+    updatePivotGraphics();
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
+  }
+
+  for (const btn of [spawnTenBtn, pauseDebugSpawnTenBtn]) {
+    if (btn) btn.addEventListener('click', handleSpawnTenClick);
+  }
+
+  for (const btn of [spawnBtn, pauseDebugSpawnBtn]) {
+    if (btn) btn.addEventListener('click', handleSpawnThousandClick);
+  }
+
+  for (const btn of [cloneBtn, pauseDebugCloneBtn]) {
+    if (btn) btn.addEventListener('click', handleCloneClick);
+  }
+
+  for (const btn of [godModeBtn, pauseDebugGodModeBtn]) {
+    if (btn) btn.addEventListener('click', handleGodModeClick);
+  }
+
+  for (const btn of [hitboxBtn, pauseDebugHitboxBtn]) {
+    if (btn) btn.addEventListener('click', handleHitboxClick);
+  }
+
+  for (const btn of [pivotBtn, pauseDebugPivotBtn]) {
+    if (btn) btn.addEventListener('click', handlePivotClick);
   }
 
   function getCombatRetargetProbability(delta) {
@@ -9333,29 +9437,39 @@ function setup() {
     rebuildPlayerShipVisuals();
   }
 
-  // Synchronize dropdown controls with player's loadout
-  if (bodySelect) {
-    bodySelect.value = playerShip.data.hull.name;
-    bodySelect.addEventListener('change', (event) => {
-      const selectedName = event.target.value;
-      const newHull = HULLS_DATA.find((h) => h.name === selectedName);
-      if (newHull) {
-        updatePlayerShipConfig({ hull: newHull });
-      }
-      event.target.blur();
-    });
+  // Synchronize dropdown controls (bottom controls panel & pause Debug tab) with player's loadout
+  function handleBodySelectChange(event) {
+    const selectedName = event.target.value;
+    const newHull = HULLS_DATA.find((h) => h.name === selectedName);
+    if (newHull) {
+      updatePlayerShipConfig({ hull: newHull });
+      syncDebugControlsUI();
+    }
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (engineSelect) {
-    engineSelect.value = playerShip.data.engine.name;
-    engineSelect.addEventListener('change', (event) => {
-      const selectedName = event.target.value;
-      const newEngine = ENGINES_DATA.find((e) => e.name === selectedName);
-      if (newEngine) {
-        updatePlayerShipConfig({ engine: newEngine });
-      }
-      event.target.blur();
-    });
+  for (const sel of [bodySelect, pauseDebugBodySelect]) {
+    if (sel) {
+      sel.value = playerShip.data.hull.name;
+      sel.addEventListener('change', handleBodySelectChange);
+    }
+  }
+
+  function handleEngineSelectChange(event) {
+    const selectedName = event.target.value;
+    const newEngine = ENGINES_DATA.find((e) => e.name === selectedName);
+    if (newEngine) {
+      updatePlayerShipConfig({ engine: newEngine });
+      syncDebugControlsUI();
+    }
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
+  }
+
+  for (const sel of [engineSelect, pauseDebugEngineSelect]) {
+    if (sel) {
+      sel.value = playerShip.data.engine.name;
+      sel.addEventListener('change', handleEngineSelectChange);
+    }
   }
 
   function setPlayerFactionByPaint(newPaint) {
@@ -9392,6 +9506,9 @@ function setup() {
     if (paintSelect) {
       paintSelect.value = newPaint.name;
     }
+    if (pauseDebugPaintSelect) {
+      pauseDebugPaintSelect.value = newPaint.name;
+    }
 
     organizeFleets([playerShip, ...ships]);
     if (typeof renderDiplomacyTable === 'function') {
@@ -9399,27 +9516,36 @@ function setup() {
     }
   }
 
-  if (paintSelect) {
-    paintSelect.value = playerShip.data.paint.name;
-    paintSelect.addEventListener('change', (event) => {
-      const selectedName = event.target.value;
-      const newPaint = getPaintByName(selectedName);
-      if (newPaint) {
-        setPlayerFactionByPaint(newPaint);
-      }
-      event.target.blur();
-    });
+  function handlePaintSelectChange(event) {
+    const selectedName = event.target.value;
+    const newPaint = getPaintByName(selectedName);
+    if (newPaint) {
+      setPlayerFactionByPaint(newPaint);
+    }
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
   }
 
-  if (strategySelect) {
-    strategySelect.value = playerShip.data.combatStrategy || 'random';
-    strategySelect.addEventListener('change', (event) => {
-      const selectedStrategy = event.target.value;
-      updatePlayerShipConfig({
-        combatStrategy: selectedStrategy === 'random' ? null : selectedStrategy,
-      });
-      event.target.blur();
+  for (const sel of [paintSelect, pauseDebugPaintSelect]) {
+    if (sel) {
+      sel.value = playerShip.data.paint.name;
+      sel.addEventListener('change', handlePaintSelectChange);
+    }
+  }
+
+  function handleStrategySelectChange(event) {
+    const selectedStrategy = event.target.value;
+    updatePlayerShipConfig({
+      combatStrategy: selectedStrategy === 'random' ? null : selectedStrategy,
     });
+    syncDebugControlsUI();
+    if (event && event.target && typeof event.target.blur === 'function') event.target.blur();
+  }
+
+  for (const sel of [strategySelect, pauseDebugStrategySelect]) {
+    if (sel) {
+      sel.value = playerShip.data.combatStrategy || 'random';
+      sel.addEventListener('change', handleStrategySelectChange);
+    }
   }
 
   playerShip.data.vx = 0;
@@ -10273,6 +10399,9 @@ function setup() {
     if (engineSelect) {
       engineSelect.value = newEngine.name;
     }
+    if (pauseDebugEngineSelect) {
+      pauseDebugEngineSelect.value = newEngine.name;
+    }
 
     rebuildPlayerShipVisuals();
     if (currentLandedPlanet === targetPlanet) {
@@ -10330,8 +10459,14 @@ function setup() {
     if (bodySelect) {
       bodySelect.value = hull.name;
     }
+    if (pauseDebugBodySelect) {
+      pauseDebugBodySelect.value = hull.name;
+    }
     if (engineSelect && stock.engine) {
       engineSelect.value = stock.engine.name;
+    }
+    if (pauseDebugEngineSelect && stock.engine) {
+      pauseDebugEngineSelect.value = stock.engine.name;
     }
 
     rebuildPlayerShipVisuals();
@@ -13540,7 +13675,11 @@ function setup() {
   onPauseDiplomacyOpened = () => {
     renderDiplomacyTable();
   };
+  onPauseDebugOpened = () => {
+    syncDebugControlsUI();
+  };
   renderDiplomacyTable();
+  syncDebugControlsUI();
 
   const galaxyMapViewport = document.getElementById('galaxy-map-viewport');
   const galaxyMapCanvas = document.getElementById('galaxy-map-canvas');
@@ -13670,6 +13809,14 @@ function setup() {
     pauseTabDiplomacyBtn.addEventListener('click', (event) => {
       if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
       setPauseTab('diplomacy');
+    });
+  }
+
+  const pauseTabDebugBtn = document.getElementById('pause-tab-debug');
+  if (pauseTabDebugBtn) {
+    pauseTabDebugBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPauseTab('debug');
     });
   }
 
@@ -13986,10 +14133,7 @@ function setup() {
       get: () => showHitboxes,
       set: (val) => {
         showHitboxes = !!val;
-        if (hitboxBtn) {
-          hitboxBtn.textContent = `Hitboxes: ${showHitboxes ? 'ON' : 'OFF'}`;
-          hitboxBtn.classList.toggle('active', showHitboxes);
-        }
+        syncHitboxButtons();
         updateHitboxGraphics();
       },
       configurable: true,
@@ -14002,10 +14146,7 @@ function setup() {
       get: () => showPivots,
       set: (val) => {
         showPivots = !!val;
-        if (pivotBtn) {
-          pivotBtn.textContent = `Pivots: ${showPivots ? 'ON' : 'OFF'}`;
-          pivotBtn.classList.toggle('active', showPivots);
-        }
+        syncPivotButtons();
         updatePivotGraphics();
       },
       configurable: true,
@@ -15702,17 +15843,7 @@ function setup() {
     fpsTimer += delta;
     if (fpsTimer >= 15) {
       fpsTimer = 0;
-      if (fpsDisplay && app && app.ticker) {
-        const fps = Math.round(app.ticker.FPS);
-        fpsDisplay.textContent = fps;
-        if (fps >= 50) {
-          fpsDisplay.className = 'fps-good';
-        } else if (fps >= 30) {
-          fpsDisplay.className = 'fps-mid';
-        } else {
-          fpsDisplay.className = 'fps-low';
-        }
-      }
+      updateFpsDisplays();
     }
 
     // Check player ship disabled & destroyed state
