@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ship Hull definitions: mass, armor, pivot offsets, engine mounts,
+ * Ship Hull definitions: mass, massLimit, crew, armor, pivot offsets, engine mounts,
  * hitbox radii, shield radii, and weapon hardpoints.
  */
 (function (root, factory) {
@@ -23,6 +23,7 @@
       price: 28000, // base hull credits
       mass: 1416, // kg
       massLimit: 4646, // kg (hull + stock outfits/weapons/engines + 200 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -55,6 +56,7 @@
       price: 45000, // base hull credits
       mass: 3804, // kg
       massLimit: 11614, // kg (hull + stock outfits/weapons/engines + 4500 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -87,6 +89,7 @@
       price: 110000, // base hull credits
       mass: 8977, // kg
       massLimit: 27627, // kg (hull + stock outfits/weapons/engines + 13000 kg cargo)
+      crew: 3,
       armor: 40,
       defaultOutfits: {
         jump_drive: 1,
@@ -120,6 +123,7 @@
       price: 32000, // base hull credits
       mass: 2119, // kg
       massLimit: 7999, // kg (hull + stock outfits/weapons/engines + 2400 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -160,6 +164,7 @@
       price: 12000, // base hull credits
       mass: 906, // kg
       massLimit: 2916, // kg (hull + stock outfits/weapons/engines + 200 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         small_reactor: 1,
@@ -190,6 +195,7 @@
       price: 85000, // base hull credits
       mass: 1743, // kg
       massLimit: 5123, // kg (hull + stock outfits/weapons/engines + 100 kg cargo)
+      crew: 1,
       armor: 100,
       defaultOutfits: {
         jump_drive: 1,
@@ -246,6 +252,7 @@
       price: 52000, // base hull credits
       mass: 3643, // kg
       massLimit: 9493, // kg (hull + stock outfits/weapons/engines + 2000 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -278,6 +285,7 @@
       price: 68000, // base hull credits
       mass: 2767, // kg
       massLimit: 8167, // kg (hull + stock outfits/weapons/engines + 200 kg cargo)
+      crew: 2,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -319,6 +327,7 @@
       price: 16000, // base hull credits
       mass: 2050, // kg
       massLimit: 6560, // kg (hull + stock outfits/weapons/engines + 1500 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,
@@ -351,6 +360,7 @@
       price: 22000, // base hull credits
       mass: 1865, // kg
       massLimit: 4925, // kg (hull + stock outfits/weapons/engines + 150 kg cargo)
+      crew: 1,
       armor: 10,
       defaultOutfits: {
         jump_drive: 1,

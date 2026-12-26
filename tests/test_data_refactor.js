@@ -97,6 +97,8 @@ assert.strictEqual(boatHull.hardpoints.length, 1, 'Boat must have 1 hardpoint');
 assert.deepStrictEqual(boatHull.hardpoints[0].location, { x: 14, y: 6 }, 'Boat hardpoint must be at (14, 6)');
 for (const hull of HULLS_DATA) {
   assert(typeof hull.hullClass === 'string' && hull.hullClass.trim().length > 0, `Hull ${hull.name} must define a non-empty hullClass`);
+  const expectedCrew = hull.name === 'Boat' ? 3 : (hull.name === 'Shadow' ? 2 : 1);
+  assert.strictEqual(hull.crew, expectedCrew, `Hull ${hull.name} must have crew=${expectedCrew} (got ${hull.crew})`);
   assert(Array.isArray(hull.hardpoints) && hull.hardpoints.length > 0, `Hull ${hull.name} must define hardpoints`);
   for (const hp of hull.hardpoints) {
     if (hull.name === 'Avocado' || hull.name === 'Boat') {
