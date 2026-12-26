@@ -3810,12 +3810,20 @@ function setup() {
     if (shipOrRecord.paintName) {
       return { isPlayer: false, faction: getRecordFactionName(shipOrRecord) };
     }
+    if (shipOrRecord.faction) {
+      const cached = factionNameByPaintName.get(shipOrRecord.faction);
+      if (cached !== undefined) return { isPlayer: false, faction: cached };
+      const cachedLower = factionNameByPaintName.get(String(shipOrRecord.faction).toLowerCase());
+      if (cachedLower !== undefined) return { isPlayer: false, faction: cachedLower };
+      return { isPlayer: false, faction: shipOrRecord.faction };
+    }
     return { isPlayer: false, faction: null };
   }
 
   /**
    * Checks whether a ship (player or NPC) is permitted to land on a planet.
-   * Planets governed by a faction with a negative opinion (score < 0) refuse permission to land.
+   * Planets governed by a faction at war with the ship's faction or with a negative
+   * opinion (score < 0) refuse permission to land.
    */
   function canShipLandOnPlanet(shipOrRecord, planetOrData, systemId = null) {
     const planetFaction = getPlanetGoverningFaction(planetOrData, systemId);
@@ -3831,8 +3839,13 @@ function setup() {
       }
       if (entity.faction && entity.faction !== planetFaction) {
         const factionRel = getLiveFactionRelation(planetFaction, entity.faction);
-        if (factionRel && factionRel.score < 0) {
-          return { allowed: false, faction: planetFaction, score: factionRel.score, reason: 'negative_faction_relation' };
+        if (factionRel && (factionRel.status === 'war' || factionRel.score < 0)) {
+          return {
+            allowed: false,
+            faction: planetFaction,
+            score: factionRel.score,
+            reason: factionRel.status === 'war' ? 'faction_at_war' : 'negative_faction_relation',
+          };
         }
       }
       return { allowed: true, faction: planetFaction, score: playerScore };
@@ -3847,8 +3860,13 @@ function setup() {
     }
     const rel = getLiveFactionRelation(planetFaction, npcFaction);
     const score = rel ? rel.score : 0;
-    if (score < 0) {
-      return { allowed: false, faction: planetFaction, score, reason: 'negative_faction_relation' };
+    if (rel && (rel.status === 'war' || score < 0)) {
+      return {
+        allowed: false,
+        faction: planetFaction,
+        score,
+        reason: rel.status === 'war' ? 'faction_at_war' : 'negative_faction_relation',
+      };
     }
     return { allowed: true, faction: planetFaction, score };
   }
@@ -3860,7 +3878,7 @@ function setup() {
     return FACTION_PAINTS.find((p) => p.name.toLowerCase() === lower) || null;
   }
 
-  // Precomputed O(1) lookup map from paint name (canonical & lowercase) to canonical faction name
+  // Precomputed O(1) lookup map from paint name or faction label (canonical & lowercase) to canonical faction name
   const factionNameByPaintName = new Map();
   factionNameByPaintName.set('Neutral', null);
   factionNameByPaintName.set('neutral', null);
@@ -3869,6 +3887,10 @@ function setup() {
     if (p && p.name) {
       factionNameByPaintName.set(p.name, p.name);
       factionNameByPaintName.set(p.name.toLowerCase(), p.name);
+      if (p.label) {
+        factionNameByPaintName.set(p.label, p.name);
+        factionNameByPaintName.set(p.label.toLowerCase(), p.name);
+      }
     }
   }
 
@@ -5278,7 +5300,7 @@ function setup() {
 
     // 4b. If surrounded by systems that refuse landing, search wider for a friendly/neutral port to jump toward
     if (hasJumpDrive && jumpFuel >= WORMHOLE_FUEL_COST) {
-      const wider = findReachableSystemsBFS(systemId, Math.max(maxHops, 8));
+      const wider = findReachableSystemsBFS(systemId, Math.max(maxHops, 50));
       for (let r = 0; r < wider.length; r++) {
         const entry = wider[r];
         if (!entry.firstHopSystemId) continue;
@@ -5320,6 +5342,13 @@ function setup() {
 
   function executeNpcPlanetTrade(stateObj, planetData, systemId, liveShip = null) {
     if (!stateObj || !planetData) return { soldTotal: 0, boughtTotal: 0, refueledUnits: 0, plan: null };
+    if (!canShipLandOnPlanet(liveShip || stateObj, planetData, systemId).allowed) {
+      const nextPlan = planMerchantRoute(stateObj, systemId, planetData.name);
+      if (stateObj.tradeState) {
+        stateObj.tradeState.plan = nextPlan;
+      }
+      return { soldTotal: 0, boughtTotal: 0, refueledUnits: 0, plan: nextPlan, denied: true };
+    }
     if (!stateObj.cargo || typeof stateObj.cargo !== 'object') stateObj.cargo = {};
     if (stateObj.credits == null) stateObj.credits = STARTING_CREDITS;
     const liveMarket = planetData.name
@@ -6618,6 +6647,11 @@ function setup() {
       const planetData = getPlanetDataInSystem(record.systemId, planetName);
       if (!planetData) return false;
       if (!canShipLandOnPlanet(record, planetData, record.systemId).allowed) {
+        ts.activity = 'IN_FLIGHT';
+        ts.landedPlanetName = null;
+        ts.pausedUntilDay = null;
+        ts.pendingAction = null;
+        ts.plan = planMerchantRoute(record, record.systemId, planetData.name);
         return false;
       }
       executeNpcPlanetTrade(record, planetData, record.systemId, null);
@@ -6645,7 +6679,7 @@ function setup() {
       }
       ts.landedPlanetName = null;
       if (record.npcRole === 'merchant') {
-        if (repairedPlanet) {
+        if (repairedPlanet && canShipLandOnPlanet(record, repairedPlanet, record.systemId).allowed) {
           executeNpcPlanetTrade(record, repairedPlanet, record.systemId, null);
         } else {
           ts.plan = planMerchantRoute(record, record.systemId);
@@ -6656,12 +6690,15 @@ function setup() {
 
     if (ts.activity === 'LANDED') {
       // Taking off consumes this galactic day; then ship flies in-system to target planet or enters wormhole
+      const departedPlanetName = ts.landedPlanetName;
+      ts.activity = 'IN_FLIGHT';
+      ts.landedPlanetName = null;
       ts.pausedUntilDay = null;
       ts.pendingAction = null;
       if (plan && plan.targetSystemId && plan.targetSystemId !== record.systemId && plan.nextHopSystemId) {
         if (!performOffscreenWormholeJump(plan.nextHopSystemId)) {
           // Out of fuel or no jump drive: stay in-system and replan
-          ts.plan = planMerchantRoute(record, record.systemId, ts.landedPlanetName);
+          ts.plan = planMerchantRoute(record, record.systemId, departedPlanetName);
           if (ts.plan && ts.plan.targetSystemId === record.systemId) {
             performOffscreenLandingAndTrade(ts.plan.targetPlanetName);
           }
@@ -6674,22 +6711,22 @@ function setup() {
 
     if (ts.activity === 'JUMPING') {
       // Emerging from wormhole consumes this galactic day; fly to destination planet or next wormhole
+      ts.activity = 'IN_FLIGHT';
       ts.pausedUntilDay = null;
       ts.pendingAction = null;
       ts.pendingJumpFromSystemId = null;
-      if (plan && plan.targetSystemId === record.systemId) {
-        performOffscreenLandingAndTrade(plan.targetPlanetName);
+      if (plan && plan.targetSystemId === record.systemId && performOffscreenLandingAndTrade(plan.targetPlanetName)) {
+        return;
+      }
+      // Recompute next hop from this new system (or if target planet refused landing)
+      const nextPlan = planMerchantRoute(record, record.systemId);
+      ts.plan = nextPlan;
+      if (nextPlan && nextPlan.targetSystemId === record.systemId) {
+        performOffscreenLandingAndTrade(nextPlan.targetPlanetName);
+      } else if (nextPlan && nextPlan.nextHopSystemId) {
+        performOffscreenWormholeJump(nextPlan.nextHopSystemId);
       } else {
-        // Recompute next hop from this new system
-        const nextPlan = planMerchantRoute(record, record.systemId);
-        ts.plan = nextPlan;
-        if (nextPlan && nextPlan.targetSystemId === record.systemId) {
-          performOffscreenLandingAndTrade(nextPlan.targetPlanetName);
-        } else if (nextPlan && nextPlan.nextHopSystemId) {
-          performOffscreenWormholeJump(nextPlan.nextHopSystemId);
-        } else {
-          performOffscreenLandingAndTrade(null);
-        }
+        performOffscreenLandingAndTrade(null);
       }
       return;
     }
@@ -7146,6 +7183,20 @@ function setup() {
     const realDtSec = (delta || 1) / 60;
 
     if (ts.activity === 'LANDING') {
+      if (planetObj && !canShipLandOnPlanet(ship, planetObj, simSystemId).allowed) {
+        // Abort landing if governing faction refuses landing (e.g. at war or hostile opinion)
+        if (shipSprite.scale && typeof shipSprite.scale.set === 'function') {
+          shipSprite.scale.set(1, 1);
+        }
+        ts.activity = 'IN_FLIGHT';
+        ts.landAnimProgress = 0;
+        ts.landedPlanetName = null;
+        shipData.aiState = 'APPROACH';
+        if (isMerchantShip(ship)) {
+          ts.plan = planMerchantRoute(shipData, simSystemId, planetObj.data && planetObj.data.name);
+        }
+        return false;
+      }
       shipData.aiState = 'LANDING';
       ts.landAnimProgress = Math.min(1, (ts.landAnimProgress || 0) + realDtSec / NPC_LANDING_ANIM_DURATION);
       const remaining = Math.max(0, 1 - ts.landAnimProgress);
@@ -7393,7 +7444,8 @@ function setup() {
 
       // Give some seeded merchants an initial cargo haul bought at a local planet so "Talk Shop" is immediately lively
       const originPlanet = sys.planets && sys.planets[0];
-      if (originPlanet && Math.random() < 0.65) {
+      const canUseOriginPlanet = !!(originPlanet && canShipLandOnPlanet(record, originPlanet, sys.id).allowed);
+      if (canUseOriginPlanet && Math.random() < 0.65) {
         const outbound = findBestOutboundGoodFromPlanet(record, sys.id, originPlanet);
         if (outbound && outbound.quantity > 0) {
           const buyQty = Math.max(1, Math.min(outbound.quantity, Math.ceil(outbound.quantity * 0.5)));
@@ -7427,12 +7479,14 @@ function setup() {
         record.tradeState.plan = planMerchantRoute(record, sys.id);
       }
 
-      if (startState === 'LANDED' && originPlanet) {
+      if (startState === 'LANDED' && canUseOriginPlanet) {
         record.tradeState.landedPlanetName = originPlanet.name;
         record.tradeState.pausedUntilDay = galacticDayCount + 1;
         record.tradeState.pendingAction = 'TAKE_OFF';
         record.worldX = originPlanet.x || 0;
         record.worldY = originPlanet.y || 0;
+      } else if (startState === 'LANDED') {
+        record.tradeState.activity = 'IN_FLIGHT';
       }
 
       galaxyNpcRegistry.set(record.id, record);
@@ -7495,43 +7549,51 @@ function setup() {
       ? activeSimCtx.wrapOriginY
       : (playerShip && playerShip.sprite && !playerShip.sprite.destroyed ? playerShip.sprite.y : GAME_HEIGHT / 2);
 
-    // 1. Check live planets in the target system first (closest by wrapped distance)
+    // 1. Check live planets in the target system first (closest permitted shipyard by wrapped distance)
+    let bestAnyLocal = null;
+    let bestAnyLocalDistSq = Infinity;
     if (Array.isArray(livePlanets) && livePlanets.length > 0) {
       const sx = ship && ship.sprite && !ship.sprite.destroyed ? ship.sprite.x : wrapOriginX;
       const sy = ship && ship.sprite && !ship.sprite.destroyed ? ship.sprite.y : wrapOriginY;
-      let best = null;
-      let bestDistSq = Infinity;
+      let bestPermitted = null;
+      let bestPermittedDistSq = Infinity;
       for (let i = 0; i < livePlanets.length; i++) {
         const p = livePlanets[i];
         if (!p || !p.data || !planetHasShipyard(p.data)) continue;
         const pPos = getPlanetScreenPos(p);
         const distSq = getShortestWrappedDistSq(sx, sy, pPos.x, pPos.y, wrapOriginX, wrapOriginY);
-        if (distSq < bestDistSq) {
-          bestDistSq = distSq;
-          best = p;
+        if (distSq < bestAnyLocalDistSq) {
+          bestAnyLocalDistSq = distSq;
+          bestAnyLocal = p;
+        }
+        if (canShipLandOnPlanet(ship, p, systemId).allowed && distSq < bestPermittedDistSq) {
+          bestPermittedDistSq = distSq;
+          bestPermitted = p;
         }
       }
-      if (best) {
-        const planetDef = getPlanetDataInSystem(systemId, best.data.name) || best.data;
+      if (bestPermitted) {
+        const planetDef = getPlanetDataInSystem(systemId, bestPermitted.data.name) || bestPermitted.data;
         return {
           systemId,
           systemName: sys ? sys.name : systemId,
-          planetName: best.data.name,
+          planetName: bestPermitted.data.name,
           planetData: planetDef,
-          planetObj: best,
+          planetObj: bestPermitted,
           hops: 0,
         };
       }
     }
 
-    // 2. Fallback / future-proofing: BFS across connected systems for the nearest planet with a shipyard
+    // 2. BFS across connected systems for the nearest planet with a shipyard that permits landing
     const reachable = findReachableSystemsBFS(systemId, 50);
+    let fallbackAnyRemote = null;
     for (let i = 0; i < reachable.length; i++) {
       const entry = reachable[i];
       const pList = Array.isArray(entry.system.planets) ? entry.system.planets : [];
       for (let j = 0; j < pList.length; j++) {
         const pDef = pList[j];
-        if (planetHasShipyard(pDef)) {
+        if (!planetHasShipyard(pDef)) continue;
+        if (canShipLandOnPlanet(ship, pDef, entry.systemId).allowed) {
           return {
             systemId: entry.systemId,
             systemName: entry.system.name,
@@ -7541,7 +7603,33 @@ function setup() {
             hops: entry.hops,
           };
         }
+        if (!fallbackAnyRemote) {
+          fallbackAnyRemote = {
+            systemId: entry.systemId,
+            systemName: entry.system.name,
+            planetName: pDef.name,
+            planetData: getPlanetDataInSystem(entry.systemId, pDef.name) || pDef,
+            planetObj: null,
+            hops: entry.hops,
+          };
+        }
       }
+    }
+
+    // 3. Last-resort fallback (only if every shipyard in the galaxy refuses landing)
+    if (bestAnyLocal) {
+      const planetDef = getPlanetDataInSystem(systemId, bestAnyLocal.data.name) || bestAnyLocal.data;
+      return {
+        systemId,
+        systemName: sys ? sys.name : systemId,
+        planetName: bestAnyLocal.data.name,
+        planetData: planetDef,
+        planetObj: bestAnyLocal,
+        hops: 0,
+      };
+    }
+    if (fallbackAnyRemote) {
+      return fallbackAnyRemote;
     }
 
     // Last-resort fallback to current system's first planet

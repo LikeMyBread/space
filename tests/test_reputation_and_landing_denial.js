@@ -698,7 +698,75 @@ async function runTests() {
       'Live Orange merchant over Gold planet (-70 relation) must be refused landing permission'
     );
 
-    console.log('✓ 5. Planets governed by factions with negative opinion refuse NPC landing across route planning, offscreen sim, and live flight');
+    // 5D. Explicit war status denies landing even if numeric score were >= 0
+    const origGoldPink = W.getFactionRelation('Gold', 'Pink');
+    const pinkPaint = FACTION_PAINTS.find((p) => p.name === 'Pink');
+    W.setFactionRelation('Gold', 'Pink', 0, 'war');
+    const pinkShip = W.buildShip(HULLS_DATA.find((h) => h.name === 'Avocado'), ENGINES_DATA[0], pinkPaint);
+    const warCheck = W.canShipLandOnPlanet(pinkShip, spiceSugar, W.currentSystemId);
+    assert.strictEqual(warCheck.allowed, false, 'Faction at war must be denied landing even at score 0');
+    assert.strictEqual(warCheck.reason, 'faction_at_war', 'Denial reason should report faction_at_war');
+    W.setFactionRelation('Gold', 'Pink', origGoldPink.score, origGoldPink.status);
+
+    // 5E. Mid-landing abort: if an NPC is already in LANDING animation over a warring faction's planet, it must abort and NOT land/trade
+    orangeMerchant.data.tradeState.activity = 'LANDING';
+    orangeMerchant.data.tradeState.landAnimProgress = 0.8;
+    orangeMerchant.data.tradeState.landedPlanetName = spiceSugar.data.name;
+    orangeMerchant.sprite.scale.set(0.2, 0.2);
+    simNowMs += 16;
+    tickerCallback(1);
+    assert.strictEqual(
+      orangeMerchant.data.tradeState.activity,
+      'IN_FLIGHT',
+      'NPC mid-landing over a warring faction planet must abort back to IN_FLIGHT'
+    );
+    assert.strictEqual(orangeMerchant.sprite.scale.x, 1, 'Aborted landing must restore ship scale to 1');
+
+    // 5F. Direct executeNpcPlanetTrade must refuse trading/refueling on a warring planet
+    orangeMerchant.data.jumpFuel = 0;
+    const creditsBeforeDeniedTrade = orangeMerchant.data.credits;
+    const tradeRes = W.executeNpcPlanetTrade(orangeMerchant.data, spiceSugar.data, W.currentSystemId, orangeMerchant);
+    assert.strictEqual(tradeRes.denied, true, 'executeNpcPlanetTrade must deny trade on warring planet');
+    assert.strictEqual(orangeMerchant.data.jumpFuel, 0, 'Warring planet must not refuel enemy NPC');
+    assert.strictEqual(orangeMerchant.data.credits, creditsBeforeDeniedTrade, 'Warring planet must not transact credits with enemy NPC');
+
+    // 5G. Offscreen NPC emerging from wormhole (JUMPING) into a warring system must not get stuck in JUMPING or land there
+    const jumpingRedRecord = {
+      ...redRecord,
+      id: 99103,
+      tradeState: {
+        activity: 'JUMPING',
+        pausedUntilDay: W.getGalacticDayCount(),
+        pendingAction: 'EMERGE_FROM_WORMHOLE',
+        plan: { action: 'BUY', targetSystemId: blueSys.id, targetPlanetName: bluePlanetDef.name },
+      },
+    };
+    W.simulateOffscreenMerchantDay(jumpingRedRecord, W.getGalacticDayCount(), false);
+    assert.notStrictEqual(
+      jumpingRedRecord.tradeState.activity,
+      'LANDED',
+      'Emerging Red NPC must NOT land on Blue warring planet'
+    );
+    assert(
+      jumpingRedRecord.systemId !== blueSys.id || jumpingRedRecord.tradeState.activity === 'IN_FLIGHT',
+      'Emerging Red NPC must either jump out toward a permitted system or stay IN_FLIGHT (not stuck in JUMPING/LANDED in enemy system)'
+    );
+
+    // 5H. Destroyed NPC in a warring faction's system must NOT recover to the warring planet's shipyard
+    const orangeShipyard = W.findNearestShipyardPlanet(orangeMerchant, W.currentSystemId);
+    assert(orangeShipyard && orangeShipyard.planetData, 'Orange NPC must find a permitted shipyard');
+    assert.notStrictEqual(
+      orangeShipyard.systemId,
+      W.currentSystemId,
+      'Orange NPC destroyed in Gold-controlled Spice must NOT recover at a Gold shipyard'
+    );
+    assert.strictEqual(
+      W.canShipLandOnPlanet(orangeMerchant, orangeShipyard.planetData, orangeShipyard.systemId).allowed,
+      true,
+      `Recovered shipyard ${orangeShipyard.planetName} (${orangeShipyard.systemName}) must allow Orange NPC landing`
+    );
+
+    console.log('✓ 5. Planets governed by warring/hostile factions refuse NPC landing across route planning, live flight, mid-landing abort, trade, offscreen sim, and shipyard recovery');
   }
 
   console.log('\nALL REPUTATION AND LANDING DENIAL TESTS PASSED!');
