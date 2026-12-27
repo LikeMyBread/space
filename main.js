@@ -15215,7 +15215,22 @@ function setup() {
       const ind = getIndustryByIdLocal(pl.industry);
       if (!ind) continue;
       const outGood = ind.outputGoodId ? getGoodByIdLocal(ind.outputGoodId) : null;
-      labels.push(outGood ? `${ind.name} (${outGood.name})` : ind.name);
+      const inputNames = Array.isArray(ind.inputs)
+        ? ind.inputs
+            .map((inp) => {
+              const g = inp && inp.goodId ? getGoodByIdLocal(inp.goodId) : null;
+              return g ? g.name : (inp && inp.goodId ? inp.goodId : null);
+            })
+            .filter(Boolean)
+        : [];
+      if (outGood) {
+        const detail = inputNames.length > 0
+          ? `${inputNames.join(' + ')} -> ${outGood.name}`
+          : outGood.name;
+        labels.push(`${ind.name} (${detail})`);
+      } else {
+        labels.push(ind.name);
+      }
     }
     if (labels.length === 0) return '';
     return `${labels.length === 1 ? 'Industry' : 'Industries'}: ${labels.join(', ')}.`;

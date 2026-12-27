@@ -811,15 +811,25 @@ assert.strictEqual(totalLegendCount, 95, `Faction Key counts must sum to 95 tota
 // Verify highlighted system description mentions industries present in settled systems (and none in empty systems)
 const mapDescEl = document.getElementById('map-info-desc');
 assert(
-  mapDescEl.textContent.includes('Industries:') && mapDescEl.textContent.includes('Ice Harvesting') && mapDescEl.textContent.includes('Ore Mining'),
-  `Spice map description must list both Ice Harvesting and Ore Mining industries (got "${mapDescEl.textContent}")`
+  mapDescEl.textContent.includes('Industries: Ice Harvesting (Water Ice), Ore Mining (Raw Ore), Exotic Crystal Mining (Exotic Crystals).'),
+  `Spice map description must list direct extraction industries as (output) (got "${mapDescEl.textContent}")`
 );
+// 1-input industry (smelting): (input -> output)
+const ironholdSys = getSystemById('ironhold');
+const ironholdSummary = global.window.formatSystemIndustriesSummary(ironholdSys);
+assert(
+  ironholdSummary.includes('Industry: Orbital Smelting (Raw Ore -> Refined Metals).'),
+  `1-input industry must use (input -> output) format (got "${ironholdSummary}")`
+);
+// 2-input industry (consumer_manufacturing on Meridian): (input1 + input2 -> output)
 const meridianSys = getSystemById('meridian');
 const meridianInd = goodsMod.getIndustryById(meridianSys.planets[0].industry);
+const meridianInputs = meridianInd.inputs.map((inp) => goodsMod.getGoodById(inp.goodId).name).join(' + ');
+const meridianOut = goodsMod.getGoodById(meridianInd.outputGoodId).name;
 const meridianSummary = global.window.formatSystemIndustriesSummary(meridianSys);
 assert(
-  meridianSummary.includes('Industry:') && meridianSummary.includes(meridianInd.name),
-  `Single-planet system summary must list its industry (got "${meridianSummary}")`
+  meridianSummary === `Industry: ${meridianInd.name} (${meridianInputs} -> ${meridianOut}).`,
+  `2-input industry must use (input1 + input2 -> output) format (got "${meridianSummary}")`
 );
 const emptySysSummary = global.window.formatSystemIndustriesSummary(getSystemById('rift_nw'));
 assert.strictEqual(emptySysSummary, '', 'Empty system must have empty industry summary');
