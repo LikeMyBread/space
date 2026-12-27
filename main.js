@@ -12858,7 +12858,6 @@ function setup() {
     const catEl = document.getElementById('news-category-badge');
     const headlineEl = document.getElementById('news-headline');
     const bodyEl = document.getElementById('news-body');
-    const metaEl = document.getElementById('news-meta-strip');
 
     if (dateEl) dateEl.textContent = formatGalacticDate(galacticDayCount);
     if (catEl) {
@@ -12867,26 +12866,6 @@ function setup() {
     }
     if (headlineEl) headlineEl.textContent = story.headline;
     if (bodyEl) bodyEl.textContent = story.body;
-    if (metaEl) {
-      metaEl.innerHTML = '';
-      if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-        const items = [
-          ['COMMODITY', story.goodName],
-          ['LOCATION', `${story.planetName} (${story.systemName})`],
-          ['PRICE', `${story.price.toLocaleString()} cr`],
-        ];
-        for (let i = 0; i < items.length; i++) {
-          const span = document.createElement('span');
-          span.textContent = `${items[i][0]}: `;
-          const strong = document.createElement('strong');
-          strong.textContent = items[i][1];
-          span.appendChild(strong);
-          metaEl.appendChild(span);
-        }
-      } else {
-        metaEl.textContent = `COMMODITY: ${story.goodName} • LOCATION: ${story.planetName} (${story.systemName}) • PRICE: ${story.price.toLocaleString()} cr`;
-      }
-    }
   }
 
   function openGalacticNewsModal(excludeStoryId = null) {

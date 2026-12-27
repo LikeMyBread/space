@@ -20,14 +20,14 @@ const requiredIds = [
   'news-category-badge',
   'news-headline',
   'news-body',
-  'news-meta-strip',
   'news-next-btn',
   'news-close-btn',
 ];
 for (const id of requiredIds) {
   assert(html.includes(`id="${id}"`), `index.html must include #${id}`);
 }
-assert(html.includes('Spaceport Bar'), 'index.html must label the Spaceport Bar tab');
+assert(!html.includes('id="news-meta-strip"'), 'index.html must not include removed #news-meta-strip');
+assert(html.includes('data-tab="bar">Bar</button>'), 'index.html must label the Bar tab as "Bar"');
 assert(html.includes('Galactic News'), 'index.html must label the Galactic News button');
 console.log('✓ 1. index.html includes Spaceport Bar tab and Galactic News modal elements');
 
