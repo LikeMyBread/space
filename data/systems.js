@@ -44,6 +44,32 @@
     basePlanets = [];
   }
 
+  let goodsById = (typeof GOODS_BY_ID !== 'undefined' && GOODS_BY_ID)
+    ? GOODS_BY_ID
+    : ((typeof globalThis !== 'undefined' && globalThis.GOODS_BY_ID) ? globalThis.GOODS_BY_ID : null);
+  let industriesById = (typeof INDUSTRIES_BY_ID !== 'undefined' && INDUSTRIES_BY_ID)
+    ? INDUSTRIES_BY_ID
+    : ((typeof globalThis !== 'undefined' && globalThis.INDUSTRIES_BY_ID) ? globalThis.INDUSTRIES_BY_ID : null);
+  let consumerGoodIds = (typeof CONSUMER_GOOD_IDS !== 'undefined' && Array.isArray(CONSUMER_GOOD_IDS))
+    ? CONSUMER_GOOD_IDS
+    : ((typeof globalThis !== 'undefined' && Array.isArray(globalThis.CONSUMER_GOOD_IDS)) ? globalThis.CONSUMER_GOOD_IDS : null);
+
+  if ((!goodsById || !industriesById) && typeof require !== 'undefined') {
+    try {
+      const gMod = require('./goods.js');
+      if (gMod) {
+        if (!goodsById && gMod.GOODS_BY_ID) goodsById = gMod.GOODS_BY_ID;
+        if (!industriesById && gMod.INDUSTRIES_BY_ID) industriesById = gMod.INDUSTRIES_BY_ID;
+        if (!consumerGoodIds && Array.isArray(gMod.CONSUMER_GOOD_IDS)) consumerGoodIds = gMod.CONSUMER_GOOD_IDS;
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+  if (!goodsById) goodsById = {};
+  if (!industriesById) industriesById = {};
+  if (!consumerGoodIds) consumerGoodIds = ['water_ice', 'food', 'household_goods', 'electronics', 'medical', 'luxury_goods'];
+
   const FACTION_HEX = {
     Red: '#d42121',
     Blue: '#216cd4',
@@ -148,19 +174,76 @@
     return norm * 2 - 1;
   }
 
-  function makeMarket(templateKey, seed) {
+  function makeMarket(templateKey, seed, industryId = null, population = 1200, settled = true) {
     const base = MARKET_TEMPLATES[templateKey] || MARKET_TEMPLATES.industrial;
-    return base.map((item) => {
+    const byGood = new Map();
+    for (let i = 0; i < base.length; i++) {
+      const item = base[i];
       const pctJitter = hashToSignedUnit(`${seed}:${item.goodId}`) * 0.1;
-      return {
+      byGood.set(item.goodId, {
         goodId: item.goodId,
         price: Math.max(10, Math.round(item.price * (1 + pctJitter))),
         quantity: item.quantity,
-      };
-    });
+      });
+    }
+
+    // Ensure every settled planet stocks all 6 core consumer goods
+    if (settled) {
+      for (let i = 0; i < consumerGoodIds.length; i++) {
+        const gId = consumerGoodIds[i];
+        if (!byGood.has(gId)) {
+          const g = goodsById[gId];
+          const baseP = g && g.basePrice ? g.basePrice : 100;
+          const pctJitter = hashToSignedUnit(`${seed}:cons:${gId}`) * 0.1;
+          const dailyUnits = (g && g.unitMass > 0 && g.dailyConsumptionKgPerPerson > 0)
+            ? Math.max(1, Math.round((population * g.dailyConsumptionKgPerPerson) / g.unitMass))
+            : 4;
+          byGood.set(gId, {
+            goodId: gId,
+            price: Math.max(10, Math.round(baseP * (1.05 + pctJitter))),
+            quantity: Math.max(4, dailyUnits * 2),
+          });
+        }
+      }
+    }
+
+    // Tailor local supply & demand around the planet's single industry
+    const ind = industryId ? industriesById[industryId] : null;
+    if (ind) {
+      const batches = Math.max(1, Math.round((population * (ind.batchesPer1000Pop || 10)) / 1000));
+      const outGood = goodsById[ind.outputGoodId];
+      if (outGood) {
+        const outBaseP = outGood.basePrice || 100;
+        const jitter = hashToSignedUnit(`${seed}:out:${ind.outputGoodId}`) * 0.06;
+        const outQty = Math.max(15, batches * (ind.outputQuantity || 1) * 3);
+        const existingOut = byGood.get(ind.outputGoodId);
+        byGood.set(ind.outputGoodId, {
+          goodId: ind.outputGoodId,
+          price: Math.max(10, Math.round(outBaseP * (0.76 + jitter))),
+          quantity: existingOut ? Math.max(existingOut.quantity, outQty) : outQty,
+        });
+      }
+      if (Array.isArray(ind.inputs)) {
+        for (let i = 0; i < ind.inputs.length; i++) {
+          const inp = ind.inputs[i];
+          const inGood = goodsById[inp.goodId];
+          if (!inGood) continue;
+          const inBaseP = inGood.basePrice || 100;
+          const jitter = hashToSignedUnit(`${seed}:in:${inp.goodId}`) * 0.06;
+          const startStock = Math.max(4, batches * inp.quantity * 2);
+          byGood.set(inp.goodId, {
+            goodId: inp.goodId,
+            price: Math.max(10, Math.round(inBaseP * (1.16 + jitter))),
+            quantity: startStock,
+          });
+        }
+      }
+    }
+
+    return Array.from(byGood.values());
   }
 
-  function makeCenterPlanet({ name, img, description, settled = true, fuelPrice = 60, marketKey = 'industrial', seed = name }) {
+  function makeCenterPlanet({ name, img, description, settled = true, population = 1400, industry = 'mining', fuelPrice = 60, marketKey = 'industrial', seed = name }) {
     return {
       name,
       img,
@@ -169,12 +252,14 @@
       y: gh / 2,
       radius: 100,
       settled,
+      population,
+      industry,
       fuelPrice: settled ? fuelPrice : null,
-      market: makeMarket(marketKey, seed),
+      market: makeMarket(marketKey, seed, industry, population, settled),
     };
   }
 
-  function makeOffsetPlanet({ name, img, description, dx, dy, settled = true, fuelPrice = 60, marketKey = 'industrial', seed = name }) {
+  function makeOffsetPlanet({ name, img, description, dx, dy, settled = true, population = 1400, industry = 'mining', fuelPrice = 60, marketKey = 'industrial', seed = name }) {
     return {
       name,
       img,
@@ -183,8 +268,10 @@
       y: gh / 2 + dy,
       radius: 100,
       settled,
+      population,
+      industry,
       fuelPrice: settled ? fuelPrice : null,
-      market: makeMarket(marketKey, seed),
+      market: makeMarket(marketKey, seed, industry, population, settled),
     };
   }
 
@@ -202,6 +289,8 @@
         dx: -750,
         dy: -500,
         settled: true,
+        population: 3100,
+        industry: 'ice_harvesting',
         fuelPrice: 52,
         marketKey: 'ice',
         seed: 'veridian:cairn',
@@ -213,6 +302,8 @@
         dx: 950,
         dy: 620,
         settled: false,
+        population: 220,
+        industry: 'ice_harvesting',
         fuelPrice: null,
         marketKey: 'unsettled_ice',
         seed: 'veridian:hoarfrost',
@@ -226,6 +317,8 @@
         dx: -750,
         dy: -550,
         settled: true,
+        population: 4600,
+        industry: 'electronics_manufacturing',
         fuelPrice: 55,
         marketKey: 'hightech',
         seed: 'aegis:aegis1',
@@ -237,6 +330,8 @@
         dx: 950,
         dy: 650,
         settled: true,
+        population: 2400,
+        industry: 'smelting',
         fuelPrice: 60,
         marketKey: 'industrial',
         seed: 'aegis:foundry',
@@ -250,6 +345,8 @@
         dx: -850,
         dy: 550,
         settled: true,
+        population: 4200,
+        industry: 'farming',
         fuelPrice: 50,
         marketKey: 'agri',
         seed: 'jade:prime',
@@ -261,6 +358,8 @@
         dx: 1000,
         dy: -600,
         settled: true,
+        population: 1500,
+        industry: 'bio_harvesting',
         fuelPrice: 58,
         marketKey: 'mining',
         seed: 'jade:moss',
@@ -274,6 +373,8 @@
         dx: -900,
         dy: -600,
         settled: true,
+        population: 4400,
+        industry: 'heavy_manufacturing',
         fuelPrice: 64,
         marketKey: 'industrial',
         seed: 'crimson:spire',
@@ -285,6 +386,8 @@
         dx: 1050,
         dy: 700,
         settled: false,
+        population: 320,
+        industry: 'mining',
         fuelPrice: null,
         marketKey: 'unsettled_volcanic',
         seed: 'crimson:slag',
@@ -298,6 +401,8 @@
         dx: 700,
         dy: 500,
         settled: true,
+        population: 1100,
+        industry: 'luxury_manufacturing',
         fuelPrice: 95,
         marketKey: 'frontier',
         seed: 'scorch:obsidian',
@@ -309,11 +414,70 @@
         dx: -950,
         dy: -650,
         settled: false,
+        population: 240,
+        industry: 'crystal_mining',
         fuelPrice: null,
         marketKey: 'unsettled_volcanic',
         seed: 'scorch:caldera',
       }),
     ],
+  };
+
+  // Single-industry & population assignment for single-planet systems so every one of the
+  // 14 supply-chain industries is well represented across faction territories and near Spice.
+  const SYSTEM_INDUSTRY_OVERRIDES = {
+    // Cyan (ice & extraction)
+    borealis: { industry: 'silicate_mining', population: 1350 },
+    glacier: { industry: 'ice_harvesting', population: 1100 },
+    frostgate: { industry: 'ice_harvesting', population: 1450 },
+    drift: { industry: 'ice_harvesting', population: 850 },
+    kestrel: { industry: 'mining', population: 1600 },
+    // Blue (balanced industrial/tech/agri federation)
+    cobalt: { industry: 'smelting', population: 2400 },
+    harbor: { industry: 'farming', population: 2100 },
+    bastion: { industry: 'silicate_mining', population: 1750 },
+    citadel: { industry: 'heavy_manufacturing', population: 2600 },
+    trident: { industry: 'consumer_manufacturing', population: 2300 },
+    mariner: { industry: 'bio_harvesting', population: 1650 },
+    // Green (agriculture, bio-polymers, & pharmaceuticals)
+    verdant: { industry: 'farming', population: 2700 },
+    clover: { industry: 'farming', population: 2200 },
+    willow: { industry: 'bio_harvesting', population: 1950 },
+    canopy: { industry: 'bio_harvesting', population: 2100 },
+    briar: { industry: 'chemical_refining', population: 1700 },
+    // Gold (central trade, refining, consumer goods, luxury)
+    meridian: { industry: 'consumer_manufacturing', population: 3400 },
+    aurum: { industry: 'luxury_manufacturing', population: 3100 },
+    helios: { industry: 'farming', population: 2500 },
+    bullion: { industry: 'smelting', population: 2200 },
+    caravan: { industry: 'bio_harvesting', population: 1850 },
+    bazaar: { industry: 'electronics_manufacturing', population: 2900 },
+    // Purple (chemicals, semiconductors, pharmaceuticals, electronics)
+    aether: { industry: 'semiconductors', population: 2800 },
+    nebula: { industry: 'pharmaceuticals', population: 2400 },
+    umbra: { industry: 'chemical_refining', population: 2100 },
+    shroud: { industry: 'electronics_manufacturing', population: 2250 },
+    nyx: { industry: 'ice_harvesting', population: 1200 },
+    void: { industry: 'silicate_mining', population: 1150 },
+    // Red (ore, smelting, heavy manufacturing, consumer assembly)
+    ironhold: { industry: 'smelting', population: 2750 },
+    valkyr: { industry: 'mining', population: 2050 },
+    rampart: { industry: 'mining', population: 1900 },
+    halberd: { industry: 'consumer_manufacturing', population: 2150 },
+    talon: { industry: 'silicate_mining', population: 1550 },
+    // Pink (semiconductors, pharmaceuticals, luxury, electronics)
+    solstice: { industry: 'semiconductors', population: 2600 },
+    aurora: { industry: 'luxury_manufacturing', population: 2900 },
+    zenith: { industry: 'pharmaceuticals', population: 2350 },
+    kronos: { industry: 'ice_harvesting', population: 1300 },
+    prism: { industry: 'crystal_mining', population: 1250 },
+    opal: { industry: 'electronics_manufacturing', population: 2500 },
+    // Orange (crystals, ore, chemicals, frontier raiding)
+    ember: { industry: 'crystal_mining', population: 1050 },
+    cinder: { industry: 'mining', population: 1400 },
+    ash: { industry: 'silicate_mining', population: 950 },
+    furnace: { industry: 'chemical_refining', population: 1300 },
+    abyss: { industry: 'crystal_mining', population: 850 },
   };
 
   // 50 organically scattered star systems forming curved arms, natural rifts,
@@ -545,6 +709,7 @@
     const [id, name, faction, x, y, planetName, imgKey, marketKey, fuelPrice] = SYSTEM_SPECS[i];
     const factionFlavor = FACTION_DESC_FLAVOR[faction] || 'a charted star system';
     const multiPlanets = MULTI_PLANET_OVERRIDES[id];
+    const indOverride = SYSTEM_INDUSTRY_OVERRIDES[id] || null;
     const planets = multiPlanets
       ? multiPlanets
       : [
@@ -553,6 +718,8 @@
             img: IMG_BY_KEY[imgKey] || IMG_BY_KEY.P,
             description: `${planetName} anchors the ${name} system, ${factionFlavor}.`,
             settled: true,
+            population: indOverride ? indOverride.population : 1500,
+            industry: indOverride ? indOverride.industry : 'mining',
             fuelPrice,
             marketKey,
             seed: `${id}:${planetName}`,

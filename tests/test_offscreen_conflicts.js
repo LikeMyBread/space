@@ -347,12 +347,16 @@ async function runTests() {
     const liveMarket = W.getLivePlanetMarket(remoteSys.id, remotePlanet);
     assert(Array.isArray(liveMarket) && liveMarket.length > 0, 'Remote planet must have a live market array');
     const origMarketSnapshot = liveMarket.map((m) => ({ ...m }));
+    const origRemoteIndustry = remotePlanet.industry;
+    const origRemotePop = remotePlanet.population;
+    remotePlanet.industry = null;
+    remotePlanet.population = 0;
 
     // Pick a lightweight good present in both remotePlanet and neighborPlanet, and set ONLY 2 units at rock-bottom price on remotePlanet
     const neighborSys = SYSTEMS_DATA.find((s) => s.id === remoteSys.connections[0]);
     const neighborPlanet = neighborSys && neighborSys.planets && neighborSys.planets[0];
     const neighborMarket = neighborPlanet ? W.getLivePlanetMarket(neighborSys.id, neighborPlanet) : [];
-    const lightGood = GOODS_DATA.find((g) => g.unitMass <= 25) || GOODS_DATA[1];
+    const lightGood = GOODS_DATA.find((g) => !g.isConsumerGood && g.unitMass <= 25) || GOODS_DATA.find((g) => g.unitMass <= 25) || GOODS_DATA[1];
     const scarceGoodId = lightGood.id;
 
     let remoteEntry = liveMarket.find((m) => m.goodId === scarceGoodId);
@@ -422,7 +426,9 @@ async function runTests() {
     assert(fastQty >= 2, `Fast Shuttle should buy the scarce stock first (got ${fastQty})`);
     assert.strictEqual(slowQty, 0, `Slow Boat should arrive second after stock is bought out (got ${slowQty})`);
 
-    // Restore planet live markets
+    // Restore planet live markets & economy metadata
+    remotePlanet.industry = origRemoteIndustry;
+    remotePlanet.population = origRemotePop;
     liveMarket.length = origMarketSnapshot.length;
     for (let i = 0; i < origMarketSnapshot.length; i++) {
       liveMarket[i] = origMarketSnapshot[i];

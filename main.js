@@ -1247,6 +1247,21 @@ const WEAPONS_DATA = (typeof globalThis.WEAPONS_DATA !== 'undefined') ? globalTh
 const HULLS_DATA = (typeof globalThis.HULLS_DATA !== 'undefined') ? globalThis.HULLS_DATA : [];
 const ENGINES_DATA = (typeof globalThis.ENGINES_DATA !== 'undefined') ? globalThis.ENGINES_DATA : [];
 const GOODS_DATA = (typeof globalThis.GOODS_DATA !== 'undefined' && Array.isArray(globalThis.GOODS_DATA)) ? globalThis.GOODS_DATA : [];
+const CONSUMER_GOOD_IDS = (typeof globalThis.CONSUMER_GOOD_IDS !== 'undefined' && Array.isArray(globalThis.CONSUMER_GOOD_IDS))
+  ? globalThis.CONSUMER_GOOD_IDS
+  : GOODS_DATA.filter((g) => g && g.isConsumerGood).map((g) => g.id);
+const RAW_MATERIAL_IDS = (typeof globalThis.RAW_MATERIAL_IDS !== 'undefined' && Array.isArray(globalThis.RAW_MATERIAL_IDS))
+  ? globalThis.RAW_MATERIAL_IDS
+  : GOODS_DATA.filter((g) => g && g.isRawMaterial).map((g) => g.id);
+const INDUSTRIES_DATA = (typeof globalThis.INDUSTRIES_DATA !== 'undefined' && Array.isArray(globalThis.INDUSTRIES_DATA))
+  ? globalThis.INDUSTRIES_DATA
+  : [];
+const INDUSTRIES_BY_ID = (typeof globalThis.INDUSTRIES_BY_ID !== 'undefined' && globalThis.INDUSTRIES_BY_ID)
+  ? globalThis.INDUSTRIES_BY_ID
+  : {};
+const PLANET_PRICE_MIN_RATIO = typeof globalThis.PLANET_PRICE_MIN_RATIO !== 'undefined' ? globalThis.PLANET_PRICE_MIN_RATIO : 0.4;
+const PLANET_PRICE_MAX_RATIO = typeof globalThis.PLANET_PRICE_MAX_RATIO !== 'undefined' ? globalThis.PLANET_PRICE_MAX_RATIO : 2.2;
+const PLANET_DAILY_PRICE_STEP = typeof globalThis.PLANET_DAILY_PRICE_STEP !== 'undefined' ? globalThis.PLANET_DAILY_PRICE_STEP : 0.025;
 const PLANETS_DATA = (typeof globalThis.PLANETS_DATA !== 'undefined') ? globalThis.PLANETS_DATA : [];
 const DEFAULT_SYSTEM_ID = (typeof globalThis.DEFAULT_SYSTEM_ID !== 'undefined') ? globalThis.DEFAULT_SYSTEM_ID : 'spice';
 const SYSTEMS_DATA = (typeof globalThis.SYSTEMS_DATA !== 'undefined' && Array.isArray(globalThis.SYSTEMS_DATA) && globalThis.SYSTEMS_DATA.length > 0)
@@ -1416,6 +1431,12 @@ function getGoodByIdLocal(id) {
     if (found) return found;
   }
   return GOODS_DATA.find((g) => g.id === id) || null;
+}
+
+function getIndustryByIdLocal(id) {
+  if (!id) return null;
+  if (INDUSTRIES_BY_ID && INDUSTRIES_BY_ID[id]) return INDUSTRIES_BY_ID[id];
+  return INDUSTRIES_DATA.find((ind) => ind && ind.id === id) || null;
 }
 
 function getGalacticPriceRatingLocal(goodOrId, price) {
@@ -3570,6 +3591,8 @@ function setup() {
           radius: def.radius,
           img: def.img,
           settled: def.settled === true,
+          population: def.population != null ? Number(def.population) : (def.settled === true ? 1200 : 200),
+          industry: def.industry || null,
           fuelPrice: def.settled === true ? (def.fuelPrice != null ? def.fuelPrice : DEFAULT_FUEL_PRICE) : null,
           market: planetMarketsByKey.get(marketKey),
           vx: 0,
@@ -5802,28 +5825,171 @@ function setup() {
     }
   }
 
-  function replenishAllPlanetMarkets(days = 1) {
-    const stepDays = Math.max(1, Math.trunc(days || 1));
-    for (const liveMarket of planetMarketsByKey.values()) {
-      if (!Array.isArray(liveMarket)) continue;
-      for (let k = 0; k < liveMarket.length; k++) {
-        const item = liveMarket[k];
-        if (!item) continue;
-        if (item.initialQuantity == null) {
-          item.initialQuantity = item.quantity;
+  const planetDemandRemainderByKey = new Map();
+
+  function adjustPlanetItemPrice(item, good, direction) {
+    if (!item || !direction) return;
+    const base = (good && good.basePrice > 0) ? good.basePrice : Math.max(10, Number(item.price) || 50);
+    const minP = Math.max(5, Math.round(base * PLANET_PRICE_MIN_RATIO));
+    const maxP = Math.max(minP + 1, Math.round(base * PLANET_PRICE_MAX_RATIO));
+    const current = Number(item.price) || base;
+    const step = Math.max(1, Math.round(current * PLANET_DAILY_PRICE_STEP));
+    if (direction > 0) {
+      item.price = Math.min(maxP, current + step);
+    } else {
+      item.price = Math.max(minP, current - step);
+    }
+  }
+
+  function getOrCreateMarketEntry(liveMarket, goodId) {
+    let item = liveMarket.find((m) => m && m.goodId === goodId);
+    if (!item) {
+      const good = getGoodByIdLocal(goodId);
+      const baseP = (good && good.basePrice > 0) ? good.basePrice : 100;
+      item = { goodId, price: baseP, quantity: 0, initialQuantity: 0 };
+      liveMarket.push(item);
+    }
+    return item;
+  }
+
+  /**
+   * Simulates one galactic day of planetary economics for a single planet:
+   * 1. Single industry production:
+   *    - Primary extraction produces raw materials (or staples) proportional to population.
+   *    - Secondary manufacturing converts input goods into outputs proportional to population,
+   *      shifting input & output prices based on whether supply/demand needs were met.
+   * 2. Consumer goods consumption:
+   *    - Population consumes core consumer goods (food, water_ice, household_goods, electronics,
+   *      medical, luxury_goods) using per-person daily kg rates; met demand lowers prices slightly,
+   *      unmet demand raises prices slightly.
+   */
+  function simulatePlanetEconomyDay(systemId, planetDef) {
+    if (!planetDef) return null;
+    const liveMarket = getLivePlanetMarket(systemId, planetDef);
+    if (!Array.isArray(liveMarket)) return null;
+
+    const pop = Math.max(0, Math.round(Number(planetDef.population) || (planetDef.settled === true ? 1200 : 200)));
+    const ind = planetDef.industry ? getIndustryByIdLocal(planetDef.industry) : null;
+    const key = `${systemId}:${planetDef.name}`;
+    let rem = planetDemandRemainderByKey.get(key);
+    if (!rem) {
+      rem = {};
+      planetDemandRemainderByKey.set(key, rem);
+    }
+
+    const summary = {
+      systemId,
+      planetName: planetDef.name,
+      population: pop,
+      industryId: ind ? ind.id : null,
+      producedGoodId: ind ? ind.outputGoodId : null,
+      producedUnits: 0,
+      targetBatches: 0,
+      actualBatches: 0,
+      consumedByGood: {},
+      unmetConsumerGoods: [],
+    };
+
+    // 1. Single-Industry Production / Secondary Manufacturing
+    if (ind && pop > 0) {
+      const targetBatches = Math.max(1, Math.round((pop * (ind.batchesPer1000Pop || 15)) / 1000));
+      summary.targetBatches = targetBatches;
+      const outGood = getGoodByIdLocal(ind.outputGoodId);
+      const outItem = getOrCreateMarketEntry(liveMarket, ind.outputGoodId);
+      const outPerBatch = Math.max(1, Number(ind.outputQuantity) || 1);
+      const maxStock = Math.max(180, targetBatches * outPerBatch * 8);
+
+      if (ind.tier === 'primary' || !Array.isArray(ind.inputs) || ind.inputs.length === 0) {
+        const produced = targetBatches * outPerBatch;
+        outItem.quantity = Math.min(maxStock, (outItem.quantity || 0) + produced);
+        summary.actualBatches = targetBatches;
+        summary.producedUnits = produced;
+        // Abundant primary production eases price downward; drained export stock nudges price up
+        if (outItem.quantity >= produced * 2) {
+          adjustPlanetItemPrice(outItem, outGood, -1);
+        } else if (outItem.quantity < produced) {
+          adjustPlanetItemPrice(outItem, outGood, +1);
         }
-        const baseQty = item.initialQuantity;
-        for (let d = 0; d < stepDays; d++) {
-          if (item.quantity < baseQty) {
-            const delta = Math.max(2, Math.ceil((baseQty - item.quantity) * 0.25));
-            item.quantity = Math.min(baseQty, item.quantity + delta);
-          } else if (item.quantity > baseQty) {
-            const delta = Math.max(1, Math.floor((item.quantity - baseQty) * 0.2));
-            item.quantity = Math.max(baseQty, item.quantity - delta);
+      } else {
+        // Secondary manufacturing: compute achievable batches from available input stock
+        let actualBatches = targetBatches;
+        for (let i = 0; i < ind.inputs.length; i++) {
+          const inp = ind.inputs[i];
+          const inItem = getOrCreateMarketEntry(liveMarket, inp.goodId);
+          const perBatch = Math.max(1, Number(inp.quantity) || 1);
+          const possible = Math.floor((inItem.quantity || 0) / perBatch);
+          if (possible < actualBatches) actualBatches = possible;
+        }
+
+        // Consume inputs and shift each input's price based on met vs unmet industrial demand
+        for (let i = 0; i < ind.inputs.length; i++) {
+          const inp = ind.inputs[i];
+          const inGood = getGoodByIdLocal(inp.goodId);
+          const inItem = getOrCreateMarketEntry(liveMarket, inp.goodId);
+          const perBatch = Math.max(1, Number(inp.quantity) || 1);
+          const needed = targetBatches * perBatch;
+          const met = (inItem.quantity || 0) >= needed;
+          inItem.quantity = Math.max(0, (inItem.quantity || 0) - actualBatches * perBatch);
+          adjustPlanetItemPrice(inItem, inGood, met ? -1 : +1);
+        }
+
+        const produced = actualBatches * outPerBatch;
+        outItem.quantity = Math.min(maxStock, (outItem.quantity || 0) + produced);
+        summary.actualBatches = actualBatches;
+        summary.producedUnits = produced;
+        // Full-capacity output softens output price; input-starved shortage raises output price
+        adjustPlanetItemPrice(outItem, outGood, actualBatches >= targetBatches ? -1 : +1);
+      }
+    }
+
+    // 2. Daily Consumer Goods Consumption (population * dailyConsumptionKgPerPerson / unitMass)
+    if (pop > 0) {
+      for (let i = 0; i < CONSUMER_GOOD_IDS.length; i++) {
+        const gId = CONSUMER_GOOD_IDS[i];
+        const good = getGoodByIdLocal(gId);
+        if (!good || !(good.dailyConsumptionKgPerPerson > 0) || !(good.unitMass > 0)) continue;
+        const exactUnits = (pop * good.dailyConsumptionKgPerPerson) / good.unitMass;
+        const acc = (rem[gId] || 0) + exactUnits;
+        const neededUnits = Math.floor(acc);
+        rem[gId] = acc - neededUnits;
+        if (neededUnits <= 0) continue;
+
+        const item = getOrCreateMarketEntry(liveMarket, gId);
+        const avail = item.quantity || 0;
+        if (avail >= neededUnits) {
+          item.quantity = avail - neededUnits;
+          summary.consumedByGood[gId] = neededUnits;
+          adjustPlanetItemPrice(item, good, -1);
+        } else {
+          item.quantity = 0;
+          summary.consumedByGood[gId] = avail;
+          summary.unmetConsumerGoods.push(gId);
+          adjustPlanetItemPrice(item, good, +1);
+        }
+      }
+    }
+
+    return summary;
+  }
+
+  function simulateDailyPlanetEconomies(days = 1) {
+    const stepDays = Math.max(1, Math.trunc(days || 1));
+    if (!Array.isArray(SYSTEMS_DATA)) return;
+    for (let d = 0; d < stepDays; d++) {
+      for (let i = 0; i < SYSTEMS_DATA.length; i++) {
+        const sys = SYSTEMS_DATA[i];
+        if (!sys || !Array.isArray(sys.planets)) continue;
+        for (let j = 0; j < sys.planets.length; j++) {
+          if (sys.planets[j]) {
+            simulatePlanetEconomyDay(sys.id, sys.planets[j]);
           }
         }
       }
     }
+  }
+
+  function replenishAllPlanetMarkets(days = 1) {
+    simulateDailyPlanetEconomies(days);
   }
 
   function getPlanetDataInSystem(systemId, planetName = null) {
@@ -13335,12 +13501,36 @@ function setup() {
     const title = document.getElementById('planet-modal-title');
     const desc = document.getElementById('planet-modal-description') || document.getElementById('planet-modal-desc');
     const img = document.getElementById('planet-modal-image');
+    const popEl = document.getElementById('planet-modal-population');
+    const indEl = document.getElementById('planet-modal-industry');
 
     if (title) {
       title.textContent = planet.data.name;
     }
     if (desc) {
       desc.textContent = planet.data.description || '';
+    }
+    if (popEl) {
+      const popVal = planet.data.population != null ? Math.round(Number(planet.data.population)) : 0;
+      popEl.textContent = popVal > 0 ? popVal.toLocaleString() : 'Unpopulated';
+    }
+    if (indEl) {
+      const ind = planet.data.industry ? getIndustryByIdLocal(planet.data.industry) : null;
+      if (ind) {
+        const outG = getGoodByIdLocal(ind.outputGoodId);
+        const outName = outG ? outG.name : ind.outputGoodId;
+        if (Array.isArray(ind.inputs) && ind.inputs.length > 0) {
+          const inNames = ind.inputs.map((inp) => {
+            const ig = getGoodByIdLocal(inp.goodId);
+            return ig ? ig.name : inp.goodId;
+          });
+          indEl.textContent = `${ind.name} (${inNames.join(' + ')} → ${outName})`;
+        } else {
+          indEl.textContent = `${ind.name} (Produces ${outName})`;
+        }
+      } else {
+        indEl.textContent = 'None';
+      }
     }
     if (img) {
       if (planet.data.img) {
@@ -16099,8 +16289,15 @@ function setup() {
     window.getShipWeaponsMass = getShipWeaponsMass;
     window.recalculateShipPhysics = recalculateShipPhysics;
     window.GOODS_DATA = GOODS_DATA;
+    window.CONSUMER_GOOD_IDS = CONSUMER_GOOD_IDS;
+    window.RAW_MATERIAL_IDS = RAW_MATERIAL_IDS;
+    window.INDUSTRIES_DATA = INDUSTRIES_DATA;
+    window.INDUSTRIES_BY_ID = INDUSTRIES_BY_ID;
+    window.getIndustryById = getIndustryByIdLocal;
     window.getGoodById = getGoodByIdLocal;
     window.getGalacticPriceRating = getGalacticPriceRatingLocal;
+    window.simulatePlanetEconomyDay = simulatePlanetEconomyDay;
+    window.simulateDailyPlanetEconomies = simulateDailyPlanetEconomies;
     window.showGameNotification = showGameNotification;
     window.formatGalacticDate = formatGalacticDate;
     window.getGalacticDate = getGalacticDate;

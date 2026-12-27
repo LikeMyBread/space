@@ -484,7 +484,8 @@ const shuttleHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Shuttle');
 
   // While in debt (-50 cr), purchases must be blocked (cargo, outfit, weapon, engine, ship, fuel, escort)
   W.landOnPlanet(destPlanet);
-  const firstGood = destPlanet.data.market.find((m) => m.quantity > 0);
+  const firstGood = destPlanet.data.market.find((m) => m.quantity > 0) || destPlanet.data.market[0];
+  firstGood.quantity = Math.max(firstGood.quantity || 0, 5);
   assert.strictEqual(W.buyCargo(destPlanet, firstGood.goodId, 1).reason, 'debt', 'Buying cargo must be blocked in debt');
   assert.strictEqual(W.buyOutfit(destPlanet, 'jump_fuel_cell', 1).reason, 'debt', 'Buying outfit must be blocked in debt');
   assert.strictEqual(W.buyWeapon(destPlanet, 'light_blaster').reason, 'debt', 'Buying weapon must be blocked in debt');

@@ -625,6 +625,31 @@
       font-style: italic;
     }
 
+    .planet-economy-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 18px;
+      width: 100%;
+      max-width: 560px;
+      background: #060d17;
+      border: 1px solid #142238;
+      border-radius: 7px;
+      padding: 8px 12px;
+      box-sizing: border-box;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .planet-economy-strip strong {
+      color: #e2e8f0;
+    }
+
+    #planet-modal-industry {
+      color: #38bdf8;
+    }
+
     /* Responsive Trade & Outfitter View (2 columns wide, stacks player inventory/equipment on top when single-column) */
     .trade-columns {
       display: grid;
@@ -3428,6 +3453,10 @@
           <div id="planet-panel-overview" class="planet-tab-panel" role="tabpanel">
             <div class="planet-modal-body">
               <img id="planet-modal-image" class="planet-modal-image" src="" alt="Planet">
+              <div class="planet-economy-strip">
+                <span>POPULATION: <strong id="planet-modal-population">--</strong></span>
+                <span>INDUSTRY: <strong id="planet-modal-industry">--</strong></span>
+              </div>
               <p id="planet-modal-description" class="planet-modal-description"></p>
             </div>
           </div>

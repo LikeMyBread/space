@@ -427,29 +427,35 @@ assert.strictEqual(overCapRes.reason, 'capacity', 'Rejection reason must be capa
 const invTextAtSugar = playerInvList.getAllText();
 assert(invTextAtSugar.includes('Water Ice') && invTextAtSugar.includes('Avg Paid: 25 cr'), 'Inventory column must show good name and Avg Paid');
 
-// Depart Sugar and land on Pepper (Water Ice price is 70 cr -> profit of +45 cr/u!)
+// Depart Sugar (advances 1 galactic day & runs daily planet economy) and land on Pepper
 global.window.departPlanet();
 global.window.landOnPlanet(pepper);
 tradeTabBtn.click();
 
+const pepperIceEntry = pepper.data.market.find((m) => m.goodId === 'water_ice');
+const pepperIcePrice = pepperIceEntry.price;
+pepperIceEntry.quantity = Math.max(pepperIceEntry.quantity, 20);
+const expectedProfit = pepperIcePrice - 25;
 const invTextAtPepper = playerInvList.getAllText();
 assert(invTextAtPepper.includes('Avg Paid: 25 cr'), 'Avg Paid must persist at 25 cr on Pepper');
-assert(invTextAtPepper.includes('Sell: 70 cr'), 'Sell price must show Pepper price (70 cr)');
-assert(invTextAtPepper.includes('+45 cr'), 'Profit indicator must show +45 cr per unit');
+assert(invTextAtPepper.includes(`Sell: ${pepperIcePrice} cr`), `Sell price must show Pepper price (${pepperIcePrice} cr)`);
+assert(invTextAtPepper.includes(`+${expectedProfit} cr`), `Profit indicator must show +${expectedProfit} cr per unit`);
 
-// Buy 10 MORE units of Water Ice at Pepper (70 cr each) -> new weighted avg = (10*25 + 10*70)/20 = 47.5 cr!
+// Buy 10 MORE units of Water Ice at Pepper -> new weighted avg = (10*25 + 10*pepperIcePrice)/20
+const expectedAvg = (10 * 25 + 10 * pepperIcePrice) / 20;
+const expectedAvgStr = expectedAvg % 1 === 0 ? String(expectedAvg) : expectedAvg.toFixed(1);
 const buyRes2 = global.window.buyCargo(pepper, 'water_ice', 10);
 assert.strictEqual(buyRes2.ok, true, 'Buying 10 more Water Ice at Pepper should succeed');
-assert.strictEqual(buyRes2.avgPrice, 47.5, 'Weighted average price paid must update to 47.5 cr');
-assert(playerInvList.getAllText().includes('Avg Paid: 47.5 cr'), 'Inventory column must show updated Avg Paid: 47.5 cr');
+assert.strictEqual(buyRes2.avgPrice, expectedAvg, `Weighted average price paid must update to ${expectedAvg} cr`);
+assert(playerInvList.getAllText().includes(`Avg Paid: ${expectedAvgStr} cr`), `Inventory column must show updated Avg Paid: ${expectedAvgStr} cr`);
 
-// Sell 5 units of Water Ice at Pepper (70 cr each) -> remaining 15 units keep avgPrice 47.5, profit = (70-47.5)*5 = 112.5
+// Sell 5 units of Water Ice at Pepper -> remaining 15 units keep avgPrice
 const creditsBeforeSell = playerShip.data.credits;
 const sellRes = global.window.sellCargo(pepper, 'water_ice', 5);
 assert.strictEqual(sellRes.ok, true, 'Selling 5 Water Ice should succeed');
-assert.strictEqual(playerShip.data.credits, creditsBeforeSell + 350, 'Credits must increase by 5 * 70 = 350');
+assert.strictEqual(playerShip.data.credits, creditsBeforeSell + 5 * pepperIcePrice, `Credits must increase by 5 * ${pepperIcePrice}`);
 assert.strictEqual(playerShip.data.cargo.water_ice.quantity, 15, '15 Water Ice should remain');
-assert.strictEqual(playerShip.data.cargo.water_ice.avgPrice, 47.5, 'Avg paid price remains 47.5 after partial sale');
+assert.strictEqual(playerShip.data.cargo.water_ice.avgPrice, expectedAvg, `Avg paid price remains ${expectedAvg} after partial sale`);
 
 // Sell remaining 15 units -> cargo empty, physics return to empty mass/accel/maxSpeed!
 global.window.sellCargo(pepper, 'water_ice', 15);
