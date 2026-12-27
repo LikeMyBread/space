@@ -59,6 +59,8 @@ const validFactionNames = new Set(paintsMod.FACTION_PAINTS.map((p) => p.name));
 const systemsByFaction = new Map();
 let settledCount = 0;
 let emptyCount = 0;
+let claimedEmptyCount = 0;
+let unclaimedEmptyCount = 0;
 let singleCenterPlanetCount = 0;
 let multiPlanetCount = 0;
 const seenIds = new Set();
@@ -69,8 +71,13 @@ for (const sys of SYSTEMS_DATA) {
 
   if (sys.isEmpty) {
     emptyCount++;
-    assert.strictEqual(sys.faction, null, `Empty system ${sys.id} must have faction === null`);
     assert(Array.isArray(sys.planets) && sys.planets.length === 0, `Empty system ${sys.id} must have 0 planets`);
+    if (sys.faction !== null) {
+      assert(validFactionNames.has(sys.faction), `Claimed empty system ${sys.id} must have a valid faction (got ${sys.faction})`);
+      claimedEmptyCount++;
+    } else {
+      unclaimedEmptyCount++;
+    }
   } else {
     settledCount++;
     assert(validFactionNames.has(sys.faction), `Settled system ${sys.id} must be controlled by a valid faction (got ${sys.faction})`);
@@ -90,6 +97,13 @@ for (const sys of SYSTEMS_DATA) {
 
 assert.strictEqual(settledCount, 70, `Galaxy must have 70 settled systems (got ${settledCount})`);
 assert.strictEqual(emptyCount, 25, `Galaxy must have 25 empty systems (got ${emptyCount})`);
+assert.strictEqual(claimedEmptyCount, 22, `22 empty systems bordered by a single claimed faction must be claimed (got ${claimedEmptyCount})`);
+assert.strictEqual(unclaimedEmptyCount, 3, `3 multi-faction border empty systems must remain unclaimed (got ${unclaimedEmptyCount})`);
+assert.strictEqual(getSystemById('frontier_w1').faction, 'Blue', 'frontier_w1 bordered only by Blue must be claimed by Blue');
+assert.strictEqual(getSystemById('frontier_ne2').faction, 'Pink', 'frontier_ne2 surrounded by Pink-claimed systems must be claimed by Pink');
+assert.strictEqual(getSystemById('rift_nw').faction, null, 'rift_nw bordered by Cyan and Purple must remain unclaimed');
+assert.strictEqual(getSystemById('frontier_nw3').faction, null, 'frontier_nw3 bordered by Blue and Cyan must remain unclaimed');
+assert.strictEqual(getSystemById('frontier_e2').faction, null, 'frontier_e2 bordered by Pink and Red must remain unclaimed');
 assert(singleCenterPlanetCount >= 60, `Most settled systems must have a single centered planet (got ${singleCenterPlanetCount}/${settledCount})`);
 assert(multiPlanetCount >= 4 && multiPlanetCount <= 10, `Multi-planet systems should be rare (got ${multiPlanetCount}/${settledCount})`);
 
@@ -757,26 +771,42 @@ assert.strictEqual(playerShip.data.jumpFuel, 0, 'Return jump consumes 1 unit of 
 
 console.log('✓ Wormhole entry consumes 1 jump fuel, blocks at 0 fuel, and transitions smoothly between systems');
 
-// 8. Verify faction-colored map nodes, empty-system styling, and right-side Faction Key legend
+// 8. Verify faction-colored map nodes, claimed/unclaimed empty-circle styling, and right-side Faction Key legend
 const legendEl = document.getElementById('galaxy-map-legend');
 assert(legendEl, '#galaxy-map-legend must exist');
+const mapOpsForEmpty = mapCanvas.getContext('2d')._ops;
+mapOpsForEmpty.length = 0;
 global.window.drawGalaxyMap();
 for (const sys of SYSTEMS_DATA) {
-  if (sys.isEmpty) {
-    assert.strictEqual(global.window.getSystemFactionColor(sys), sys.starColor,
-      `Empty system ${sys.id} must use muted empty starColor (${sys.starColor})`);
-  } else {
+  if (sys.faction) {
     const fp = paintsMod.FACTION_PAINTS.find((p) => p.name === sys.faction);
     assert.strictEqual(global.window.getSystemFactionColor(sys), fp.hex,
-      `System ${sys.id} must be colored with controlling faction ${sys.faction} hex (${fp.hex})`);
+      `Claimed system ${sys.id} must use faction ${sys.faction} hex (${fp.hex})`);
+  } else {
+    assert.strictEqual(global.window.getSystemFactionColor(sys), sys.starColor,
+      `Unclaimed empty system ${sys.id} must use muted empty starColor (${sys.starColor})`);
   }
 }
+// Verify claimed empty systems draw as hollow circles stroked in their faction's color
+const blueHex = paintsMod.FACTION_PAINTS.find((p) => p.name === 'Blue').hex;
+const pinkHex = paintsMod.FACTION_PAINTS.find((p) => p.name === 'Pink').hex;
+assert(
+  mapOpsForEmpty.some((o) => o.op === 'stroke' && o.strokeStyle === blueHex),
+  `Claimed empty Blue systems must render as hollow circles stroked in Blue (${blueHex})`
+);
+assert(
+  mapOpsForEmpty.some((o) => o.op === 'stroke' && o.strokeStyle === pinkHex),
+  `Claimed empty Pink systems must render as hollow circles stroked in Pink (${pinkHex})`
+);
+
 assert(legendEl.children.length >= 2, 'Faction key legend must render title and faction list');
 const legendList = legendEl.children[1];
 assert.strictEqual(legendList.children.length, paintsMod.FACTION_PAINTS.length + 1,
-  `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions plus Empty / Unclaimed`);
+  `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions plus Unclaimed`);
 const emptyLegendItem = legendList.children[legendList.children.length - 1];
-assert.strictEqual(emptyLegendItem.children[1].textContent, '25', 'Empty / Unclaimed legend count must equal 25');
+assert.strictEqual(emptyLegendItem.children[1].textContent, '3', 'Unclaimed legend count must equal 3');
+const totalLegendCount = legendList.children.reduce((sum, item) => sum + Number(item.children[1].textContent), 0);
+assert.strictEqual(totalLegendCount, 95, `Faction Key counts must sum to 95 total systems (got ${totalLegendCount})`);
 
 // Verify highlighted system description mentions industries present in settled systems (and none in empty systems)
 const mapDescEl = document.getElementById('map-info-desc');

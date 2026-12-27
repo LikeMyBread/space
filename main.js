@@ -14947,7 +14947,7 @@ function setup() {
   }
 
   function isEmptySystem(sys) {
-    return !!(sys && (sys.isEmpty || !sys.faction || !Array.isArray(sys.planets) || sys.planets.length === 0));
+    return !!(sys && (sys.isEmpty || !Array.isArray(sys.planets) || sys.planets.length === 0));
   }
 
   function renderGalaxyMapLegend() {
@@ -14955,12 +14955,12 @@ function setup() {
     if (!legendEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
 
     const counts = {};
-    let emptyCount = 0;
+    let unclaimedCount = 0;
     for (const s of SYSTEMS_DATA) {
-      if (isEmptySystem(s)) {
-        emptyCount++;
-      } else if (s && s.faction) {
+      if (s && s.faction) {
         counts[s.faction] = (counts[s.faction] || 0) + 1;
+      } else {
+        unclaimedCount++;
       }
     }
 
@@ -15004,7 +15004,7 @@ function setup() {
       listEl.appendChild(itemEl);
     }
 
-    if (emptyCount > 0) {
+    if (unclaimedCount > 0) {
       const emptyItemEl = document.createElement('div');
       emptyItemEl.className = 'galaxy-map-legend-item';
       if (typeof emptyItemEl.setAttribute === 'function') {
@@ -15023,14 +15023,14 @@ function setup() {
 
       const nameEl = document.createElement('span');
       nameEl.className = 'galaxy-map-legend-name';
-      nameEl.textContent = 'Empty / Unclaimed';
+      nameEl.textContent = 'Unclaimed';
 
       leftEl.appendChild(swatchEl);
       leftEl.appendChild(nameEl);
 
       const countEl = document.createElement('span');
       countEl.className = 'galaxy-map-legend-count';
-      countEl.textContent = String(emptyCount);
+      countEl.textContent = String(unclaimedCount);
 
       emptyItemEl.appendChild(leftEl);
       emptyItemEl.appendChild(countEl);
@@ -15320,7 +15320,7 @@ function setup() {
 
         const touchesCurrent = sys.id === currentSystemId || other.id === currentSystemId;
         const touchesEmpty = isEmptySystem(sys) || isEmptySystem(other);
-        const sameFaction = !touchesEmpty && sys.faction && other.faction && sys.faction === other.faction;
+        const sameFaction = !!(sys.faction && other.faction && sys.faction === other.faction);
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(p1.cx, p1.cy);
@@ -15330,8 +15330,8 @@ function setup() {
           ctx.lineWidth = 1.8;
           if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
         } else if (sameFaction) {
-          ctx.strokeStyle = hexToRgba(getSystemFactionColor(sys), 0.42);
-          ctx.lineWidth = 1.3;
+          ctx.strokeStyle = hexToRgba(getSystemFactionColor(sys), touchesEmpty ? 0.34 : 0.42);
+          ctx.lineWidth = touchesEmpty ? 1.15 : 1.3;
         } else if (touchesEmpty) {
           ctx.strokeStyle = 'rgba(100, 116, 139, 0.24)';
           ctx.lineWidth = 0.95;
@@ -15349,20 +15349,24 @@ function setup() {
     const pulseNorm = (getCurrentSystemRingRadius(nowMs) - MAP_CURRENT_RING_MIN_RADIUS) / Math.max(0.001, MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
     const currentRingAlpha = 0.95 - pulseNorm * 0.35;
 
-    // Draw star system nodes (filled faction-colored stars for settled systems, hollow muted rings for empty systems)
+    // Draw star system nodes (filled faction-colored dots for settled systems, hollow faction-colored or slate circles for empty systems)
     for (const sys of SYSTEMS_DATA) {
       const { cx, cy } = proj.toCanvas(sys.x, sys.y);
       const isCurrent = sys.id === currentSystemId;
       const isSelected = sys.id === selectedMapSystemId;
       const emptySys = isEmptySystem(sys);
+      const claimedEmpty = emptySys && !!sys.faction;
       const factionColor = getSystemFactionColor(sys);
 
       // Soft territory / star halo
       ctx.beginPath();
-      ctx.arc(cx, cy, (emptySys ? (isCurrent ? 9.5 : 5.5) : (isCurrent ? 11.5 : 8)) * uiScale, 0, Math.PI * 2);
-      ctx.fillStyle = emptySys
+      const haloRadius = emptySys
+        ? (claimedEmpty ? (isCurrent ? 10 : 6.5) : (isCurrent ? 9.5 : 5.5))
+        : (isCurrent ? 11.5 : 8);
+      ctx.arc(cx, cy, haloRadius * uiScale, 0, Math.PI * 2);
+      ctx.fillStyle = (emptySys && !claimedEmpty)
         ? `rgba(100, 116, 139, ${isCurrent ? 0.26 : 0.11})`
-        : hexToRgba(factionColor, isCurrent ? 0.32 : 0.16);
+        : hexToRgba(factionColor, emptySys ? (isCurrent ? 0.28 : 0.14) : (isCurrent ? 0.32 : 0.16));
       ctx.fill();
 
       // Slowly expanding and contracting white circle around the current system
@@ -15388,18 +15392,22 @@ function setup() {
         ctx.stroke();
       }
 
-      // System core dot (hollow muted ring for empty systems, solid faction dot for settled systems)
-      const coreRadius = (emptySys ? (isCurrent ? 4.4 : 3.2) : (isCurrent ? 5.2 : 4.2)) * uiScale;
+      // System core dot (hollow faction-colored or muted ring for empty systems, solid faction dot for settled systems)
+      const coreRadius = (emptySys
+        ? (claimedEmpty ? (isCurrent ? 4.8 : 3.8) : (isCurrent ? 4.4 : 3.2))
+        : (isCurrent ? 5.2 : 4.2)) * uiScale;
       ctx.beginPath();
       ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
       ctx.fillStyle = emptySys ? '#091124' : factionColor;
       ctx.fill();
 
-      // Crisp outline for contrast on dark space
+      // Crisp outline for contrast on dark space (faction color for claimed empty circles)
       ctx.beginPath();
       ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = emptySys ? 'rgba(148, 163, 184, 0.85)' : 'rgba(248, 250, 252, 0.55)';
-      ctx.lineWidth = emptySys ? 1.2 : 0.85;
+      ctx.strokeStyle = emptySys
+        ? (claimedEmpty ? factionColor : 'rgba(148, 163, 184, 0.85)')
+        : 'rgba(248, 250, 252, 0.55)';
+      ctx.lineWidth = emptySys ? (claimedEmpty ? 1.65 : 1.2) : 0.85;
       ctx.stroke();
 
       // System name label
@@ -15408,7 +15416,7 @@ function setup() {
         ? `bold ${labelFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`
         : `${labelFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillStyle = (isCurrent || isSelected) ? '#f8fafc' : (emptySys ? '#94a3b8' : '#cbd5e1');
+      ctx.fillStyle = (isCurrent || isSelected) ? '#f8fafc' : ((emptySys && !claimedEmpty) ? '#94a3b8' : '#cbd5e1');
       ctx.fillText(sys.name, cx, cy + (emptySys ? 14 : 16) * uiScale);
 
       if (isCurrent) {

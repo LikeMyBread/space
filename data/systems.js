@@ -842,6 +842,34 @@
     if (!b.connections.includes(aId)) b.connections.push(aId);
   }
 
+  // Claim empty systems whose claimed wormhole neighbors all belong to a single faction
+  // (ignoring unclaimed neighbors, propagating synchronously until convergence).
+  let claimChanged = true;
+  while (claimChanged) {
+    claimChanged = false;
+    const pendingClaims = [];
+    for (let i = 0; i < SYSTEMS_DATA.length; i++) {
+      const sys = SYSTEMS_DATA[i];
+      if (!sys.isEmpty || sys.faction) continue;
+      const claimedFactions = new Set();
+      for (let j = 0; j < sys.connections.length; j++) {
+        const nb = byId.get(sys.connections[j]);
+        if (nb && nb.faction) {
+          claimedFactions.add(nb.faction);
+        }
+      }
+      if (claimedFactions.size === 1) {
+        pendingClaims.push([sys, Array.from(claimedFactions)[0]]);
+      }
+    }
+    for (let i = 0; i < pendingClaims.length; i++) {
+      const [sys, fac] = pendingClaims[i];
+      sys.faction = fac;
+      sys.starColor = FACTION_HEX[fac] || EMPTY_STAR_COLOR;
+      claimChanged = true;
+    }
+  }
+
   function getSystemById(id) {
     return byId.get(id) || null;
   }
