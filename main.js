@@ -14799,6 +14799,7 @@ function setup() {
     const messageEl = document.getElementById('hail-message');
     const talkShopBtn = document.getElementById('hail-talk-shop-btn');
     const requestRepairBtn = document.getElementById('hail-request-repair-btn');
+    const dismissEscortBtn = document.getElementById('hail-dismiss-escort-btn');
 
     if (titleEl) titleEl.textContent = shipDisplayName;
     if (factionEl) {
@@ -14847,6 +14848,22 @@ function setup() {
         requestRepairBtn.disabled = true;
       }
     }
+    if (dismissEscortBtn) {
+      const isPlayerEscort = !!(
+        playerShip &&
+        playerShip.data &&
+        ship.data.escortOwnerId === playerShip.data.id &&
+        !ship.data.isDestroyed
+      );
+      if (isPlayerEscort) {
+        if (dismissEscortBtn.classList) dismissEscortBtn.classList.remove('hidden');
+        dismissEscortBtn.disabled = false;
+        dismissEscortBtn.textContent = 'Dismiss Escort';
+      } else {
+        if (dismissEscortBtn.classList) dismissEscortBtn.classList.add('hidden');
+        dismissEscortBtn.disabled = true;
+      }
+    }
 
     const previewCanvas = document.getElementById('hail-ship-preview-canvas');
     drawShipPreviewOnCanvas(previewCanvas, ship, 56, 56, 10);
@@ -14857,6 +14874,29 @@ function setup() {
     }
     focusDefaultModalButton('hail-close-btn');
     return true;
+  }
+
+  function dismissHailedEscort() {
+    if (!isHailing || !currentHailedShip || !currentHailedShip.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    if (currentHailedShip.data.escortOwnerId !== playerShip.data.id) {
+      return { ok: false, reason: 'not_player_escort' };
+    }
+    const res = dismissEscort(currentHailedShip.data.id);
+    if (res && res.ok) {
+      const dismissBtn = document.getElementById('hail-dismiss-escort-btn');
+      if (dismissBtn) {
+        if (dismissBtn.classList) dismissBtn.classList.add('hidden');
+        dismissBtn.disabled = true;
+      }
+      const msgEl = document.getElementById('hail-message');
+      if (msgEl) {
+        msgEl.textContent = `"Understood, captain. Contract terminated—safe flying out there." (${res.shipName} has left your fleet.)`;
+      }
+      focusDefaultModalButton('hail-close-btn');
+    }
+    return res;
   }
 
   function hailTargetShip() {
@@ -15163,6 +15203,24 @@ function setup() {
     };
   }
 
+  function formatSystemIndustriesSummary(sys) {
+    if (!sys || !Array.isArray(sys.planets) || sys.planets.length === 0) return '';
+    const seen = new Set();
+    const labels = [];
+    for (let i = 0; i < sys.planets.length; i++) {
+      const pl = sys.planets[i];
+      if (!pl || !pl.industry) continue;
+      if (seen.has(pl.industry)) continue;
+      seen.add(pl.industry);
+      const ind = getIndustryByIdLocal(pl.industry);
+      if (!ind) continue;
+      const outGood = ind.outputGoodId ? getGoodByIdLocal(ind.outputGoodId) : null;
+      labels.push(outGood ? `${ind.name} (${outGood.name})` : ind.name);
+    }
+    if (labels.length === 0) return '';
+    return `${labels.length === 1 ? 'Industry' : 'Industries'}: ${labels.join(', ')}.`;
+  }
+
   function updateGalaxyMapInfo(sysId) {
     const sys = getSystemByIdLocal(sysId || currentSystemId);
     if (!sys) return;
@@ -15194,7 +15252,11 @@ function setup() {
       metaEl.textContent = `${factionLabel.toUpperCase()} • ${statusTag} • ${planetLabel}`;
     }
     if (descEl) {
-      descEl.textContent = sys.description || '';
+      const baseDesc = sys.description || '';
+      const industrySummary = formatSystemIndustriesSummary(sys);
+      descEl.textContent = industrySummary
+        ? (baseDesc ? `${baseDesc} ${industrySummary}` : industrySummary)
+        : baseDesc;
     }
     if (routesEl) {
       const connList = (sys.connections || [])
@@ -16014,6 +16076,14 @@ function setup() {
     });
   }
 
+  const hailDismissEscortBtn = document.getElementById('hail-dismiss-escort-btn');
+  if (hailDismissEscortBtn) {
+    hailDismissEscortBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      dismissHailedEscort();
+    });
+  }
+
   const hailCloseBtn = document.getElementById('hail-close-btn');
   if (hailCloseBtn) {
     hailCloseBtn.addEventListener('click', (event) => {
@@ -16339,6 +16409,8 @@ function setup() {
     window.renderEscortsTab = renderEscortsTab;
     window.hireEscort = hireEscort;
     window.dismissEscort = dismissEscort;
+    window.dismissHailedEscort = dismissHailedEscort;
+    window.formatSystemIndustriesSummary = formatSystemIndustriesSummary;
     window.CREW_DAILY_WAGE = CREW_DAILY_WAGE;
     window.ESCORT_HIRE_FEE_RATIO = ESCORT_HIRE_FEE_RATIO;
     window.ESCORT_DAILY_FEE_RATIO = ESCORT_DAILY_FEE_RATIO;

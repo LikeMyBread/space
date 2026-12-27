@@ -11,6 +11,7 @@ const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
 const requiredIds = [
   'hail-modal',
   'hail-close-btn',
+  'hail-dismiss-escort-btn',
   'hail-message',
   'hail-ship-title',
   'hail-faction-badge',
@@ -151,6 +152,11 @@ const hailCloseBtnEl = createMockEl('button', 'hail-close-btn');
 hailModalEl.appendChild(hailCloseBtnEl);
 domMap.set('hail-close-btn', hailCloseBtnEl);
 
+const hailDismissEscortBtnEl = createMockEl('button', 'hail-dismiss-escort-btn');
+hailDismissEscortBtnEl.classList.add('hidden');
+hailModalEl.appendChild(hailDismissEscortBtnEl);
+domMap.set('hail-dismiss-escort-btn', hailDismissEscortBtnEl);
+
 const pauseModalEl = createMockEl('div', 'pause-modal');
 pauseModalEl.classList.add('hidden');
 domMap.set('pause-modal', pauseModalEl);
@@ -266,6 +272,8 @@ assert.strictEqual(global.window.currentHailedShip, neutralShip, 'currentHailedS
 assert(!hailModalEl.classList.contains('hidden'), 'Hail modal must become visible');
 assert.strictEqual(global.document.activeElement, hailCloseBtnEl, 'Close button must be focused when hail modal opens');
 assert.strictEqual(document.getElementById('hail-attitude-badge').textContent, 'Neutral');
+assert(hailDismissEscortBtnEl.classList.contains('hidden'), 'Dismiss Escort button must be hidden when hailing a non-escort ship');
+assert.strictEqual(hailDismissEscortBtnEl.disabled, true, 'Dismiss Escort button must be disabled for non-escort ship');
 assert(document.getElementById('hail-message').textContent.toLowerCase().includes('greetings'),
   `Neutral ship must show a greeting, got "${document.getElementById('hail-message').textContent}"`);
 assert(typeof neutralShip.data.shipName === 'string' && neutralShip.data.shipName.length > 0, 'NPC ship must have a generated shipName');
@@ -320,6 +328,28 @@ assert.strictEqual(global.window.isHailing, false, 'Pressing Escape must close h
 assert.strictEqual(global.window.isGamePaused, false, 'Closing hail modal with Escape must not open pause menu');
 assert(hailModalEl.classList.contains('hidden'), 'Hail modal must be hidden after Escape');
 console.log('✓ Hailing a hostile ship displays hostile statement and Escape cleanly closes modal');
+
+// 5b. Hail a hired player escort -> Dismiss Escort button visible & dismisses escort from fleet
+const escortShip = global.window.buildShip(hullsMod.HULLS_DATA.find((h) => h.name === 'Skate'), null, bluePaint);
+escortShip.data.escortOwnerId = global.window.playerShip.data.id;
+escortShip.data.escortDailyFee = 50;
+global.window.ships.push(escortShip);
+global.window.currentTargetId = escortShip.data.id;
+assert.strictEqual(global.window.getFleetEscortsForLeader(global.window.playerShip.data.id).length, 1, 'Player must have 1 hired escort before hailing');
+
+pressKey('KeyE', 'e', 69);
+assert.strictEqual(global.window.isHailing, true, 'Pressing E hails player escort');
+assert(!hailDismissEscortBtnEl.classList.contains('hidden'), 'Dismiss Escort button must be visible when hailing player escort');
+assert.strictEqual(hailDismissEscortBtnEl.disabled, false, 'Dismiss Escort button must be enabled when hailing player escort');
+
+hailDismissEscortBtnEl.click();
+assert.strictEqual(escortShip.data.escortOwnerId, null, 'Clicking Dismiss Escort must clear escortOwnerId');
+assert.strictEqual(global.window.getFleetEscortsForLeader(global.window.playerShip.data.id).length, 0, 'Dismissed escort must be removed from player fleet');
+assert(hailDismissEscortBtnEl.classList.contains('hidden'), 'Dismiss Escort button must hide after dismissal');
+assert(document.getElementById('hail-message').textContent.toLowerCase().includes('left your fleet'),
+  `Hail message must confirm escort left fleet, got "${document.getElementById('hail-message').textContent}"`);
+hailCloseBtnEl.click();
+console.log('✓ Hailing a hired escort exposes Dismiss Escort option and cleanly dismisses them from the fleet');
 
 // 6. Calling hailTargetShip directly on a planet or with no target notifies player gracefully
 const firstPlanet = global.window.planets[0];

@@ -31,6 +31,7 @@ const keybindingsMod = require('../data/keybindings.js');
 const hullsMod = require('../data/hulls.js');
 const enginesMod = require('../data/engines.js');
 const weaponsMod = require('../data/weapons.js');
+const goodsMod = require('../data/goods.js');
 const planetsMod = require('../data/planets.js');
 const systemsMod = require('../data/systems.js');
 const paintsMod = require('../data/paints.js');
@@ -41,6 +42,7 @@ Object.assign(globalThis, keybindingsMod);
 Object.assign(globalThis, hullsMod);
 Object.assign(globalThis, enginesMod);
 Object.assign(globalThis, weaponsMod);
+Object.assign(globalThis, goodsMod);
 Object.assign(globalThis, planetsMod);
 Object.assign(globalThis, systemsMod);
 Object.assign(globalThis, paintsMod);
@@ -775,7 +777,24 @@ assert.strictEqual(legendList.children.length, paintsMod.FACTION_PAINTS.length +
   `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions plus Empty / Unclaimed`);
 const emptyLegendItem = legendList.children[legendList.children.length - 1];
 assert.strictEqual(emptyLegendItem.children[1].textContent, '25', 'Empty / Unclaimed legend count must equal 25');
-console.log('✓ Galaxy Map colors settled systems by faction, distinguishes empty systems, and lists Empty / Unclaimed (25) in Faction Key');
+
+// Verify highlighted system description mentions industries present in settled systems (and none in empty systems)
+const mapDescEl = document.getElementById('map-info-desc');
+assert(
+  mapDescEl.textContent.includes('Industries:') && mapDescEl.textContent.includes('Ice Harvesting') && mapDescEl.textContent.includes('Ore Mining'),
+  `Spice map description must list both Ice Harvesting and Ore Mining industries (got "${mapDescEl.textContent}")`
+);
+const meridianSys = getSystemById('meridian');
+const meridianInd = goodsMod.getIndustryById(meridianSys.planets[0].industry);
+const meridianSummary = global.window.formatSystemIndustriesSummary(meridianSys);
+assert(
+  meridianSummary.includes('Industry:') && meridianSummary.includes(meridianInd.name),
+  `Single-planet system summary must list its industry (got "${meridianSummary}")`
+);
+const emptySysSummary = global.window.formatSystemIndustriesSummary(getSystemById('rift_nw'));
+assert.strictEqual(emptySysSummary, '', 'Empty system must have empty industry summary');
+
+console.log('✓ Galaxy Map colors settled systems by faction, distinguishes empty systems, lists Empty / Unclaimed (25), and displays system industries in descriptions');
 
 // 9. Verify slowly expanding & contracting white ring around the current system
 const getCurrentSystemRingRadius = global.window.getCurrentSystemRingRadius;

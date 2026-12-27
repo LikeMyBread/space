@@ -1508,6 +1508,35 @@
       display: none;
     }
 
+    .btn-dismiss-escort {
+      background: #3f1420;
+      border-color: #f87171;
+      color: #fef2f2;
+      padding: 9px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      border-radius: 6px;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(248, 113, 113, 0.25);
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .btn-dismiss-escort:hover:not(:disabled) {
+      background: #991b1b;
+      box-shadow: 0 0 18px rgba(248, 113, 113, 0.5);
+    }
+
+    .btn-dismiss-escort:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .btn-dismiss-escort.hidden {
+      display: none;
+    }
+
     /* Boarding & Repair Docking Modal */
     #boarding-modal {
       position: absolute;
@@ -3783,6 +3812,7 @@
           <div id="hail-message" class="hail-message-box">Greetings, captain. Clear skies and safe travels.</div>
           <div class="hail-modal-footer">
             <button id="hail-request-repair-btn" class="btn btn-request-repair hidden" type="button">Request Repair</button>
+            <button id="hail-dismiss-escort-btn" class="btn btn-dismiss-escort hidden" type="button">Dismiss Escort</button>
             <button id="hail-talk-shop-btn" class="btn btn-talk-shop" type="button">Talk Shop</button>
             <button id="hail-close-btn" class="btn btn-depart" type="button">Close</button>
           </div>
