@@ -26,8 +26,8 @@ assert(tradeColsCss && tradeColsCss[0].includes('auto-fit'), '.trade-columns mus
 const compactMediaBlock = styleBlock.slice(styleBlock.indexOf('@media (max-width: 799px)'));
 const compactTradeColsCss = compactMediaBlock.match(/\.trade-columns\s*\{[^}]*\}/);
 assert(compactTradeColsCss && compactTradeColsCss[0].includes('grid-template-columns: 1fr'), 'Compact (<800px) .trade-columns must stack into 1 column');
-const compactPlayerTopCss = compactMediaBlock.match(/#trade-player-column,\s*#outfitter-installed-column\s*\{[^}]*\}/);
-assert(compactPlayerTopCss && compactPlayerTopCss[0].includes('order: -1'), 'Single-column Trade and Outfitter must place player inventory and installed equipment on top via order: -1');
+const compactPlayerTopCss = compactMediaBlock.match(/#trade-player-column,\s*#outfitter-installed-column(?:,\s*#escorts-fleet-column)?\s*\{[^}]*\}/);
+assert(compactPlayerTopCss && compactPlayerTopCss[0].includes('order: -1'), 'Single-column Trade, Outfitter, and Hire Escort must place player inventory, equipment, and fleet on top via order: -1');
 const shipyardItemCss = styleBlock.match(/\.shipyard-item\s*\{[^}]*\}/);
 assert(shipyardItemCss && shipyardItemCss[0].includes('flex-shrink: 0'), '.shipyard-item must set flex-shrink: 0 so wide-screen scrollable list does not squish items');
 console.log('✓ index.html Outfitter, expandable Shipyard, and responsive Planet menu CSS verified');

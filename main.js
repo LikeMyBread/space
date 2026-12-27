@@ -515,6 +515,10 @@ const WORMHOLE_CULL_MARGIN = typeof globalThis.WORMHOLE_CULL_MARGIN !== 'undefin
 const STARTING_CREDITS = typeof globalThis.STARTING_CREDITS !== 'undefined' ? globalThis.STARTING_CREDITS : 2000;
 const DEFAULT_FUEL_PRICE = typeof globalThis.DEFAULT_FUEL_PRICE !== 'undefined' ? globalThis.DEFAULT_FUEL_PRICE : 60;
 const DEFAULT_PLAYER_SHIP_NAME = typeof globalThis.DEFAULT_PLAYER_SHIP_NAME !== 'undefined' ? globalThis.DEFAULT_PLAYER_SHIP_NAME : 'SS Wanderer';
+const CREW_DAILY_WAGE = typeof globalThis.CREW_DAILY_WAGE !== 'undefined' ? globalThis.CREW_DAILY_WAGE : 100;
+const ESCORT_HIRE_FEE_RATIO = typeof globalThis.ESCORT_HIRE_FEE_RATIO !== 'undefined' ? globalThis.ESCORT_HIRE_FEE_RATIO : 0.05;
+const ESCORT_DAILY_FEE_RATIO = typeof globalThis.ESCORT_DAILY_FEE_RATIO !== 'undefined' ? globalThis.ESCORT_DAILY_FEE_RATIO : 0.005;
+const MAX_NPC_FLEET_ESCORTS = typeof globalThis.MAX_NPC_FLEET_ESCORTS !== 'undefined' ? globalThis.MAX_NPC_FLEET_ESCORTS : 4;
 const GALACTIC_START_YEAR = typeof globalThis.GALACTIC_START_YEAR !== 'undefined' ? globalThis.GALACTIC_START_YEAR : 2943;
 const GALACTIC_START_MONTH = typeof globalThis.GALACTIC_START_MONTH !== 'undefined' ? globalThis.GALACTIC_START_MONTH : 3;
 const GALACTIC_START_DAY = typeof globalThis.GALACTIC_START_DAY !== 'undefined' ? globalThis.GALACTIC_START_DAY : 30;
@@ -538,8 +542,59 @@ function isMerchantHull(hull) {
   return !!(hull && isMerchantHullClassLocal(hull.hullClass));
 }
 
+function getHullCrew(hullOrShipOrRecord) {
+  if (!hullOrShipOrRecord) return 1;
+  if (hullOrShipOrRecord.data && hullOrShipOrRecord.data.hull) {
+    const c = hullOrShipOrRecord.data.hull.crew;
+    return Math.max(1, Math.round(c != null ? Number(c) : 1));
+  }
+  if (hullOrShipOrRecord.hull && typeof hullOrShipOrRecord.hull === 'object') {
+    const c = hullOrShipOrRecord.hull.crew;
+    return Math.max(1, Math.round(c != null ? Number(c) : 1));
+  }
+  if (hullOrShipOrRecord.crew != null) {
+    return Math.max(1, Math.round(Number(hullOrShipOrRecord.crew) || 1));
+  }
+  const hName = typeof hullOrShipOrRecord === 'string'
+    ? hullOrShipOrRecord
+    : (hullOrShipOrRecord.hullName || hullOrShipOrRecord.name || null);
+  if (hName && typeof HULLS_DATA !== 'undefined' && Array.isArray(HULLS_DATA)) {
+    const found = HULLS_DATA.find((h) => h && h.name === hName);
+    if (found && found.crew != null) return Math.max(1, Math.round(Number(found.crew) || 1));
+  }
+  return 1;
+}
+
+function getLeadShipCrewWage(shipOrRecord) {
+  return Math.max(0, getHullCrew(shipOrRecord) - 1) * CREW_DAILY_WAGE;
+}
+
+function generateIdealGunsPerCargo() {
+  // Varied across NPCs: guns per 1,000 kg of pooled fleet cargo capacity (0.25 .. 1.40)
+  return Math.round((0.25 + Math.random() * 1.15) * 100) / 100;
+}
+
+function getShipGunCount(shipOrRecordOrHull) {
+  if (!shipOrRecordOrHull) return 0;
+  const d = shipOrRecordOrHull.data ? shipOrRecordOrHull.data : shipOrRecordOrHull;
+  if (Array.isArray(d.weapons)) return d.weapons.length;
+  if (d.hull && Array.isArray(d.hull.hardpoints)) return d.hull.hardpoints.length;
+  if (Array.isArray(d.hardpoints)) return d.hardpoints.length;
+  if (d.hullName && typeof HULLS_DATA !== 'undefined' && Array.isArray(HULLS_DATA)) {
+    const found = HULLS_DATA.find((h) => h && h.name === d.hullName);
+    if (found && Array.isArray(found.hardpoints)) return found.hardpoints.length;
+  }
+  return 0;
+}
+
 function isMerchantShip(ship) {
-  return !!(ship && ship.data && !ship.data.isPlayer && isMerchantHull(ship.data.hull));
+  return !!(
+    ship &&
+    ship.data &&
+    !ship.data.isPlayer &&
+    ship.data.escortOwnerId == null &&
+    isMerchantHull(ship.data.hull)
+  );
 }
 
 function isShipDockingTransition(ship) {
@@ -2226,6 +2281,12 @@ function buildShip(hullChoice, engineChoice, paintChoice, weaponsChoice, outfits
     boardingProtectedCredits: null,
     plunderTarget: null,
     repairTarget: null,
+    fuelTransferTarget: null,
+    fuelRequestDonor: null,
+    escortOwnerId: null,
+    escortPurchasePrice: 0,
+    escortDailyFee: 0,
+    idealGunsPerCargo: isMerchant ? generateIdealGunsPerCargo() : null,
     cargo: {},
     massLimit: hullMassLimit,
     cargoCapacity: hullCargoCap,
@@ -2400,6 +2461,44 @@ function resolveStoredFleetLeader(ship, allShipsList, shipByIdMap) {
   if (!ship || !ship.data) return null;
   const shipData = ship.data;
   const myColor = shipData.paint ? shipData.paint.name : null;
+
+  // Hired escorts always treat their fleet owner as their leader (regardless of paint)
+  if (shipData.escortOwnerId != null) {
+    const ownerId = shipData.escortOwnerId;
+    let owner = null;
+    if (shipByIdMap) {
+      owner = shipByIdMap.get(ownerId) || null;
+    } else if (shipData.formationLeader && shipData.formationLeader.data && shipData.formationLeader.data.id === ownerId) {
+      owner = shipData.formationLeader;
+    } else if (Array.isArray(allShipsList)) {
+      for (let i = 0; i < allShipsList.length; i++) {
+        const s = allShipsList[i];
+        if (s && s.data && s.data.id === ownerId) {
+          owner = s;
+          break;
+        }
+      }
+    }
+    const ownerValid = !!(
+      owner &&
+      owner !== ship &&
+      owner.sprite &&
+      !owner.sprite.destroyed &&
+      owner.data &&
+      !owner.data.isDestroyed &&
+      !owner.data.isDisabled
+    );
+    if (ownerValid) {
+      if (shipData.formationLeader !== owner) {
+        shipData.formationLeader = owner;
+      }
+      shipData.isFleetLeader = false;
+      return owner;
+    }
+    shipData.formationLeader = null;
+    shipData.isFleetLeader = false;
+    return null;
+  }
 
   const leaderId = shipData.formationLeaderId;
   if (leaderId != null) {
@@ -2583,11 +2682,39 @@ function getFleetLeader(ship, allShipsList) {
 function organizeFleets(allShipsList) {
   const list = allShipsList || (typeof window !== 'undefined' && window.ships && window.playerShip ? [window.playerShip, ...window.ships] : []);
   const activeShips = list.filter((s) => s && s.data && !s.data.isDestroyed && !s.data.isDisabled);
+  const activeById = new Map();
+  for (let i = 0; i < activeShips.length; i++) {
+    activeById.set(activeShips[i].data.id, activeShips[i]);
+  }
 
-  // Group by faction paint color
-  const fleetsByColor = new Map();
+  // 1. Assign hired escorts directly to their fleet owner first
+  const followersByLeader = new Map();
+  const nonEscortShips = [];
   for (let i = 0; i < activeShips.length; i++) {
     const s = activeShips[i];
+    if (s.data.escortOwnerId != null) {
+      const owner = activeById.get(s.data.escortOwnerId) || null;
+      if (owner && owner !== s) {
+        s.data.isFleetLeader = false;
+        s.data.formationLeader = owner;
+        if (!followersByLeader.has(owner)) {
+          followersByLeader.set(owner, []);
+        }
+        followersByLeader.get(owner).push(s);
+      } else {
+        s.data.isFleetLeader = false;
+        s.data.formationLeader = null;
+        s.data.formationSlot = null;
+      }
+    } else {
+      nonEscortShips.push(s);
+    }
+  }
+
+  // 2. Group remaining independent ships by faction paint color
+  const fleetsByColor = new Map();
+  for (let i = 0; i < nonEscortShips.length; i++) {
+    const s = nonEscortShips[i];
     const color = (s.data.paint && s.data.paint.name) || 'default';
     if (!fleetsByColor.has(color)) {
       fleetsByColor.set(color, []);
@@ -2597,16 +2724,18 @@ function organizeFleets(allShipsList) {
 
   for (const [, fleet] of fleetsByColor.entries()) {
     fleet.sort((a, b) => a.data.id - b.data.id);
-    const followersByLeader = new Map();
 
     for (let i = 0; i < fleet.length; i++) {
       const s = fleet[i];
       let chosenLeader = s;
-      for (let j = 0; j < fleet.length; j++) {
-        const cand = fleet[j];
-        if (cand === s || !isLeaderHostileToShip(s, cand)) {
-          chosenLeader = cand;
-          break;
+      // Ships that command hired escorts always lead their own fleet
+      if (!followersByLeader.has(s)) {
+        for (let j = 0; j < fleet.length; j++) {
+          const cand = fleet[j];
+          if (cand === s || !isLeaderHostileToShip(s, cand)) {
+            chosenLeader = cand;
+            break;
+          }
         }
       }
 
@@ -2623,11 +2752,11 @@ function organizeFleets(allShipsList) {
         followersByLeader.get(chosenLeader).push(s);
       }
     }
+  }
 
-    for (const [leader, followers] of followersByLeader.entries()) {
-      if (followers.length > 0) {
-        formFleet(leader, followers, FORMATION_DISTANCE);
-      }
+  for (const [leader, followers] of followersByLeader.entries()) {
+    if (followers.length > 0) {
+      formFleet(leader, followers, FORMATION_DISTANCE);
     }
   }
 }
@@ -4937,6 +5066,50 @@ function setup() {
   // PERSISTENT GALAXY NPC REGISTRY, DAILY MARKET REPLENISHMENT & TRADING AI
   // =========================================================================
   const galaxyNpcRegistry = new Map(); // shipId -> persistent NPC record
+  const escortIdsByOwner = new Map(); // ownerId -> Set<escortId> (O(1) fleet escort lookup)
+  const escortOwnerByEscortId = new Map(); // escortId -> ownerId
+
+  function syncEscortOwnerIndex(escortId, newOwnerId) {
+    if (escortId == null) return;
+    const prevOwner = escortOwnerByEscortId.get(escortId);
+    if (prevOwner === newOwnerId) return;
+    if (prevOwner != null) {
+      const prevSet = escortIdsByOwner.get(prevOwner);
+      if (prevSet) {
+        prevSet.delete(escortId);
+        if (prevSet.size === 0) escortIdsByOwner.delete(prevOwner);
+      }
+    }
+    if (newOwnerId != null) {
+      let nextSet = escortIdsByOwner.get(newOwnerId);
+      if (!nextSet) {
+        nextSet = new Set();
+        escortIdsByOwner.set(newOwnerId, nextSet);
+      }
+      nextSet.add(escortId);
+      escortOwnerByEscortId.set(escortId, newOwnerId);
+    } else {
+      escortOwnerByEscortId.delete(escortId);
+    }
+  }
+
+  const _origRegistrySet = galaxyNpcRegistry.set.bind(galaxyNpcRegistry);
+  const _origRegistryDelete = galaxyNpcRegistry.delete.bind(galaxyNpcRegistry);
+  const _origRegistryClear = galaxyNpcRegistry.clear.bind(galaxyNpcRegistry);
+  galaxyNpcRegistry.set = function (id, rec) {
+    syncEscortOwnerIndex(id, rec && !rec.isDestroyed ? (rec.escortOwnerId != null ? rec.escortOwnerId : null) : null);
+    return _origRegistrySet(id, rec);
+  };
+  galaxyNpcRegistry.delete = function (id) {
+    syncEscortOwnerIndex(id, null);
+    return _origRegistryDelete(id);
+  };
+  galaxyNpcRegistry.clear = function () {
+    escortIdsByOwner.clear();
+    escortOwnerByEscortId.clear();
+    return _origRegistryClear();
+  };
+
   const NPC_LANDING_ANIM_DURATION = 0.75; // seconds to shrink/grow during landing/takeoff
 
   function cloneCargoMap(cargo) {
@@ -4965,6 +5138,632 @@ function setup() {
       total += unitMass * entry.quantity;
     }
     return total;
+  }
+
+  // =========================================================================
+  // FLEET ECONOMY: CREW WAGES, ESCORTS, CARGO POOLING, REFUEL & FUEL TRANSFER
+  // =========================================================================
+  const hullStockSummaryCache = new Map();
+
+  function getHullStockSummary(hull) {
+    if (!hull || !hull.name) return null;
+    let cached = hullStockSummaryCache.get(hull.name);
+    if (!cached) {
+      const st = getHullStockStats(hull);
+      if (!st) return null;
+      cached = {
+        stockPrice: st.stockPrice,
+        cargoCapacity: st.cargoCapacity,
+        hasJumpDrive: st.hasJumpDrive,
+        maxJumpFuel: st.maxJumpFuel,
+        crew: getHullCrew(hull),
+        guns: getShipGunCount(hull),
+      };
+      hullStockSummaryCache.set(hull.name, cached);
+    }
+    return cached;
+  }
+
+  function getEscortHireCost(hull) {
+    const sum = getHullStockSummary(hull);
+    return sum ? Math.round(sum.stockPrice * ESCORT_HIRE_FEE_RATIO) : 0;
+  }
+
+  function getEscortDailyShipFee(shipOrRecordOrHull) {
+    if (!shipOrRecordOrHull) return 0;
+    const d = shipOrRecordOrHull.data ? shipOrRecordOrHull.data : shipOrRecordOrHull;
+    if (d.escortDailyFee != null && Number(d.escortDailyFee) > 0) {
+      return Math.round(Number(d.escortDailyFee));
+    }
+    if (d.escortPurchasePrice != null && Number(d.escortPurchasePrice) > 0) {
+      return Math.round(Number(d.escortPurchasePrice) * ESCORT_DAILY_FEE_RATIO);
+    }
+    const hull = d.hull || (d.hullName ? HULLS_DATA.find((h) => h && h.name === d.hullName) : d);
+    const sum = getHullStockSummary(hull);
+    return sum ? Math.round(sum.stockPrice * ESCORT_DAILY_FEE_RATIO) : 0;
+  }
+
+  function getEscortDailyCrewWage(shipOrRecordOrHull) {
+    return getHullCrew(shipOrRecordOrHull) * CREW_DAILY_WAGE;
+  }
+
+  function getEscortTotalDailyCost(shipOrRecordOrHull) {
+    return getEscortDailyShipFee(shipOrRecordOrHull) + getEscortDailyCrewWage(shipOrRecordOrHull);
+  }
+
+  function getEntityCargoCapacity(shipOrRecord) {
+    if (!shipOrRecord) return 0;
+    if (shipOrRecord.data) return getShipCargoCapacity(shipOrRecord);
+    if (shipOrRecord.cargoCapacity != null) return Math.max(0, Number(shipOrRecord.cargoCapacity) || 0);
+    const hull = shipOrRecord.hull || (shipOrRecord.hullName ? HULLS_DATA.find((h) => h && h.name === shipOrRecord.hullName) : null);
+    const sum = getHullStockSummary(hull);
+    return sum ? sum.cargoCapacity : 0;
+  }
+
+  function getEntityCargoMass(shipOrRecord) {
+    if (!shipOrRecord) return 0;
+    if (shipOrRecord.data) return getShipCargoMass(shipOrRecord);
+    return getCargoMassFromMap(shipOrRecord.cargo);
+  }
+
+  function getEntityCargoMap(shipOrRecord) {
+    if (!shipOrRecord) return null;
+    const target = shipOrRecord.data ? shipOrRecord.data : shipOrRecord;
+    if (!target.cargo || typeof target.cargo !== 'object') {
+      target.cargo = {};
+    }
+    return target.cargo;
+  }
+
+  function syncEntityCargoPhysics(shipOrRecord) {
+    if (!shipOrRecord) return;
+    if (shipOrRecord.data) {
+      recalculateShipPhysics(shipOrRecord);
+      // Mirror updated cargo back to registry if tracked there
+      const rec = galaxyNpcRegistry.get(shipOrRecord.data.id);
+      if (rec) {
+        rec.cargo = cloneCargoMap(shipOrRecord.data.cargo);
+        rec.cargoMass = getCargoMassFromMap(rec.cargo);
+        rec.jumpFuel = shipOrRecord.data.jumpFuel;
+        rec.credits = shipOrRecord.data.credits;
+      }
+    } else {
+      shipOrRecord.cargoMass = getCargoMassFromMap(shipOrRecord.cargo);
+    }
+  }
+
+  /**
+   * Returns active (non-destroyed) hired escorts belonging to leaderId.
+   * Deduplicates live ships in active space against persistent records in galaxyNpcRegistry.
+   */
+  function getFleetEscortsForLeader(leaderId, systemId = null, includeRegistryRecords = true) {
+    if (leaderId == null) return [];
+    const results = [];
+    const seenIds = new Set();
+    const liveList = activeSimCtx ? activeSimCtx.ships : ships;
+    const liveSysId = getSimSystemId();
+
+    if (systemId == null || systemId === liveSysId) {
+      for (let i = 0; i < liveList.length; i++) {
+        const s = liveList[i];
+        if (!s || !s.data || s.data.isDestroyed) continue;
+        if (s.data.escortOwnerId !== leaderId) continue;
+        seenIds.add(s.data.id);
+        results.push(s);
+      }
+    }
+
+    if (includeRegistryRecords) {
+      const indexedIds = escortIdsByOwner.get(leaderId);
+      if (indexedIds && indexedIds.size > 0) {
+        for (const eid of indexedIds) {
+          if (seenIds.has(eid)) continue;
+          const rec = galaxyNpcRegistry.get(eid);
+          if (!rec || rec.isDestroyed || rec.escortOwnerId !== leaderId) continue;
+          if (systemId != null && rec.systemId !== systemId) continue;
+          seenIds.add(eid);
+          results.push(rec);
+        }
+      }
+    }
+
+    if (results.length > 1) {
+      results.sort((a, b) => {
+        const idA = a.data ? a.data.id : a.id;
+        const idB = b.data ? b.data.id : b.id;
+        return idA - idB;
+      });
+    }
+    return results;
+  }
+
+  function getFleetCargoCapacity(leader, escorts = null) {
+    if (!leader) return 0;
+    const leaderId = leader.data ? leader.data.id : leader.id;
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, getSimSystemId(), true);
+    let total = getEntityCargoCapacity(leader);
+    for (let i = 0; i < list.length; i++) {
+      total += getEntityCargoCapacity(list[i]);
+    }
+    return total;
+  }
+
+  function getFleetCargoMass(leader, escorts = null) {
+    if (!leader) return 0;
+    const leaderId = leader.data ? leader.data.id : leader.id;
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, getSimSystemId(), true);
+    let total = getEntityCargoMass(leader);
+    for (let i = 0; i < list.length; i++) {
+      total += getEntityCargoMass(list[i]);
+    }
+    return total;
+  }
+
+  function getFleetFreeCargoSpace(leader, escorts = null) {
+    if (!leader) return 0;
+    const leaderId = leader.data ? leader.data.id : leader.id;
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, getSimSystemId(), true);
+    let free = Math.max(0, getEntityCargoCapacity(leader) - getEntityCargoMass(leader));
+    for (let i = 0; i < list.length; i++) {
+      free += Math.max(0, getEntityCargoCapacity(list[i]) - getEntityCargoMass(list[i]));
+    }
+    return free;
+  }
+
+  function getFleetCargoEntries(leader, escorts = null) {
+    if (!leader) return [];
+    const leaderId = leader.data ? leader.data.id : leader.id;
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, getSimSystemId(), true);
+    const members = [leader, ...list];
+    const byGood = new Map();
+
+    for (let m = 0; m < members.length; m++) {
+      const cargo = getEntityCargoMap(members[m]);
+      if (!cargo) continue;
+      const keys = Object.keys(cargo);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        const entry = cargo[key];
+        if (!entry || entry.quantity <= 0) continue;
+        const goodId = entry.goodId || key;
+        const good = getGoodByIdLocal(goodId);
+        const unitMass = entry.unitMass != null ? entry.unitMass : (good && good.unitMass != null ? good.unitMass : 0);
+        const name = entry.name || (good && good.name) || goodId;
+        const prev = byGood.get(goodId);
+        if (!prev) {
+          byGood.set(goodId, {
+            goodId,
+            name,
+            unitMass,
+            quantity: entry.quantity,
+            totalCost: (entry.avgPrice || 0) * entry.quantity,
+          });
+        } else {
+          prev.quantity += entry.quantity;
+          prev.totalCost += (entry.avgPrice || 0) * entry.quantity;
+        }
+      }
+    }
+
+    const out = [];
+    for (const item of byGood.values()) {
+      out.push({
+        goodId: item.goodId,
+        name: item.name,
+        unitMass: item.unitMass,
+        quantity: item.quantity,
+        totalMass: item.unitMass * item.quantity,
+        avgPrice: item.quantity > 0 ? item.totalCost / item.quantity : 0,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Loads purchased cargo onto the lead ship FIRST, then onto escorts in order.
+   */
+  function loadCargoIntoFleet(leader, escorts, goodId, goodName, unitMass, qty, unitPrice) {
+    const members = [leader, ...(Array.isArray(escorts) ? escorts : [])];
+    let remaining = Math.max(0, Math.floor(qty));
+    let totalLoaded = 0;
+
+    for (let m = 0; m < members.length && remaining > 0; m++) {
+      const member = members[m];
+      if (!member) continue;
+      const freeMass = Math.max(0, getEntityCargoCapacity(member) - getEntityCargoMass(member));
+      const canFit = unitMass > 0 ? Math.floor(freeMass / unitMass) : remaining;
+      const addQty = Math.min(remaining, canFit);
+      if (addQty <= 0) continue;
+
+      const cargo = getEntityCargoMap(member);
+      const prev = cargo[goodId];
+      const oldQty = prev ? prev.quantity : 0;
+      const oldAvg = prev ? prev.avgPrice : 0;
+      const newQty = oldQty + addQty;
+      const newAvg = ((oldQty * oldAvg) + (addQty * unitPrice)) / newQty;
+
+      cargo[goodId] = {
+        goodId,
+        name: goodName,
+        unitMass,
+        quantity: newQty,
+        avgPrice: newAvg,
+      };
+      syncEntityCargoPhysics(member);
+      remaining -= addQty;
+      totalLoaded += addQty;
+    }
+
+    return totalLoaded;
+  }
+
+  /**
+   * Removes cargo from the fleet (unloading escorts first to keep cargo consolidated on the lead ship,
+   * then unloading the lead ship) and returns total removed units and total cost basis.
+   */
+  function unloadCargoFromFleet(leader, escorts, goodId, qty) {
+    const escortList = Array.isArray(escorts) ? escorts : [];
+    const members = [...escortList.slice().reverse(), leader];
+    let remaining = Math.max(0, Math.floor(qty));
+    let removedQty = 0;
+    let totalCostBasis = 0;
+
+    for (let m = 0; m < members.length && remaining > 0; m++) {
+      const member = members[m];
+      if (!member) continue;
+      const cargo = getEntityCargoMap(member);
+      const entry = cargo && cargo[goodId];
+      if (!entry || entry.quantity <= 0) continue;
+
+      const take = Math.min(remaining, entry.quantity);
+      totalCostBasis += (entry.avgPrice || 0) * take;
+      entry.quantity -= take;
+      if (entry.quantity <= 0) {
+        delete cargo[goodId];
+      }
+      syncEntityCargoPhysics(member);
+      remaining -= take;
+      removedQty += take;
+    }
+
+    return { removedQty, totalCostBasis };
+  }
+
+  function getFleetDailyUpkeep(leader, escorts = null) {
+    const leadCrewWage = getLeadShipCrewWage(leader);
+    const leaderId = leader && (leader.data ? leader.data.id : leader.id);
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, null, true);
+    let escortTotalCost = 0;
+    const escortBreakdown = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const esc = list[i];
+      if (!esc) continue;
+      const shipFee = getEscortDailyShipFee(esc);
+      const crewWage = getEscortDailyCrewWage(esc);
+      const total = shipFee + crewWage;
+      escortTotalCost += total;
+      escortBreakdown.push({ escort: esc, shipFee, crewWage, total });
+    }
+
+    return {
+      leadCrewWage,
+      escortTotalCost,
+      totalDailyCost: leadCrewWage + escortTotalCost,
+      escortBreakdown,
+    };
+  }
+
+  function abandonEscortFromFleet(escortItem) {
+    if (!escortItem) return null;
+    const isLive = !!escortItem.data;
+    const d = isLive ? escortItem.data : escortItem;
+    const escId = d.id;
+    const hull = d.hull || (d.hullName ? HULLS_DATA.find((h) => h && h.name === d.hullName) : null);
+    const shipName = d.shipName || (hull && hull.name) || 'Escort';
+
+    d.escortOwnerId = null;
+    d.escortPurchasePrice = 0;
+    d.escortDailyFee = 0;
+    d.npcRole = isMerchantHull(hull) ? 'merchant' : 'escort';
+    if (isLive) {
+      d.formationLeader = null;
+      d.fuelTransferTarget = null;
+      d.fuelRequestDonor = null;
+      if (d.npcRole === 'merchant' && d.idealGunsPerCargo == null) {
+        d.idealGunsPerCargo = generateIdealGunsPerCargo();
+      }
+    }
+
+    const rec = galaxyNpcRegistry.get(escId);
+    if (rec && rec !== d) {
+      rec.escortOwnerId = null;
+      rec.escortPurchasePrice = 0;
+      rec.escortDailyFee = 0;
+      rec.npcRole = isMerchantHull(hull) ? 'merchant' : 'escort';
+    }
+    syncEscortOwnerIndex(escId, null);
+    return shipName;
+  }
+
+  /**
+   * Deducts daily crew wages and escort upkeep when exiting a wormhole or departing a planet.
+   * - Hired escorts that cannot be paid abandon the fleet (without putting the captain in debt).
+   * - Lead ship crew wages are always paid and ARE allowed to push the captain into negative credits (debt).
+   */
+  function payDailyCrewAndFleetWages(leader, escorts = null) {
+    if (!leader) {
+      return { leadCrewWage: 0, paidEscortTotal: 0, totalPaid: 0, paidEscorts: [], abandonedNames: [], leadCrew: 1 };
+    }
+    const leaderState = leader.data ? leader.data : leader;
+    const leaderId = leaderState.id;
+    const leadCrew = getHullCrew(leader);
+    const leadCrewWage = getLeadShipCrewWage(leader);
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, null, true);
+
+    let credits = Number(leaderState.credits) || 0;
+    let paidEscortTotal = 0;
+    const paidEscorts = [];
+    const abandonedNames = [];
+
+    // Pay escorts that can be afforded alongside the captain's own crew obligations;
+    // any escort that cannot be afforded abandons the fleet.
+    for (let i = 0; i < list.length; i++) {
+      const esc = list[i];
+      if (!esc) continue;
+      const escCost = getEscortTotalDailyCost(esc);
+      if (credits >= leadCrewWage + paidEscortTotal + escCost) {
+        paidEscortTotal += escCost;
+        paidEscorts.push(esc);
+      } else {
+        const abandonedName = abandonEscortFromFleet(esc);
+        if (abandonedName) abandonedNames.push(abandonedName);
+      }
+    }
+
+    const totalPaid = leadCrewWage + paidEscortTotal;
+    leaderState.credits = Math.round(credits - totalPaid);
+
+    // Sync leader credits to registry if NPC
+    if (!leaderState.isPlayer && leaderId != null) {
+      const rec = galaxyNpcRegistry.get(leaderId);
+      if (rec && rec !== leaderState) {
+        rec.credits = leaderState.credits;
+      }
+    }
+
+    return {
+      leadCrew,
+      leadCrewWage,
+      paidEscortTotal,
+      totalPaid,
+      paidEscorts,
+      abandonedNames,
+      creditsAfter: leaderState.credits,
+    };
+  }
+
+  function formatPlayerWagePaymentNotice(payment) {
+    if (!payment) return '';
+    const parts = [];
+    if (payment.paidEscorts && payment.paidEscorts.length > 0) {
+      parts.push(`You pay your fleet and crew ${payment.totalPaid.toLocaleString()} cr.`);
+    } else if (payment.leadCrew > 1 && payment.totalPaid > 0) {
+      parts.push(`You pay your crew ${payment.totalPaid.toLocaleString()} cr.`);
+    }
+    if (payment.abandonedNames && payment.abandonedNames.length > 0) {
+      const names = payment.abandonedNames.join(', ');
+      parts.push(`${names} abandoned your fleet due to insufficient funds.`);
+    }
+    return parts.join(' ');
+  }
+
+  /**
+   * Refuels escort ships on a settled planet at their fleet leader's expense.
+   */
+  function refuelFleetEscortsOnPlanet(leader, escorts, planetData) {
+    if (!leader || !planetData || planetData.settled !== true) return { refueledUnits: 0, totalCost: 0 };
+    const leaderState = leader.data ? leader.data : leader;
+    const fuelPrice = planetData.fuelPrice != null ? planetData.fuelPrice : DEFAULT_FUEL_PRICE;
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderState.id, getSimSystemId(), true);
+    let refueledUnits = 0;
+    let totalCost = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const esc = list[i];
+      if (!esc) continue;
+      const eState = esc.data ? esc.data : esc;
+      if (!eState.hasJumpDrive) continue;
+      const maxFuel = Math.max(0, Math.round(eState.maxJumpFuel != null ? eState.maxJumpFuel : 0));
+      let curFuel = Math.max(0, Math.round(eState.jumpFuel != null ? eState.jumpFuel : 0));
+      while (curFuel < maxFuel && (leaderState.credits || 0) >= fuelPrice && (leaderState.credits || 0) >= 0) {
+        leaderState.credits -= fuelPrice;
+        curFuel += 1;
+        refueledUnits += 1;
+        totalCost += fuelPrice;
+      }
+      eState.jumpFuel = curFuel;
+      const rec = galaxyNpcRegistry.get(eState.id);
+      if (rec && rec !== eState) {
+        rec.jumpFuel = curFuel;
+      }
+    }
+
+    return { refueledUnits, totalCost };
+  }
+
+  /**
+   * After a fleet exits a wormhole in live space, any ship in the fleet with 0 jump fuel
+   * asks another ship in the same fleet with >= 2 jump fuel to dock and transfer 1 fuel.
+   */
+  function dispatchFleetFuelTransfers(leaderShip, liveEscorts = null) {
+    if (!leaderShip || !leaderShip.data || leaderShip.data.isDestroyed) return 0;
+    const leaderId = leaderShip.data.id;
+    const escorts = Array.isArray(liveEscorts)
+      ? liveEscorts
+      : (activeSimCtx ? activeSimCtx.ships : ships).filter((s) =>
+          s && s.data && !s.data.isDestroyed && !s.data.isDisabled && s.data.escortOwnerId === leaderId
+        );
+    const fleetMembers = [leaderShip, ...escorts].filter((s) =>
+      s && s.data && !s.data.isDestroyed && !s.data.isDisabled
+    );
+    if (fleetMembers.length < 2) return 0;
+
+    // Track projected remaining donor fuel so one donor isn't over-promised below 1 fuel
+    const projectedFuel = new Map();
+    for (let i = 0; i < fleetMembers.length; i++) {
+      projectedFuel.set(fleetMembers[i], Math.floor(Number(fleetMembers[i].data.jumpFuel) || 0));
+    }
+
+    let dispatched = 0;
+    for (let i = 0; i < fleetMembers.length; i++) {
+      const recipient = fleetMembers[i];
+      if (!hasShipJumpDrive(recipient)) continue;
+      if ((projectedFuel.get(recipient) || 0) > 0) continue;
+
+      // Pick the fleetmate with the most fuel (at least 2)
+      let bestDonor = null;
+      let bestDonorFuel = 1;
+      for (let j = 0; j < fleetMembers.length; j++) {
+        const cand = fleetMembers[j];
+        if (cand === recipient) continue;
+        const candFuel = projectedFuel.get(cand) || 0;
+        if (candFuel >= 2 && candFuel > bestDonorFuel) {
+          // Avoid double-assigning an already-busy NPC donor
+          if (cand !== playerShip && cand.data.fuelTransferTarget) continue;
+          bestDonor = cand;
+          bestDonorFuel = candFuel;
+        }
+      }
+      if (!bestDonor) continue;
+
+      projectedFuel.set(bestDonor, bestDonorFuel - 1);
+      projectedFuel.set(recipient, 1);
+      dispatched++;
+
+      if (bestDonor !== playerShip) {
+        bestDonor.data.fuelTransferTarget = recipient;
+        if (recipient === playerShip) {
+          const dName = bestDonor.data.shipName || (bestDonor.data.hull && bestDonor.data.hull.name) || 'Your escort';
+          showGameNotification(`${dName} is approaching to transfer 1 jump fuel.`);
+        }
+      } else {
+        // Player is the donor -> 0-fuel escort flies over to dock with the player and receive 1 fuel
+        recipient.data.fuelRequestDonor = playerShip;
+        const rName = recipient.data.shipName || (recipient.data.hull && recipient.data.hull.name) || 'Your escort';
+        showGameNotification(`${rName} is out of jump fuel and approaching to transfer 1 fuel.`);
+      }
+    }
+
+    return dispatched;
+  }
+
+  /**
+   * Offscreen equivalent of mid-space fleet fuel transfer after exiting a wormhole.
+   */
+  function resolveOffscreenFleetFuelTransfer(leaderRecord, escortRecords) {
+    const members = [leaderRecord, ...(Array.isArray(escortRecords) ? escortRecords : [])].filter((r) =>
+      r && !r.isDestroyed && !r.isDisabled
+    );
+    if (members.length < 2) return 0;
+
+    let transfers = 0;
+    for (let i = 0; i < members.length; i++) {
+      const rec = members[i];
+      if (!rec.hasJumpDrive) continue;
+      if ((Math.floor(Number(rec.jumpFuel) || 0)) > 0) continue;
+
+      let bestDonor = null;
+      let bestFuel = 1;
+      for (let j = 0; j < members.length; j++) {
+        const cand = members[j];
+        if (cand === rec) continue;
+        const cf = Math.floor(Number(cand.jumpFuel) || 0);
+        if (cf >= 2 && cf > bestFuel) {
+          bestDonor = cand;
+          bestFuel = cf;
+        }
+      }
+      if (bestDonor) {
+        bestDonor.jumpFuel = Math.max(0, bestFuel - 1);
+        const maxRecFuel = Math.max(1, Math.floor(Number(rec.maxJumpFuel) || 1));
+        rec.jumpFuel = Math.min(maxRecFuel, 1);
+        transfers++;
+      }
+    }
+    return transfers;
+  }
+
+  function createHiredEscortRecord(ownerShipOrRecord, hull, systemId, planetName) {
+    const ownerState = ownerShipOrRecord.data ? ownerShipOrRecord.data : ownerShipOrRecord;
+    const stock = getHullStockStats(hull);
+    if (!stock) return null;
+
+    const id = nextShipId++;
+    const shipName = generateShipNameLocal(hull.hullClass);
+    const hps = Array.isArray(hull.hardpoints) ? hull.hardpoints : [];
+    const serializedWeapons = stock.weapons.map((slot) => ({
+      weaponId: getWeaponCanonicalId(slot.weapon),
+      hardpointIndex: hps.indexOf(slot.hardpoint),
+    }));
+    const paintName = ownerState.paint
+      ? ownerState.paint.name
+      : (ownerState.paintName || 'Neutral');
+    const planetData = getPlanetDataInSystem(systemId, planetName);
+    const baseArmor = hull.armor != null ? hull.armor : 10;
+
+    const record = {
+      id,
+      shipName,
+      npcRole: 'escort',
+      escortOwnerId: ownerState.id,
+      escortPurchasePrice: stock.stockPrice,
+      escortDailyFee: Math.round(stock.stockPrice * ESCORT_DAILY_FEE_RATIO),
+      idealGunsPerCargo: null,
+      systemId,
+      hullName: hull.name,
+      engineName: stock.engine ? stock.engine.name : 'thruster',
+      paintName,
+      weapons: serializedWeapons,
+      outfits: { ...stock.outfits },
+      credits: STARTING_CREDITS,
+      boardingProtectedCredits: null,
+      cargo: {},
+      cargoCapacity: stock.cargoCapacity,
+      cargoMass: 0,
+      hasJumpDrive: stock.hasJumpDrive,
+      jumpFuel: stock.maxJumpFuel,
+      maxJumpFuel: stock.maxJumpFuel,
+      hullHealth: baseArmor,
+      maxHullHealth: baseArmor,
+      shield: stock.maxShield,
+      maxShield: stock.maxShield,
+      shieldRegenRate: stock.outfitStats.shieldRegenRate,
+      shieldEnergyCost: stock.outfitStats.shieldEnergyCost,
+      energy: stock.maxEnergy,
+      maxEnergy: stock.maxEnergy,
+      energyGeneration: stock.energyGeneration,
+      isDisabled: false,
+      isDestroyed: false,
+      combatStrategy: getRandomCombatStrategy(),
+      hasFixedStrategy: true,
+      hostileToPlayer: false,
+      playerDamageDealt: 0,
+      worldX: planetData ? (planetData.x || 0) : 0,
+      worldY: planetData ? (planetData.y || 0) : 0,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      tradeState: createInitialTradeState({
+        activity: 'LANDED',
+        landedPlanetName: planetName || (planetData ? planetData.name : null),
+        pausedUntilDay: null,
+        pendingAction: 'TAKE_OFF',
+      }),
+    };
+
+    galaxyNpcRegistry.set(record.id, record);
+    return record;
   }
 
   function getLivePlanetMarket(systemId, planetDef) {
@@ -5077,21 +5876,103 @@ function setup() {
     return results;
   }
 
-  function findBestOutboundGoodFromPlanet(stateObj, originSystemId, originPlanetData, maxHopsOverride = null) {
+  function getFleetGunsPerCargoRatio(leader, escorts = null) {
+    if (!leader) return 0;
+    const leaderId = leader.data ? leader.data.id : leader.id;
+    const list = Array.isArray(escorts) ? escorts : getFleetEscortsForLeader(leaderId, null, true);
+    const members = [leader, ...list];
+    let totalGuns = 0;
+    let totalCargo = 0;
+    for (let i = 0; i < members.length; i++) {
+      totalGuns += getShipGunCount(members[i]);
+      totalCargo += getEntityCargoCapacity(members[i]);
+    }
+    return totalGuns / Math.max(0.1, totalCargo / 1000);
+  }
+
+  function tryNpcHireEscortOnPlanet(stateObj, planetData, systemId) {
+    if (!stateObj || !planetData || stateObj.isPlayer || stateObj.escortOwnerId != null) return null;
+    if (!planetHasShipyard(planetData)) return null;
+    const credits = Number(stateObj.credits) || 0;
+    if (credits <= 0) return null;
+
+    const existingEscorts = getFleetEscortsForLeader(stateObj.id, null, true);
+    if (existingEscorts.length >= MAX_NPC_FLEET_ESCORTS) return null;
+
+    if (stateObj.idealGunsPerCargo == null) {
+      stateObj.idealGunsPerCargo = generateIdealGunsPerCargo();
+    }
+    const targetRatio = stateObj.idealGunsPerCargo;
+    const currentRatio = getFleetGunsPerCargoRatio(stateObj, existingEscorts);
+    const currentUpkeep = getFleetDailyUpkeep(stateObj, existingEscorts).totalDailyCost;
+
+    let totalGuns = getShipGunCount(stateObj);
+    let totalCargo = getEntityCargoCapacity(stateObj);
+    for (let i = 0; i < existingEscorts.length; i++) {
+      totalGuns += getShipGunCount(existingEscorts[i]);
+      totalCargo += getEntityCargoCapacity(existingEscorts[i]);
+    }
+
+    const wantCombat = currentRatio < targetRatio;
+    const currentDelta = Math.abs(currentRatio - targetRatio);
+    // Merchants must NOT hire ships without jump drives
+    const jumpCapableHulls = (Array.isArray(HULLS_DATA) ? HULLS_DATA : []).filter((h) => {
+      const sum = getHullStockSummary(h);
+      return !!(sum && sum.hasJumpDrive);
+    });
+    const preferredPool = jumpCapableHulls.filter((h) => (wantCombat ? !isMerchantHull(h) : isMerchantHull(h)));
+    const candidatePool = preferredPool.length > 0 ? preferredPool : jumpCapableHulls;
+
+    let bestHull = null;
+    let bestDelta = currentDelta;
+    for (let i = 0; i < candidatePool.length; i++) {
+      const hull = candidatePool[i];
+      const sum = getHullStockSummary(hull);
+      if (!sum || !sum.hasJumpDrive) continue;
+      const hireFee = Math.round(sum.stockPrice * ESCORT_HIRE_FEE_RATIO);
+      const addedDaily = Math.round(sum.stockPrice * ESCORT_DAILY_FEE_RATIO) + sum.crew * CREW_DAILY_WAGE;
+      const projectedDaily = currentUpkeep + addedDaily;
+      // Only expand fleet when merchant has surplus profits beyond hire fee, 15 days upkeep, and working cargo capital
+      const requiredCredits = hireFee + projectedDaily * 15 + Math.round(totalCargo * 2.5) + 5000;
+      if (credits < requiredCredits) continue;
+
+      const candGuns = sum.guns;
+      const candCargo = sum.cargoCapacity;
+      const nextRatio = (totalGuns + candGuns) / Math.max(0.1, (totalCargo + candCargo) / 1000);
+      const delta = Math.abs(nextRatio - targetRatio);
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestHull = hull;
+      }
+    }
+
+    if (!bestHull) return null;
+    const hireFee = getEscortHireCost(bestHull);
+    stateObj.credits = credits - hireFee;
+    const escRec = createHiredEscortRecord(stateObj, bestHull, systemId, planetData.name);
+    if (escRec && escRec.tradeState && stateObj.tradeState && stateObj.tradeState.pausedUntilDay != null) {
+      escRec.tradeState.pausedUntilDay = stateObj.tradeState.pausedUntilDay;
+    }
+    return escRec;
+  }
+
+  function findBestOutboundGoodFromPlanet(stateObj, originSystemId, originPlanetData, maxHopsOverride = null, precomputedEscorts = null) {
     if (!originPlanetData) return null;
     const originMarket = originPlanetData.name
       ? getLivePlanetMarket(originSystemId, originPlanetData)
       : (Array.isArray(originPlanetData.market) ? originPlanetData.market : []);
     if (!Array.isArray(originMarket) || originMarket.length === 0) return null;
     const credits = Number(stateObj.credits) || 0;
-    const fuelReserve = (stateObj.hasJumpDrive && originPlanetData.settled) ? DEFAULT_FUEL_PRICE * 2 : 0;
-    const budget = Math.max(0, credits - fuelReserve);
-    const cargoCap = stateObj.cargoCapacity != null
-      ? Number(stateObj.cargoCapacity) || 0
-      : (stateObj.hull && getHullStockStats(stateObj.hull) ? getHullStockStats(stateObj.hull).cargoCapacity : 0);
-    const usedMass = getCargoMassFromMap(stateObj.cargo);
-    const freeMass = Math.max(0, cargoCap - usedMass);
-    if (budget <= 0 || freeMass <= 0) return null;
+    if (credits <= 0) return null;
+
+    const escorts = Array.isArray(precomputedEscorts)
+      ? precomputedEscorts
+      : (stateObj.id != null ? getFleetEscortsForLeader(stateObj.id, originSystemId, true) : []);
+    const fleetUpkeep = getFleetDailyUpkeep(stateObj, escorts).totalDailyCost;
+    const jumpEscortCount = escorts.filter((e) => (e.data ? e.data.hasJumpDrive : e.hasJumpDrive)).length;
+    const fleetJumpShips = (stateObj.hasJumpDrive ? 1 : 0) + jumpEscortCount;
+    const freeMass = getFleetFreeCargoSpace(stateObj, escorts);
+    if (freeMass <= 0) return null;
 
     const jumpFuel = Math.max(0, Math.floor(Number(stateObj.jumpFuel) || 0));
     const maxHops = maxHopsOverride != null
@@ -5105,14 +5986,34 @@ function setup() {
       if (!item || item.quantity <= 0 || item.price <= 0) continue;
       const good = getGoodByIdLocal(item.goodId);
       const unitMass = good && good.unitMass != null ? good.unitMass : 0;
-      const maxByBudget = Math.floor(budget / item.price);
-      const maxByMass = unitMass > 0 ? Math.floor(freeMass / unitMass) : item.quantity;
-      const qty = Math.min(item.quantity, maxByBudget, maxByMass);
-      if (qty <= 0) continue;
+
+      // Exact max packable units across leader + escorts
+      let maxByMass = item.quantity;
+      if (unitMass > 0) {
+        const members = [stateObj, ...escorts];
+        let fitTotal = 0;
+        for (let k = 0; k < members.length; k++) {
+          const mFree = Math.max(0, getEntityCargoCapacity(members[k]) - getEntityCargoMass(members[k]));
+          fitTotal += Math.floor(mFree / unitMass);
+        }
+        maxByMass = fitTotal;
+      }
+      if (maxByMass <= 0) continue;
 
       for (let r = 0; r < reachable.length; r++) {
         const destEntry = reachable[r];
         const destPlanets = Array.isArray(destEntry.system.planets) ? destEntry.system.planets : [];
+        // Expected travel days (1 day to depart origin planet + 1 day per wormhole jump)
+        const legDays = 1 + destEntry.hops;
+        const wageCost = legDays * fleetUpkeep;
+        const jumpFuelCost = destEntry.hops * Math.max(1, fleetJumpShips) * DEFAULT_FUEL_PRICE;
+        const expectedRouteCost = Math.round(wageCost + jumpFuelCost);
+        // Keep enough cash on hand to pay crew wages, escort upkeep, and fuel for the planned route
+        const routeBudget = Math.max(0, credits - expectedRouteCost);
+        const maxByBudget = Math.floor(routeBudget / item.price);
+        const qty = Math.min(item.quantity, maxByBudget, maxByMass);
+        if (qty <= 0) continue;
+
         for (let p = 0; p < destPlanets.length; p++) {
           const destPlanet = destPlanets[p];
           if (!destPlanet) continue;
@@ -5121,8 +6022,7 @@ function setup() {
           const sellPrice = getMarketPriceOnPlanetData(destPlanet, item.goodId);
           const profitPerUnit = sellPrice - item.price;
           if (profitPerUnit <= 0) continue;
-          const jumpCost = destEntry.hops * DEFAULT_FUEL_PRICE;
-          const totalProfit = profitPerUnit * qty - jumpCost;
+          const totalProfit = profitPerUnit * qty - expectedRouteCost;
           if (totalProfit <= 0) continue;
           candidates.push({
             goodId: item.goodId,
@@ -5132,6 +6032,7 @@ function setup() {
             quantity: qty,
             sellPrice,
             profitPerUnit,
+            expectedRouteCost,
             totalProfit,
             destSystemId: destEntry.systemId,
             destSystemName: destEntry.system.name,
@@ -5154,26 +6055,32 @@ function setup() {
     const curSys = getSystemByIdLocal(systemId);
     if (!curSys) return null;
 
-    const cargo = stateObj.cargo || {};
-    const cargoKeys = Object.keys(cargo).filter((k) => cargo[k] && cargo[k].quantity > 0);
+    const escorts = stateObj.id != null ? getFleetEscortsForLeader(stateObj.id, systemId, true) : [];
+    const fleetUpkeep = getFleetDailyUpkeep(stateObj, escorts).totalDailyCost;
+    const jumpEscortCount = escorts.filter((e) => (e.data ? e.data.hasJumpDrive : e.hasJumpDrive)).length;
+    const fleetJumpShips = (stateObj.hasJumpDrive ? 1 : 0) + jumpEscortCount;
+
+    const fleetEntries = getFleetCargoEntries(stateObj, escorts);
     const hasJumpDrive = !!stateObj.hasJumpDrive;
     const jumpFuel = Math.max(0, Math.floor(Number(stateObj.jumpFuel) || 0));
     const maxJumpFuel = Math.max(0, Math.floor(Number(stateObj.maxJumpFuel) || 0));
     const maxHops = hasJumpDrive ? Math.min(2, jumpFuel) : 0;
     const reachable = findReachableSystemsBFS(systemId, maxHops);
 
-    // 1. If carrying cargo, find the best reachable planet to sell for a profit
-    if (cargoKeys.length > 0) {
+    // 1. If carrying cargo (on lead ship or any escort), find the best reachable planet to sell for a profit
+    if (fleetEntries.length > 0) {
       let bestSell = null;
-      let primaryEntry = cargo[cargoKeys[0]];
-      for (let i = 1; i < cargoKeys.length; i++) {
-        if (cargo[cargoKeys[i]].quantity > primaryEntry.quantity) {
-          primaryEntry = cargo[cargoKeys[i]];
+      let primaryEntry = fleetEntries[0];
+      for (let i = 1; i < fleetEntries.length; i++) {
+        if (fleetEntries[i].quantity > primaryEntry.quantity) {
+          primaryEntry = fleetEntries[i];
         }
       }
       for (let r = 0; r < reachable.length; r++) {
         const destEntry = reachable[r];
         const destPlanets = Array.isArray(destEntry.system.planets) ? destEntry.system.planets : [];
+        const legDays = 1 + destEntry.hops;
+        const routeCost = legDays * fleetUpkeep + destEntry.hops * Math.max(1, fleetJumpShips) * DEFAULT_FUEL_PRICE;
         for (let p = 0; p < destPlanets.length; p++) {
           const destPlanet = destPlanets[p];
           if (!destPlanet) continue;
@@ -5181,13 +6088,13 @@ function setup() {
           if (!canShipLandOnPlanet(stateObj, destPlanet, destEntry.systemId).allowed) continue;
           let expectedProfit = 0;
           let expectedRevenue = 0;
-          for (let c = 0; c < cargoKeys.length; c++) {
-            const entry = cargo[cargoKeys[c]];
-            const sellPrice = getMarketPriceOnPlanetData(destPlanet, entry.goodId || cargoKeys[c]);
+          for (let c = 0; c < fleetEntries.length; c++) {
+            const entry = fleetEntries[c];
+            const sellPrice = getMarketPriceOnPlanetData(destPlanet, entry.goodId);
             expectedRevenue += sellPrice * entry.quantity;
             expectedProfit += (sellPrice - (entry.avgPrice || 0)) * entry.quantity;
           }
-          const score = expectedProfit - destEntry.hops * DEFAULT_FUEL_PRICE;
+          const score = expectedProfit - routeCost;
           if (!bestSell || score > bestSell.score) {
             bestSell = {
               action: 'SELL',
@@ -5195,10 +6102,11 @@ function setup() {
               destSystemName: destEntry.system.name,
               targetPlanetName: destPlanet.name,
               nextHopSystemId: destEntry.firstHopSystemId,
-              goodId: primaryEntry.goodId || cargoKeys[0],
-              goodName: primaryEntry.name || cargoKeys[0],
-              expectedSellPrice: getMarketPriceOnPlanetData(destPlanet, primaryEntry.goodId || cargoKeys[0]),
-              expectedProfit: Math.round(expectedProfit),
+              goodId: primaryEntry.goodId,
+              goodName: primaryEntry.name,
+              expectedSellPrice: getMarketPriceOnPlanetData(destPlanet, primaryEntry.goodId),
+              expectedRouteCost: Math.round(routeCost),
+              expectedProfit: Math.round(expectedProfit - routeCost),
               expectedRevenue: Math.round(expectedRevenue),
               score,
             };
@@ -5208,8 +6116,12 @@ function setup() {
       if (bestSell) return bestSell;
     }
 
-    // 2. If low on jump fuel, head to a settled planet to refuel
-    if (hasJumpDrive && maxJumpFuel > 1 && jumpFuel <= 1) {
+    // 2. If low on jump fuel (leader or any jump-capable escort), head to a settled planet to refuel
+    const anyEscortLowFuel = escorts.some((e) => {
+      const es = e.data ? e.data : e;
+      return es.hasJumpDrive && (Math.floor(Number(es.maxJumpFuel) || 0) > 1) && (Math.floor(Number(es.jumpFuel) || 0) <= 1);
+    });
+    if ((hasJumpDrive && maxJumpFuel > 1 && jumpFuel <= 1) || anyEscortLowFuel) {
       const refuelRange = findReachableSystemsBFS(systemId, Math.min(1, jumpFuel));
       for (let r = 0; r < refuelRange.length; r++) {
         const destEntry = refuelRange[r];
@@ -5239,6 +6151,7 @@ function setup() {
     for (let r = 0; r < buyRange.length; r++) {
       const buyEntry = buyRange[r];
       const buyPlanets = Array.isArray(buyEntry.system.planets) ? buyEntry.system.planets : [];
+      const approachCost = buyEntry.hops * (fleetUpkeep + Math.max(1, fleetJumpShips) * DEFAULT_FUEL_PRICE);
       for (let p = 0; p < buyPlanets.length; p++) {
         const buyPlanet = buyPlanets[p];
         if (!buyPlanet) continue;
@@ -5250,10 +6163,12 @@ function setup() {
           stateObj,
           buyEntry.systemId,
           buyPlanet,
-          hasJumpDrive ? Math.min(2, projectedFuel) : 0
+          hasJumpDrive ? Math.min(2, projectedFuel) : 0,
+          escorts
         );
         if (!outbound) continue;
-        const score = outbound.totalProfit - buyEntry.hops * DEFAULT_FUEL_PRICE * 1.5;
+        const score = outbound.totalProfit - approachCost;
+        if (score <= 0) continue;
         if (!bestBuyPlan || score > bestBuyPlan.score) {
           bestBuyPlan = {
             action: 'BUY',
@@ -5268,7 +6183,8 @@ function setup() {
             plannedSellSystemName: outbound.destSystemName,
             plannedSellPlanetName: outbound.destPlanetName,
             expectedSellPrice: outbound.sellPrice,
-            expectedProfit: Math.round(outbound.totalProfit),
+            expectedRouteCost: outbound.expectedRouteCost,
+            expectedProfit: Math.round(score),
             score,
           };
         }
@@ -5358,21 +6274,30 @@ function setup() {
     let refueledUnits = 0;
     let soldTotal = 0;
     let boughtTotal = 0;
+    let hiredEscort = null;
 
-    // 1. Refuel on settled planets
-    if (planetData.settled === true && stateObj.hasJumpDrive) {
-      const maxFuel = Math.max(0, Math.round(stateObj.maxJumpFuel != null ? stateObj.maxJumpFuel : 0));
-      let curFuel = Math.max(0, Math.round(stateObj.jumpFuel != null ? stateObj.jumpFuel : 0));
-      const fuelPrice = planetData.fuelPrice != null ? planetData.fuelPrice : DEFAULT_FUEL_PRICE;
-      while (curFuel < maxFuel && stateObj.credits >= fuelPrice) {
-        stateObj.credits -= fuelPrice;
-        curFuel += 1;
-        refueledUnits += 1;
+    let escorts = stateObj.id != null ? getFleetEscortsForLeader(stateObj.id, systemId, true) : [];
+
+    // 1. Refuel leader & hired escorts on settled planets (at the fleet leader's expense)
+    if (planetData.settled === true) {
+      if (stateObj.hasJumpDrive && stateObj.credits >= 0) {
+        const maxFuel = Math.max(0, Math.round(stateObj.maxJumpFuel != null ? stateObj.maxJumpFuel : 0));
+        let curFuel = Math.max(0, Math.round(stateObj.jumpFuel != null ? stateObj.jumpFuel : 0));
+        const fuelPrice = planetData.fuelPrice != null ? planetData.fuelPrice : DEFAULT_FUEL_PRICE;
+        while (curFuel < maxFuel && stateObj.credits >= fuelPrice) {
+          stateObj.credits -= fuelPrice;
+          curFuel += 1;
+          refueledUnits += 1;
+        }
+        stateObj.jumpFuel = curFuel;
       }
-      stateObj.jumpFuel = curFuel;
+      if (escorts.length > 0 && stateObj.credits >= 0) {
+        const escRefuel = refuelFleetEscortsOnPlanet(liveShip || stateObj, escorts, planetData);
+        refueledUnits += escRefuel.refueledUnits;
+      }
     }
 
-    // 2. Sell carried cargo if profitable here (or if this was the planned sell destination)
+    // 2. Sell carried cargo across the pooled fleet if profitable here (or if this was the planned sell destination)
     const curPlan = stateObj.tradeState ? stateObj.tradeState.plan : null;
     const isPlannedSellPort = !!(
       curPlan &&
@@ -5380,66 +6305,76 @@ function setup() {
       curPlan.targetSystemId === systemId &&
       curPlan.targetPlanetName === planetData.name
     );
-    const cargoKeys = Object.keys(stateObj.cargo);
-    for (let i = 0; i < cargoKeys.length; i++) {
-      const goodId = cargoKeys[i];
-      const entry = stateObj.cargo[goodId];
+    const fleetCargoEntries = getFleetCargoEntries(liveShip || stateObj, escorts);
+    for (let i = 0; i < fleetCargoEntries.length; i++) {
+      const entry = fleetCargoEntries[i];
       if (!entry || entry.quantity <= 0) continue;
-      const sellPrice = getMarketPriceOnPlanetData(planetData, goodId, systemId);
+      const sellPrice = getMarketPriceOnPlanetData(planetData, entry.goodId, systemId);
       if (sellPrice > (entry.avgPrice || 0) || isPlannedSellPort) {
-        const qty = entry.quantity;
-        const revenue = sellPrice * qty;
-        stateObj.credits += revenue;
-        soldTotal += qty;
-        delete stateObj.cargo[goodId];
+        const { removedQty } = unloadCargoFromFleet(liveShip || stateObj, escorts, entry.goodId, entry.quantity);
+        if (removedQty > 0) {
+          const revenue = sellPrice * removedQty;
+          stateObj.credits += revenue;
+          soldTotal += removedQty;
 
-        const marketItem = liveMarket.find((m) => m && m.goodId === goodId);
-        if (marketItem) {
-          marketItem.quantity += qty;
-        } else {
-          liveMarket.push({ goodId, price: sellPrice, quantity: qty, initialQuantity: qty });
+          const marketItem = liveMarket.find((m) => m && m.goodId === entry.goodId);
+          if (marketItem) {
+            marketItem.quantity += removedQty;
+          } else {
+            liveMarket.push({ goodId: entry.goodId, price: sellPrice, quantity: removedQty, initialQuantity: removedQty });
+          }
         }
       }
     }
 
-    // 3. Buy cheap cargo with a profitable destination
-    const outbound = findBestOutboundGoodFromPlanet(stateObj, systemId, planetData);
+    // 2b. Consider hiring an escort to move fleet guns/cargo ratio closer to idealGunsPerCargo
+    if (stateObj.npcRole === 'merchant' && stateObj.escortOwnerId == null && stateObj.credits > 0) {
+      hiredEscort = tryNpcHireEscortOnPlanet(stateObj, planetData, systemId);
+      if (hiredEscort) {
+        escorts = getFleetEscortsForLeader(stateObj.id, systemId, true);
+      }
+    }
+
+    // 3. Buy cheap cargo with a profitable destination (respecting pooled cargo & cash reserve for route costs)
+    const outbound = stateObj.credits > 0 ? findBestOutboundGoodFromPlanet(stateObj, systemId, planetData) : null;
     let nextPlan = null;
-    if (outbound && outbound.quantity > 0) {
+    if (outbound && outbound.quantity > 0 && stateObj.credits > 0) {
       const marketItem = liveMarket.find((m) => m && m.goodId === outbound.goodId);
       if (marketItem && marketItem.quantity > 0) {
-        const buyQty = Math.min(outbound.quantity, marketItem.quantity);
-        const totalCost = buyQty * marketItem.price;
-        if (buyQty > 0 && stateObj.credits >= totalCost) {
-          stateObj.credits -= totalCost;
-          marketItem.quantity -= buyQty;
-          boughtTotal += buyQty;
+        const reserve = outbound.expectedRouteCost || 0;
+        const maxAffordableWithReserve = marketItem.price > 0
+          ? Math.floor(Math.max(0, stateObj.credits - reserve) / marketItem.price)
+          : outbound.quantity;
+        const targetBuyQty = Math.min(outbound.quantity, marketItem.quantity, maxAffordableWithReserve);
+        if (targetBuyQty > 0) {
+          const loadedQty = loadCargoIntoFleet(
+            liveShip || stateObj,
+            escorts,
+            outbound.goodId,
+            outbound.goodName,
+            outbound.unitMass,
+            targetBuyQty,
+            marketItem.price
+          );
+          if (loadedQty > 0) {
+            const totalCost = loadedQty * marketItem.price;
+            stateObj.credits -= totalCost;
+            marketItem.quantity -= loadedQty;
+            boughtTotal += loadedQty;
 
-          const prev = stateObj.cargo[outbound.goodId];
-          const oldQty = prev ? prev.quantity : 0;
-          const oldAvg = prev ? prev.avgPrice : 0;
-          const newQty = oldQty + buyQty;
-          const newAvg = ((oldQty * oldAvg) + (buyQty * marketItem.price)) / newQty;
-
-          stateObj.cargo[outbound.goodId] = {
-            goodId: outbound.goodId,
-            name: outbound.goodName,
-            unitMass: outbound.unitMass,
-            quantity: newQty,
-            avgPrice: newAvg,
-          };
-
-          nextPlan = {
-            action: 'SELL',
-            targetSystemId: outbound.destSystemId,
-            destSystemName: outbound.destSystemName,
-            targetPlanetName: outbound.destPlanetName,
-            nextHopSystemId: outbound.firstHopSystemId,
-            goodId: outbound.goodId,
-            goodName: outbound.goodName,
-            expectedSellPrice: outbound.sellPrice,
-            expectedProfit: Math.round((outbound.sellPrice - marketItem.price) * buyQty),
-          };
+            nextPlan = {
+              action: 'SELL',
+              targetSystemId: outbound.destSystemId,
+              destSystemName: outbound.destSystemName,
+              targetPlanetName: outbound.destPlanetName,
+              nextHopSystemId: outbound.firstHopSystemId,
+              goodId: outbound.goodId,
+              goodName: outbound.goodName,
+              expectedSellPrice: outbound.sellPrice,
+              expectedRouteCost: reserve,
+              expectedProfit: Math.round((outbound.sellPrice - marketItem.price) * loadedQty - reserve),
+            };
+          }
         }
       }
     }
@@ -5460,7 +6395,7 @@ function setup() {
       renderPlanetModal();
     }
 
-    return { soldTotal, boughtTotal, refueledUnits, plan: nextPlan };
+    return { soldTotal, boughtTotal, refueledUnits, hiredEscort, plan: nextPlan };
   }
 
   function serializeLiveNpcToRecord(ship, systemId = currentSystemId) {
@@ -5501,6 +6436,10 @@ function setup() {
       outfits: d.outfits ? { ...d.outfits } : {},
       credits: d.credits != null ? d.credits : STARTING_CREDITS,
       boardingProtectedCredits: d.boardingProtectedCredits != null ? d.boardingProtectedCredits : null,
+      escortOwnerId: d.escortOwnerId != null ? d.escortOwnerId : null,
+      escortPurchasePrice: d.escortPurchasePrice != null ? d.escortPurchasePrice : 0,
+      escortDailyFee: d.escortDailyFee != null ? d.escortDailyFee : 0,
+      idealGunsPerCargo: d.idealGunsPerCargo != null ? d.idealGunsPerCargo : null,
       cargo: cloneCargoMap(d.cargo),
       cargoCapacity: getShipCargoCapacity(ship),
       cargoMass: getCargoMassFromMap(d.cargo),
@@ -5626,6 +6565,12 @@ function setup() {
     npc.data.npcRole = record.npcRole || (isMerchantHull(hull) ? 'merchant' : 'escort');
     npc.data.credits = record.credits;
     npc.data.boardingProtectedCredits = record.boardingProtectedCredits != null ? record.boardingProtectedCredits : null;
+    npc.data.escortOwnerId = record.escortOwnerId != null ? record.escortOwnerId : null;
+    npc.data.escortPurchasePrice = record.escortPurchasePrice != null ? record.escortPurchasePrice : 0;
+    npc.data.escortDailyFee = record.escortDailyFee != null ? record.escortDailyFee : 0;
+    npc.data.idealGunsPerCargo = record.idealGunsPerCargo != null
+      ? record.idealGunsPerCargo
+      : (npc.data.escortOwnerId == null && isMerchantHull(hull) ? generateIdealGunsPerCargo() : null);
     npc.data.cargo = cloneCargoMap(record.cargo);
     npc.data.jumpFuel = record.jumpFuel;
     npc.data.hullHealth = record.hullHealth != null ? record.hullHealth : npc.data.hullHealth;
@@ -5652,6 +6597,10 @@ function setup() {
 
     const ts = npc.data.tradeState;
     if (ts.activity === 'TAKING_OFF') {
+      // Independent NPC or fleet leader pays daily crew & fleet wages upon departing a planet
+      if (npc.data.escortOwnerId == null && !npc.data.isPlayer) {
+        payDailyCrewAndFleetWages(npc);
+      }
       const pl = planets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || planets[0];
       const px = pl ? (pl.sprite && pl.sprite.x != null ? pl.sprite.x : (pl.particle ? pl.particle.x : systemCenter.x)) : systemCenter.x;
       const py = pl ? (pl.sprite && pl.sprite.y != null ? pl.sprite.y : (pl.particle ? pl.particle.y : systemCenter.y)) : systemCenter.y;
@@ -5663,6 +6612,10 @@ function setup() {
       npc.data.vy = 0;
       npc.data.aiState = 'TAKING_OFF';
     } else if (ts.pendingAction === 'EMERGE_FROM_WORMHOLE') {
+      // Independent NPC or fleet leader pays daily crew & fleet wages upon exiting a wormhole
+      if (npc.data.escortOwnerId == null && !npc.data.isPlayer) {
+        payDailyCrewAndFleetWages(npc);
+      }
       const returnWh = wormholes.find((w) => w && w.data && w.data.targetSystemId === ts.pendingJumpFromSystemId) || wormholes[0];
       const baseWx = returnWh && returnWh.sprite ? returnWh.sprite.x : (systemCenter.x + (record.worldX || 0));
       const baseWy = returnWh && returnWh.sprite ? returnWh.sprite.y : (systemCenter.y + (record.worldY || 0));
@@ -5753,6 +6706,12 @@ function setup() {
     if (addedAny) {
       keepOverlayLayersOnTop();
       organizeFleets([playerShip, ...ships]);
+      for (let i = 0; i < ships.length; i++) {
+        const s = ships[i];
+        if (s && s.data && !s.data.isDestroyed && !s.data.isDisabled && s.data.escortOwnerId == null) {
+          dispatchFleetFuelTransfers(s);
+        }
+      }
     }
     updateShipCount();
   }
@@ -5982,6 +6941,10 @@ function setup() {
         outfits,
         credits: record.credits != null ? record.credits : STARTING_CREDITS,
         boardingProtectedCredits: record.boardingProtectedCredits != null ? record.boardingProtectedCredits : null,
+        escortOwnerId: record.escortOwnerId != null ? record.escortOwnerId : null,
+        escortPurchasePrice: record.escortPurchasePrice != null ? record.escortPurchasePrice : 0,
+        escortDailyFee: record.escortDailyFee != null ? record.escortDailyFee : 0,
+        idealGunsPerCargo: record.idealGunsPerCargo != null ? record.idealGunsPerCargo : null,
         cargo: cloneCargoMap(record.cargo),
         massLimit: (hull && hull.massLimit != null) ? Number(hull.massLimit) : (dryMassForRec + computedRecCargoCap),
         cargoCapacity: computedRecCargoCap,
@@ -6019,6 +6982,8 @@ function setup() {
         combatTarget: null,
         plunderTarget: null,
         repairTarget: null,
+        fuelTransferTarget: null,
+        fuelRequestDonor: null,
         lastAttacker: null,
         hostileToPlayer: !!record.hostileToPlayer,
         playerDamageDealt: record.playerDamageDealt || 0,
@@ -6059,6 +7024,9 @@ function setup() {
       ship.data.aiState = 'TAKING_OFF';
     } else if (ts.activity === 'LANDED') {
       spentDayOnTransitOrLaunch = true;
+      if (ship.data.escortOwnerId == null) {
+        payDailyCrewAndFleetWages(ship);
+      }
       const pl = simPlanets.find((p) => p && p.data && p.data.name === ts.landedPlanetName) || simPlanets[0];
       ts.activity = 'TAKING_OFF';
       ts.landAnimProgress = 0;
@@ -6070,6 +7038,9 @@ function setup() {
       ship.data.aiState = 'TAKING_OFF';
     } else if (ts.activity === 'JUMPING') {
       spentDayOnTransitOrLaunch = true;
+      if (ship.data.escortOwnerId == null) {
+        payDailyCrewAndFleetWages(ship);
+      }
       const returnWh = simWormholes.find((w) => w && w.data && w.data.targetSystemId === ts.pendingJumpFromSystemId) || simWormholes[0];
       const baseWx = returnWh && returnWh.sprite ? returnWh.sprite.x : (record.worldX || 0);
       const baseWy = returnWh && returnWh.sprite ? returnWh.sprite.y : (record.worldY || 0);
@@ -6639,6 +7610,26 @@ function setup() {
       ts.pendingJumpFromSystemId = fromSysId;
       record.worldX = 0;
       record.worldY = 0;
+
+      // Move jump-capable hired escorts with enough fuel through the wormhole alongside their leader
+      const fleetEscorts = getFleetEscortsForLeader(record.id, fromSysId, true);
+      for (let e = 0; e < fleetEscorts.length; e++) {
+        const esc = fleetEscorts[e];
+        const es = esc.data ? esc.data : esc;
+        const eFuel = Math.max(0, Math.floor(Number(es.jumpFuel) || 0));
+        if (!es.hasJumpDrive || eFuel < WORMHOLE_FUEL_COST) continue;
+        es.jumpFuel = eFuel - WORMHOLE_FUEL_COST;
+        es.systemId = destSysId;
+        es.worldX = 0;
+        es.worldY = 0;
+        es.tradeState = createInitialTradeState({
+          activity: 'JUMPING',
+          landedPlanetName: null,
+          pausedUntilDay: exitDay,
+          pendingAction: 'EMERGE_FROM_WORMHOLE',
+          pendingJumpFromSystemId: fromSysId,
+        });
+      }
       return true;
     };
 
@@ -6664,6 +7655,23 @@ function setup() {
       record.worldY = planetData.y || 0;
       record.vx = 0;
       record.vy = 0;
+
+      // Dock hired escorts in the same system onto this planet with their leader
+      const fleetEscorts = getFleetEscortsForLeader(record.id, record.systemId, true);
+      for (let e = 0; e < fleetEscorts.length; e++) {
+        const esc = fleetEscorts[e];
+        const es = esc.data ? esc.data : esc;
+        es.worldX = planetData.x || 0;
+        es.worldY = planetData.y || 0;
+        es.vx = 0;
+        es.vy = 0;
+        es.tradeState = createInitialTradeState({
+          activity: 'LANDED',
+          landedPlanetName: planetData.name,
+          pausedUntilDay: currentDay + 1,
+          pendingAction: 'TAKE_OFF',
+        });
+      }
       return true;
     };
 
@@ -6689,12 +7697,23 @@ function setup() {
     }
 
     if (ts.activity === 'LANDED') {
-      // Taking off consumes this galactic day; then ship flies in-system to target planet or enters wormhole
+      // Taking off consumes this galactic day; deduct crew wages & hired fleet upkeep upon departure
+      payDailyCrewAndFleetWages(record);
       const departedPlanetName = ts.landedPlanetName;
       ts.activity = 'IN_FLIGHT';
       ts.landedPlanetName = null;
       ts.pausedUntilDay = null;
       ts.pendingAction = null;
+      const departingEscorts = getFleetEscortsForLeader(record.id, record.systemId, true);
+      for (let e = 0; e < departingEscorts.length; e++) {
+        const es = departingEscorts[e].data ? departingEscorts[e].data : departingEscorts[e];
+        if (es.tradeState) {
+          es.tradeState.activity = 'IN_FLIGHT';
+          es.tradeState.landedPlanetName = null;
+          es.tradeState.pausedUntilDay = null;
+          es.tradeState.pendingAction = null;
+        }
+      }
       if (plan && plan.targetSystemId && plan.targetSystemId !== record.systemId && plan.nextHopSystemId) {
         if (!performOffscreenWormholeJump(plan.nextHopSystemId)) {
           // Out of fuel or no jump drive: stay in-system and replan
@@ -6710,11 +7729,23 @@ function setup() {
     }
 
     if (ts.activity === 'JUMPING') {
-      // Emerging from wormhole consumes this galactic day; fly to destination planet or next wormhole
+      // Emerging from wormhole consumes this galactic day; pay daily wages & resolve mid-space fleet fuel transfer
+      payDailyCrewAndFleetWages(record);
       ts.activity = 'IN_FLIGHT';
       ts.pausedUntilDay = null;
       ts.pendingAction = null;
       ts.pendingJumpFromSystemId = null;
+      const emergedEscorts = getFleetEscortsForLeader(record.id, record.systemId, true);
+      for (let e = 0; e < emergedEscorts.length; e++) {
+        const es = emergedEscorts[e].data ? emergedEscorts[e].data : emergedEscorts[e];
+        if (es.tradeState) {
+          es.tradeState.activity = 'IN_FLIGHT';
+          es.tradeState.pausedUntilDay = null;
+          es.tradeState.pendingAction = null;
+          es.tradeState.pendingJumpFromSystemId = null;
+        }
+      }
+      resolveOffscreenFleetFuelTransfer(record, emergedEscorts);
       if (plan && plan.targetSystemId === record.systemId && performOffscreenLandingAndTrade(plan.targetPlanetName)) {
         return;
       }
@@ -6747,9 +7778,22 @@ function setup() {
           return;
         }
         // Otherwise complete its arrival in the remote destination system on currentDay
+        payDailyCrewAndFleetWages(record);
+        ts.activity = 'IN_FLIGHT';
         ts.pausedUntilDay = null;
         ts.pendingAction = null;
         ts.pendingJumpFromSystemId = null;
+        const arrivedEscorts = getFleetEscortsForLeader(record.id, destSysId, true);
+        for (let e = 0; e < arrivedEscorts.length; e++) {
+          const es = arrivedEscorts[e].data ? arrivedEscorts[e].data : arrivedEscorts[e];
+          if (es.tradeState) {
+            es.tradeState.activity = 'IN_FLIGHT';
+            es.tradeState.pausedUntilDay = null;
+            es.tradeState.pendingAction = null;
+            es.tradeState.pendingJumpFromSystemId = null;
+          }
+        }
+        resolveOffscreenFleetFuelTransfer(record, arrivedEscorts);
         if (plan.targetSystemId === destSysId) {
           performOffscreenLandingAndTrade(plan.targetPlanetName);
         } else {
@@ -6806,6 +7850,29 @@ function setup() {
       rec.vx = 0;
       rec.vy = 0;
       galaxyNpcRegistry.set(rec.id, rec);
+
+      // Dock in-system hired escorts onto the same planet with their merchant leader
+      const liveEscorts = ships.filter((s) =>
+        s && s.data && !s.data.isDestroyed && !s.data.isDisabled && s.data.escortOwnerId === ship.data.id
+      );
+      for (let e = 0; e < liveEscorts.length; e++) {
+        const esc = liveEscorts[e];
+        const eRec = serializeLiveNpcToRecord(esc, currentSystemId);
+        eRec.systemId = currentSystemId;
+        eRec.worldX = planetData.x || 0;
+        eRec.worldY = planetData.y || 0;
+        eRec.vx = 0;
+        eRec.vy = 0;
+        eRec.tradeState = createInitialTradeState({
+          activity: 'LANDED',
+          landedPlanetName: planetData.name,
+          pausedUntilDay: completionDay + 1,
+          pendingAction: 'TAKE_OFF',
+        });
+        galaxyNpcRegistry.set(eRec.id, eRec);
+        removeShipFromActiveSpace(esc);
+      }
+
       removeShipFromActiveSpace(ship);
       return true;
     };
@@ -6842,6 +7909,34 @@ function setup() {
         rec.vx = 0;
         rec.vy = 0;
         galaxyNpcRegistry.set(rec.id, rec);
+
+        // Jump jump-capable hired escorts with enough fuel through the wormhole with their leader
+        const liveEscorts = ships.filter((s) =>
+          s && s.data && !s.data.isDestroyed && !s.data.isDisabled &&
+          s.data.escortOwnerId === ship.data.id &&
+          hasShipJumpDrive(s) &&
+          (Number(s.data.jumpFuel) || 0) >= WORMHOLE_FUEL_COST
+        );
+        for (let e = 0; e < liveEscorts.length; e++) {
+          const esc = liveEscorts[e];
+          esc.data.jumpFuel = Math.max(0, (Number(esc.data.jumpFuel) || 0) - WORMHOLE_FUEL_COST);
+          const eRec = serializeLiveNpcToRecord(esc, destSysId);
+          eRec.systemId = destSysId;
+          eRec.worldX = 0;
+          eRec.worldY = 0;
+          eRec.vx = 0;
+          eRec.vy = 0;
+          eRec.tradeState = createInitialTradeState({
+            activity: 'JUMPING',
+            landedPlanetName: null,
+            pausedUntilDay: completionDay,
+            pendingAction: 'EMERGE_FROM_WORMHOLE',
+            pendingJumpFromSystemId: currentSystemId,
+          });
+          galaxyNpcRegistry.set(eRec.id, eRec);
+          removeShipFromActiveSpace(esc);
+        }
+
         removeShipFromActiveSpace(ship);
         return true;
       }
@@ -7001,6 +8096,14 @@ function setup() {
 
     if (wokeAny) {
       keepOverlayLayersOnTop();
+      organizeFleets([playerShip, ...ships]);
+      // Dispatch mid-space fuel transfers for any newly emerged NPC fleet leaders with 0-fuel members
+      for (let i = 0; i < ships.length; i++) {
+        const s = ships[i];
+        if (s && s.data && !s.data.isDestroyed && !s.data.isDisabled && s.data.escortOwnerId == null) {
+          dispatchFleetFuelTransfers(s);
+        }
+      }
       updateShipCount();
     }
 
@@ -7229,6 +8332,27 @@ function setup() {
         rec.vy = 0;
         galaxyNpcRegistry.set(rec.id, rec);
 
+        // Dock live hired escorts in this system onto the same planet with their leader
+        const simList = activeSimCtx ? activeSimCtx.ships : ships;
+        for (let e = 0; e < simList.length; e++) {
+          const esc = simList[e];
+          if (!esc || !esc.data || esc.data.isDestroyed || esc.data.isDisabled) continue;
+          if (esc.data.escortOwnerId !== shipData.id) continue;
+          const eRec = serializeLiveNpcToRecord(esc, simSystemId);
+          eRec.worldX = rec.worldX;
+          eRec.worldY = rec.worldY;
+          eRec.vx = 0;
+          eRec.vy = 0;
+          eRec.tradeState = createInitialTradeState({
+            activity: 'LANDED',
+            landedPlanetName: planetObj && planetObj.data ? planetObj.data.name : ts.landedPlanetName,
+            pausedUntilDay: simDayCount + 1,
+            pendingAction: 'TAKE_OFF',
+          });
+          galaxyNpcRegistry.set(eRec.id, eRec);
+          pendingSpaceRemovals.push(esc);
+        }
+
         pendingSpaceRemovals.push(ship);
       }
       return true;
@@ -7319,6 +8443,29 @@ function setup() {
           rec.worldY = 0;
           galaxyNpcRegistry.set(rec.id, rec);
 
+          // Jump jump-capable hired escorts with enough fuel through the wormhole with their leader
+          const simList = activeSimCtx ? activeSimCtx.ships : ships;
+          for (let e = 0; e < simList.length; e++) {
+            const esc = simList[e];
+            if (!esc || !esc.data || esc.data.isDestroyed || esc.data.isDisabled) continue;
+            if (esc.data.escortOwnerId !== shipData.id) continue;
+            if (!hasShipJumpDrive(esc) || (Number(esc.data.jumpFuel) || 0) < WORMHOLE_FUEL_COST) continue;
+            esc.data.jumpFuel = Math.max(0, (Number(esc.data.jumpFuel) || 0) - WORMHOLE_FUEL_COST);
+            const eRec = serializeLiveNpcToRecord(esc, destSysId);
+            eRec.systemId = destSysId;
+            eRec.worldX = 0;
+            eRec.worldY = 0;
+            eRec.tradeState = createInitialTradeState({
+              activity: 'JUMPING',
+              landedPlanetName: null,
+              pausedUntilDay: simDayCount + 1,
+              pendingAction: 'EMERGE_FROM_WORMHOLE',
+              pendingJumpFromSystemId: simSystemId,
+            });
+            galaxyNpcRegistry.set(eRec.id, eRec);
+            pendingSpaceRemovals.push(esc);
+          }
+
           pendingSpaceRemovals.push(ship);
         }
         return;
@@ -7406,6 +8553,10 @@ function setup() {
         id,
         shipName,
         npcRole: 'merchant',
+        escortOwnerId: null,
+        escortPurchasePrice: 0,
+        escortDailyFee: 0,
+        idealGunsPerCargo: generateIdealGunsPerCargo(),
         systemId: sys.id,
         hullName: hull.name,
         engineName: defaultEngine ? defaultEngine.name : 'thruster',
@@ -7872,6 +9023,19 @@ function setup() {
 
   function scheduleNpcRecovery(npc, nearestShipyard, explicitRepairDays = null, recoveryDayOverride = null) {
     if (!npc || !npc.data || npc.data.isPlayer) return null;
+    // Destroyed hired escorts terminate their escort contract and retire from the galaxy registry
+    // so leaders do not keep paying for destroyed ships and shipyards do not fill with stranded escorts.
+    if (npc.data.escortOwnerId != null) {
+      const escId = npc.data.id;
+      npc.data.escortOwnerId = null;
+      npc.data.escortPurchasePrice = 0;
+      npc.data.escortDailyFee = 0;
+      if (escId != null) {
+        galaxyNpcRegistry.delete(escId);
+      }
+      return null;
+    }
+
     const sourceSystemId = getSimSystemId();
     const recDay = recoveryDayOverride != null ? recoveryDayOverride : getSimDayCount();
     const nearest = nearestShipyard || findNearestShipyardPlanet(npc, sourceSystemId);
@@ -8289,11 +9453,76 @@ function setup() {
     return 1 - Math.exp(-ratePerSec * dtSec);
   }
 
-  function areShipsHostile(shipA, shipB) {
+  function areShipsInSameHiredFleet(shipA, shipB) {
+    if (!shipA || !shipB || !shipA.data || !shipB.data) return false;
+    const ownerA = shipA.data.escortOwnerId;
+    const ownerB = shipB.data.escortOwnerId;
+    if (ownerA != null && ownerA === shipB.data.id) return true;
+    if (ownerB != null && ownerB === shipA.data.id) return true;
+    if (ownerA != null && ownerB != null && ownerA === ownerB) return true;
+    return false;
+  }
+
+  function resolveLiveEscortOwner(ship) {
+    if (!ship || !ship.data || ship.data.escortOwnerId == null) return null;
+    const ownerId = ship.data.escortOwnerId;
+    if (!activeSimCtx && playerShip && playerShip.data && playerShip.data.id === ownerId) {
+      return playerShip;
+    }
+    const idMap = activeSimCtx ? activeSimCtx.activeShipsById : activeShipsById;
+    const byMap = idMap ? idMap.get(ownerId) : null;
+    if (byMap && byMap.data && !byMap.data.isDestroyed) return byMap;
+    const list = activeSimCtx ? activeSimCtx.ships : ships;
+    for (let i = 0; i < list.length; i++) {
+      const cand = list[i];
+      if (cand && cand.data && cand.data.id === ownerId && !cand.data.isDestroyed) return cand;
+    }
+    return null;
+  }
+
+  function areShipsHostile(shipA, shipB, _depth = 0) {
     if (perfProfilingEnabled) perfState.counters.hostilityChecks++;
     if (!shipA || !shipB || shipA === shipB || !shipA.data || !shipB.data) return false;
     if (shipA.data.isDestroyed || shipB.data.isDestroyed) return false;
     if (shipB === playerShip && isGodMode) return false;
+
+    // Ships in the same hired fleet (leader + escorts) are never hostile to each other
+    if (areShipsInSameHiredFleet(shipA, shipB)) return false;
+
+    // Hired escorts defend their fleet leader and sibling escorts against attackers & enemies
+    if (_depth === 0) {
+      if (shipA.data.escortOwnerId != null) {
+        const ownerA = resolveLiveEscortOwner(shipA);
+        if (ownerA && ownerA !== shipB && !ownerA.data.isDestroyed) {
+          if (shipB.data.combatTarget === ownerA || shipB.data.lastAttacker === ownerA || ownerA.data.lastAttacker === shipB) {
+            return true;
+          }
+          if (shipB.data.combatTarget && shipB.data.combatTarget.data && shipB.data.combatTarget.data.escortOwnerId === ownerA.data.id) {
+            return true;
+          }
+          if (ownerA === playerShip && shipB.data.hostileToPlayer) {
+            return true;
+          }
+          if (areShipsHostile(ownerA, shipB, 1) || areShipsHostile(shipB, ownerA, 1)) {
+            return true;
+          }
+        }
+      }
+      if (shipB.data.escortOwnerId != null) {
+        const ownerB = resolveLiveEscortOwner(shipB);
+        if (ownerB && ownerB !== shipA && !ownerB.data.isDestroyed) {
+          if (shipA.data.combatTarget === ownerB || shipA.data.lastAttacker === ownerB || ownerB.data.lastAttacker === shipA) {
+            return true;
+          }
+          if (ownerB === playerShip && shipA.data.hostileToPlayer) {
+            return true;
+          }
+          if (areShipsHostile(shipA, ownerB, 1) || areShipsHostile(ownerB, shipA, 1)) {
+            return true;
+          }
+        }
+      }
+    }
 
     const isAPlayer = shipA === playerShip;
     const isBPlayer = shipB === playerShip;
@@ -8328,8 +9557,8 @@ function setup() {
     }
 
     // NPC vs NPC: factions at war attack each other by default; also retaliate against direct attackers
-    if (!factionA || !factionB || factionA === factionB) return false;
     if (shipA.data.lastAttacker === shipB) return true;
+    if (!factionA || !factionB || factionA === factionB) return false;
     const rel = getLiveFactionRelation(factionA, factionB);
     return !!(rel && rel.status === 'war');
   }
@@ -8380,6 +9609,7 @@ function setup() {
 
   function areShipsSameOrAlliedFaction(shipA, shipB) {
     if (!shipA || !shipB || shipA === shipB || !shipA.data || !shipB.data) return false;
+    if (areShipsInSameHiredFleet(shipA, shipB)) return true;
     const factionA = getShipFactionName(shipA);
     const factionB = getShipFactionName(shipB);
 
@@ -8523,7 +9753,9 @@ function setup() {
     };
 
     // Fast path: use per-frame hostile-faction buckets when provided for an NPC ship
-    if (factionEntry && ship !== playerShip) {
+    // (player-owned escorts bypass buckets so they detect non-faction attackers targeting a Neutral player)
+    const isPlayerEscort = !activeSimCtx && playerShip && playerShip.data && ship.data.escortOwnerId === playerShip.data.id;
+    if (factionEntry && ship !== playerShip && !isPlayerEscort) {
       let scanned = 0;
       const hostileArrays = factionEntry.hostileNpcArrays;
       for (let a = 0; a < hostileArrays.length; a++) {
@@ -9598,6 +10830,21 @@ function setup() {
       pauseDebugPaintSelect.value = newPaint.name;
     }
 
+    // Keep player's hired escorts visually & diplomatically aligned with player's faction paint
+    const playerEscorts = getFleetEscortsForLeader(playerShip.data.id, null, true);
+    for (let i = 0; i < playerEscorts.length; i++) {
+      const esc = playerEscorts[i];
+      if (!esc) continue;
+      if (esc.data) {
+        esc.data.paint = newPaint;
+        esc.data.hostileToPlayer = false;
+      } else {
+        esc.paintName = newPaint.name;
+      }
+      const rec = galaxyNpcRegistry.get(esc.data ? esc.data.id : esc.id);
+      if (rec) rec.paintName = newPaint.name;
+    }
+
     organizeFleets([playerShip, ...ships]);
     if (typeof renderDiplomacyTable === 'function') {
       renderDiplomacyTable();
@@ -10298,6 +11545,10 @@ function setup() {
     const unitPrice = Number(spec.price) || 0;
     const totalCost = unitPrice * qty;
     const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot purchase outfits while in debt.');
+      return { ok: false, reason: 'debt' };
+    }
     if (credits < totalCost) {
       showGameNotification(`Not enough credits to purchase ${spec.name}.`);
       return { ok: false, reason: 'credits' };
@@ -10386,6 +11637,10 @@ function setup() {
 
     const totalCost = Number(entry.price) || 0;
     const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot purchase weapons while in debt.');
+      return { ok: false, reason: 'debt' };
+    }
     if (credits < totalCost) {
       showGameNotification(`Not enough credits to purchase ${entry.name}.`);
       return { ok: false, reason: 'credits' };
@@ -10468,6 +11723,10 @@ function setup() {
 
     const swap = getEngineSwapCost(newEngine, playerShip);
     const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot purchase engines while in debt.');
+      return { ok: false, reason: 'debt' };
+    }
     if (credits < swap.netCost) {
       showGameNotification(`Not enough credits to install ${getEngineDisplayName(newEngine)}.`);
       return { ok: false, reason: 'credits', netCost: swap.netCost };
@@ -10521,6 +11780,10 @@ function setup() {
     const tradeIn = getShipTradeInValue(playerShip);
     const netCost = shipPrice - tradeIn;
     const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot purchase ships while in debt.');
+      return { ok: false, reason: 'debt' };
+    }
     if (credits < netCost) {
       showGameNotification(`Not enough credits to purchase the ${hull.name}.`);
       return { ok: false, reason: 'credits', shipPrice, tradeIn, netCost, credits };
@@ -10565,8 +11828,101 @@ function setup() {
     return { ok: true, hullName: hull.name, shipPrice, tradeIn, netCost, credits: playerShip.data.credits };
   }
 
+  function hireEscort(planet, hullName) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const availShips = getPlanetAvailableShips(targetPlanet);
+    const hull = availShips.find((h) => h && h.name === hullName);
+    if (!hull) {
+      return { ok: false, reason: 'unavailable' };
+    }
+
+    const stock = getHullStockStats(hull);
+    const hireFee = getEscortHireCost(hull);
+    const dailyShipFee = Math.round(stock.stockPrice * ESCORT_DAILY_FEE_RATIO);
+    const dailyCrewWage = getHullCrew(hull) * CREW_DAILY_WAGE;
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot hire escorts while in debt.');
+      return { ok: false, reason: 'debt', hireFee };
+    }
+    if (credits < hireFee) {
+      showGameNotification(`Not enough credits to hire a ${hull.name} escort (need ${hireFee.toLocaleString()} cr).`);
+      return { ok: false, reason: 'credits', hireFee, credits };
+    }
+
+    playerShip.data.credits = credits - hireFee;
+    const rec = createHiredEscortRecord(playerShip, hull, currentSystemId, targetPlanet.data.name);
+    if (!rec) {
+      playerShip.data.credits = credits;
+      return { ok: false, reason: 'invalid' };
+    }
+
+    updatePlayerStatusUI();
+    showGameNotification(`Hired ${rec.shipName} (${hull.name}) for ${hireFee.toLocaleString()} cr (${(dailyShipFee + dailyCrewWage).toLocaleString()} cr/day).`);
+    if (currentLandedPlanet === targetPlanet) {
+      renderPlanetModal();
+    }
+    return {
+      ok: true,
+      escortId: rec.id,
+      escortRecord: rec,
+      hireFee,
+      dailyShipFee,
+      dailyCrewWage,
+      totalDailyCost: dailyShipFee + dailyCrewWage,
+      credits: playerShip.data.credits,
+    };
+  }
+
+  function dismissEscort(escortId, planet = null) {
+    const targetPlanet = planet || currentLandedPlanet;
+    if (escortId == null || !playerShip || !playerShip.data) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const escorts = getFleetEscortsForLeader(playerShip.data.id, null, true);
+    const target = escorts.find((e) => (e.data ? e.data.id : e.id) === escortId);
+    if (!target) {
+      return { ok: false, reason: 'not_found' };
+    }
+    // Transfer any cargo onboard the dismissed escort into remaining fleet space if possible
+    const remainingEscorts = escorts.filter((e) => e !== target);
+    const cargoMap = getEntityCargoMap(target);
+    if (cargoMap) {
+      const keys = Object.keys(cargoMap);
+      for (let i = 0; i < keys.length; i++) {
+        const entry = cargoMap[keys[i]];
+        if (!entry || entry.quantity <= 0) continue;
+        const unitMass = entry.unitMass != null ? entry.unitMass : 0;
+        const moved = loadCargoIntoFleet(
+          playerShip,
+          remainingEscorts,
+          entry.goodId || keys[i],
+          entry.name || keys[i],
+          unitMass,
+          entry.quantity,
+          entry.avgPrice || 0
+        );
+        entry.quantity -= moved;
+        if (entry.quantity <= 0) delete cargoMap[keys[i]];
+      }
+      syncEntityCargoPhysics(target);
+    }
+
+    const name = abandonEscortFromFleet(target);
+    organizeFleets([playerShip, ...ships]);
+    updatePlayerStatusUI();
+    showGameNotification(`Dismissed ${name} from your fleet.`);
+    if (currentLandedPlanet && (!targetPlanet || currentLandedPlanet === targetPlanet)) {
+      renderPlanetModal();
+    }
+    return { ok: true, escortId, shipName: name };
+  }
+
   function setPlanetTab(tabName) {
-    const validTabs = ['overview', 'trade', 'outfitter', 'shipyard'];
+    const validTabs = ['overview', 'trade', 'outfitter', 'shipyard', 'escorts'];
     const normalized = validTabs.includes(tabName) ? tabName : 'overview';
     activePlanetTab = normalized;
 
@@ -10575,6 +11931,7 @@ function setup() {
       trade: ['planet-tab-trade', 'planet-panel-trade'],
       outfitter: ['planet-tab-outfitter', 'planet-panel-outfitter'],
       shipyard: ['planet-tab-shipyard', 'planet-panel-shipyard'],
+      escorts: ['planet-tab-escorts', 'planet-panel-escorts'],
     };
 
     for (let i = 0; i < validTabs.length; i++) {
@@ -10619,14 +11976,26 @@ function setup() {
     const totalCost = unitPrice * qty;
 
     const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot purchase cargo while in debt.');
+      return { ok: false, reason: 'debt' };
+    }
     if (credits < totalCost) {
       showGameNotification('Not enough credits to purchase this cargo.');
       return { ok: false, reason: 'credits' };
     }
 
-    const currentCargoMass = getShipCargoMass(playerShip);
-    const capacity = getShipCargoCapacity(playerShip);
-    if (currentCargoMass + unitMass * qty > capacity) {
+    const fleetEscorts = getFleetEscortsForLeader(playerShip.data.id, currentSystemId, true);
+    const freeSpace = getFleetFreeCargoSpace(playerShip, fleetEscorts);
+    if (unitMass * qty > freeSpace) {
+      showGameNotification('Not enough cargo space available.');
+      return { ok: false, reason: 'capacity' };
+    }
+
+    const loaded = loadCargoIntoFleet(playerShip, fleetEscorts, goodId, goodName, unitMass, qty, unitPrice);
+    if (loaded < qty) {
+      // Roll back if per-ship packing couldn't fit all units cleanly
+      if (loaded > 0) unloadCargoFromFleet(playerShip, fleetEscorts, goodId, loaded);
       showGameNotification('Not enough cargo space available.');
       return { ok: false, reason: 'capacity' };
     }
@@ -10634,20 +12003,8 @@ function setup() {
     playerShip.data.credits = credits - totalCost;
     marketItem.quantity -= qty;
 
-    if (!playerShip.data.cargo) playerShip.data.cargo = {};
-    const prev = playerShip.data.cargo[goodId];
-    const oldQty = prev ? prev.quantity : 0;
-    const oldAvg = prev ? prev.avgPrice : 0;
-    const newQty = oldQty + qty;
-    const newAvg = ((oldQty * oldAvg) + (qty * unitPrice)) / newQty;
-
-    playerShip.data.cargo[goodId] = {
-      goodId,
-      name: goodName,
-      unitMass,
-      quantity: newQty,
-      avgPrice: newAvg,
-    };
+    const pooledEntry = getFleetCargoEntries(playerShip, fleetEscorts).find((e) => e.goodId === goodId);
+    const newAvg = pooledEntry ? pooledEntry.avgPrice : unitPrice;
 
     recalculateShipPhysics(playerShip);
     updatePlayerStatusUI();
@@ -10659,36 +12016,38 @@ function setup() {
 
   function sellCargo(planet, goodId, quantity = 1) {
     const targetPlanet = planet || currentLandedPlanet;
-    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data || !playerShip.data.cargo) {
+    if (!targetPlanet || !targetPlanet.data || !playerShip || !playerShip.data) {
       return { ok: false, reason: 'invalid' };
     }
     const qty = Math.floor(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
       return { ok: false, reason: 'quantity' };
     }
-    const entry = playerShip.data.cargo[goodId];
-    if (!entry || entry.quantity < qty) {
+    const fleetEscorts = getFleetEscortsForLeader(playerShip.data.id, currentSystemId, true);
+    const pooledEntry = getFleetCargoEntries(playerShip, fleetEscorts).find((e) => e.goodId === goodId);
+    if (!pooledEntry || pooledEntry.quantity < qty) {
       return { ok: false, reason: 'inventory' };
     }
 
     const unitPrice = getPlanetMarketPrice(targetPlanet, goodId);
     const totalRevenue = unitPrice * qty;
-    const profit = (unitPrice - entry.avgPrice) * qty;
-
-    playerShip.data.credits = (playerShip.data.credits != null ? playerShip.data.credits : 0) + totalRevenue;
-    entry.quantity -= qty;
-    if (entry.quantity <= 0) {
-      delete playerShip.data.cargo[goodId];
+    const { removedQty, totalCostBasis } = unloadCargoFromFleet(playerShip, fleetEscorts, goodId, qty);
+    if (removedQty <= 0) {
+      return { ok: false, reason: 'inventory' };
     }
+    const actualRevenue = unitPrice * removedQty;
+    const profit = actualRevenue - totalCostBasis;
+
+    playerShip.data.credits = (playerShip.data.credits != null ? playerShip.data.credits : 0) + actualRevenue;
 
     if (!Array.isArray(targetPlanet.data.market)) {
       targetPlanet.data.market = [];
     }
     let marketItem = targetPlanet.data.market.find((m) => m.goodId === goodId);
     if (marketItem) {
-      marketItem.quantity += qty;
+      marketItem.quantity += removedQty;
     } else {
-      targetPlanet.data.market.push({ goodId, price: unitPrice, quantity: qty });
+      targetPlanet.data.market.push({ goodId, price: unitPrice, quantity: removedQty });
     }
 
     recalculateShipPhysics(playerShip);
@@ -10696,7 +12055,7 @@ function setup() {
     if (currentLandedPlanet === targetPlanet) {
       renderPlanetModal();
     }
-    return { ok: true, goodId, quantity: qty, unitPrice, totalRevenue, profit };
+    return { ok: true, goodId, quantity: removedQty, unitPrice, totalRevenue: actualRevenue, profit };
   }
 
   function refuelShip(planet) {
@@ -10709,30 +12068,50 @@ function setup() {
       return { ok: false, reason: 'unsettled' };
     }
 
-    const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
-    const maxFuel = Math.max(0, Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 0));
-    if (maxFuel <= 0) {
-      showGameNotification('Your ship has no Jump Fuel Cells installed.');
-      return { ok: false, reason: 'no_capacity' };
-    }
-    if (currentFuel >= maxFuel) {
-      return { ok: false, reason: 'full' };
+    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
+    if (credits < 0) {
+      showGameNotification('You cannot purchase jump fuel while in debt.');
+      return { ok: false, reason: 'debt' };
     }
 
     const fuelPrice = targetPlanet.data.fuelPrice != null ? targetPlanet.data.fuelPrice : DEFAULT_FUEL_PRICE;
-    const credits = playerShip.data.credits != null ? playerShip.data.credits : 0;
-    if (credits < fuelPrice) {
-      showGameNotification('Not enough credits to purchase jump fuel.');
-      return { ok: false, reason: 'credits' };
+    const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
+    const maxFuel = Math.max(0, Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 0));
+
+    let refueledPlayer = false;
+    if (maxFuel > 0 && currentFuel < maxFuel) {
+      if (credits < fuelPrice) {
+        showGameNotification('Not enough credits to purchase jump fuel.');
+        return { ok: false, reason: 'credits' };
+      }
+      playerShip.data.credits = credits - fuelPrice;
+      playerShip.data.jumpFuel = Math.min(maxFuel, currentFuel + 1);
+      refueledPlayer = true;
     }
 
-    playerShip.data.credits = credits - fuelPrice;
-    playerShip.data.jumpFuel = Math.min(maxFuel, currentFuel + 1);
+    // Also top up any escorts needing fuel at the fleet leader's expense
+    const fleetEscorts = getFleetEscortsForLeader(playerShip.data.id, currentSystemId, true);
+    const escortRefuel = refuelFleetEscortsOnPlanet(playerShip, fleetEscorts, targetPlanet.data);
+
+    if (!refueledPlayer && escortRefuel.refueledUnits === 0) {
+      if (maxFuel <= 0) {
+        showGameNotification('Your ship has no Jump Fuel Cells installed.');
+        return { ok: false, reason: 'no_capacity' };
+      }
+      return { ok: false, reason: 'full' };
+    }
+
     updatePlayerStatusUI();
     if (currentLandedPlanet === targetPlanet) {
       renderPlanetModal();
     }
-    return { ok: true, fuelPrice, jumpFuel: playerShip.data.jumpFuel, credits: playerShip.data.credits };
+    return {
+      ok: true,
+      fuelPrice,
+      jumpFuel: playerShip.data.jumpFuel,
+      escortFuelRefueled: escortRefuel.refueledUnits,
+      credits: playerShip.data.credits,
+    };
   }
 
   function renderPlanetModal() {
@@ -10740,9 +12119,11 @@ function setup() {
     if (!planet || !planet.data || !playerShip || !playerShip.data) return;
 
     const credits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
-    const cargoMass = getShipCargoMass(playerShip);
-    const cargoCapacity = getShipCargoCapacity(playerShip);
-    const remainingMass = Math.max(0, cargoCapacity - cargoMass);
+    const inDebt = credits < 0;
+    const fleetEscorts = getFleetEscortsForLeader(playerShip.data.id, currentSystemId, true);
+    const cargoMass = getFleetCargoMass(playerShip, fleetEscorts);
+    const cargoCapacity = getFleetCargoCapacity(playerShip, fleetEscorts);
+    const remainingMass = getFleetFreeCargoSpace(playerShip, fleetEscorts);
     const currentFuel = Math.round(playerShip.data.jumpFuel != null ? playerShip.data.jumpFuel : 0);
     const maxFuel = Math.max(0, Math.round(playerShip.data.maxJumpFuel != null ? playerShip.data.maxJumpFuel : 0));
 
@@ -10761,23 +12142,35 @@ function setup() {
         settledBadge.className = 'planet-settled-badge unsettled';
       }
     }
-    if (creditsEl) creditsEl.textContent = `${credits.toLocaleString()} cr`;
-    if (cargoUsageEl) cargoUsageEl.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg`;
+    if (creditsEl) {
+      creditsEl.textContent = `${credits.toLocaleString()} cr`;
+      if (creditsEl.style) creditsEl.style.color = inDebt ? '#f87171' : '#fbbf24';
+    }
+    if (cargoUsageEl) {
+      const fleetSuffix = fleetEscorts.length > 0 ? ' (Fleet)' : '';
+      cargoUsageEl.textContent = `${Math.round(cargoMass).toLocaleString()} / ${Math.round(cargoCapacity).toLocaleString()} kg${fleetSuffix}`;
+    }
     if (fuelStatusEl) fuelStatusEl.textContent = `${currentFuel} / ${maxFuel}`;
 
     if (refuelBtn) {
       if (planet.data.settled) {
         const fuelPrice = planet.data.fuelPrice != null ? planet.data.fuelPrice : DEFAULT_FUEL_PRICE;
+        const escortsNeedFuel = fleetEscorts.some((e) => {
+          const es = e.data ? e.data : e;
+          return es.hasJumpDrive && (Math.round(es.jumpFuel || 0) < Math.round(es.maxJumpFuel || 0));
+        });
         refuelBtn.classList.remove('hidden');
-        if (maxFuel <= 0) {
+        if (maxFuel <= 0 && !escortsNeedFuel) {
           refuelBtn.textContent = 'Refuel (No Fuel Cells)';
           refuelBtn.disabled = true;
-        } else if (currentFuel >= maxFuel) {
+        } else if (currentFuel >= maxFuel && !escortsNeedFuel) {
           refuelBtn.textContent = `Refuel (Full — ${fuelPrice} cr)`;
           refuelBtn.disabled = true;
         } else {
-          refuelBtn.textContent = `Refuel (+1 Fuel — ${fuelPrice} cr)`;
-          refuelBtn.disabled = credits < fuelPrice;
+          refuelBtn.textContent = currentFuel < maxFuel
+            ? `Refuel (+1 Fuel — ${fuelPrice} cr)`
+            : `Refuel Fleet (${fuelPrice} cr/unit)`;
+          refuelBtn.disabled = inDebt || credits < fuelPrice;
         }
       } else {
         refuelBtn.classList.add('hidden');
@@ -10800,8 +12193,18 @@ function setup() {
           const good = getGoodByIdLocal(item.goodId);
           const name = good ? good.name : item.goodId;
           const unitMass = good && good.unitMass != null ? good.unitMass : 0;
-          const maxAffordable = item.price > 0 ? Math.floor(credits / item.price) : item.quantity;
-          const maxByMass = unitMass > 0 ? Math.floor(remainingMass / unitMass) : item.quantity;
+          const maxAffordable = inDebt ? 0 : (item.price > 0 ? Math.floor(credits / item.price) : item.quantity);
+          // Compute exact max units packable across lead ship + escorts
+          let maxByMass = item.quantity;
+          if (unitMass > 0) {
+            const members = [playerShip, ...fleetEscorts];
+            let fitTotal = 0;
+            for (let m = 0; m < members.length; m++) {
+              const mFree = Math.max(0, getEntityCargoCapacity(members[m]) - getEntityCargoMass(members[m]));
+              fitTotal += Math.floor(mFree / unitMass);
+            }
+            maxByMass = fitTotal;
+          }
           const maxBuy = Math.max(0, Math.min(item.quantity, maxAffordable, maxByMass));
 
           const row = document.createElement('div');
@@ -10870,11 +12273,11 @@ function setup() {
       }
     }
 
-    // Render right column: Player Inventory with average paid price & profit/loss indicator
+    // Render right column: Player / Fleet Pooled Inventory with average paid price & profit/loss indicator
     const playerListEl = document.getElementById('trade-player-list');
     if (playerListEl) {
       playerListEl.innerHTML = '';
-      const entries = getShipCargoEntries(playerShip);
+      const entries = getFleetCargoEntries(playerShip, fleetEscorts);
       if (entries.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'trade-empty-msg';
@@ -10956,6 +12359,217 @@ function setup() {
 
     renderOutfitterTab(planet);
     renderShipyardTab(planet);
+    renderEscortsTab(planet);
+  }
+
+  function renderEscortsTab(planet) {
+    if (!planet || !planet.data || !playerShip || !playerShip.data) return;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+
+    const credits = Math.round(playerShip.data.credits != null ? playerShip.data.credits : 0);
+    const inDebt = credits < 0;
+    const availShips = getPlanetAvailableShips(planet);
+    const fleetEscorts = getFleetEscortsForLeader(playerShip.data.id, null, true);
+    const upkeep = getFleetDailyUpkeep(playerShip, fleetEscorts);
+    const fleetCargoMass = getFleetCargoMass(playerShip, fleetEscorts);
+    const fleetCargoCap = getFleetCargoCapacity(playerShip, fleetEscorts);
+
+    const dailyHeaderEl = document.getElementById('escorts-daily-header');
+    if (dailyHeaderEl) {
+      dailyHeaderEl.textContent = `${upkeep.totalDailyCost.toLocaleString()} cr/day`;
+    }
+
+    const summaryEl = document.getElementById('escorts-fleet-summary');
+    if (summaryEl) {
+      summaryEl.innerHTML = '';
+      const addPart = (label, val, cls = '') => {
+        const sp = document.createElement('span');
+        sp.textContent = `${label}: `;
+        const st = document.createElement('strong');
+        if (cls) st.className = cls;
+        st.textContent = val;
+        sp.appendChild(st);
+        summaryEl.appendChild(sp);
+      };
+      addPart('Escorts', String(fleetEscorts.length));
+      addPart('Lead Crew', `${getHullCrew(playerShip)} (${upkeep.leadCrewWage.toLocaleString()} cr/day)`);
+      addPart('Total Upkeep', `${upkeep.totalDailyCost.toLocaleString()} cr/day`, 'escort-cost-val');
+      addPart('Fleet Hold', `${Math.round(fleetCargoMass).toLocaleString()} / ${Math.round(fleetCargoCap).toLocaleString()} kg`);
+    }
+
+    // Left column: Available Escorts to hire
+    const hireListEl = document.getElementById('escorts-hire-list');
+    if (hireListEl) {
+      hireListEl.innerHTML = '';
+      if (availShips.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No escort vessels available for hire at this port.';
+        hireListEl.appendChild(empty);
+      } else {
+        for (let i = 0; i < availShips.length; i++) {
+          const hull = availShips[i];
+          const stock = getHullStockStats(hull);
+          if (!stock) continue;
+          const hireFee = getEscortHireCost(hull);
+          const dailyShipFee = Math.round(stock.stockPrice * ESCORT_DAILY_FEE_RATIO);
+          const crewCount = getHullCrew(hull);
+          const dailyCrew = crewCount * CREW_DAILY_WAGE;
+          const totalDaily = dailyShipFee + dailyCrew;
+          const canAfford = !inDebt && credits >= hireFee;
+
+          const row = document.createElement('div');
+          row.className = 'trade-row';
+
+          const left = document.createElement('div');
+          left.className = 'escort-row-left';
+
+          const thumb = document.createElement('img');
+          thumb.className = 'shipyard-thumb';
+          thumb.src = hull.img || '';
+          thumb.alt = hull.name;
+
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'trade-good-name';
+          titleEl.textContent = `${hull.name} (${hull.hullClass || 'Ship'})`;
+
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+
+          const feeSpan = document.createElement('span');
+          feeSpan.className = 'trade-price-tag';
+          feeSpan.textContent = `Hire: ${hireFee.toLocaleString()} cr`;
+          meta.appendChild(feeSpan);
+
+          const dailySpan = document.createElement('span');
+          dailySpan.textContent = `${totalDaily.toLocaleString()} cr/day (Crew ${crewCount})`;
+          meta.appendChild(dailySpan);
+
+          const holdSpan = document.createElement('span');
+          holdSpan.textContent = `${stock.cargoCapacity.toLocaleString()} kg`;
+          meta.appendChild(holdSpan);
+
+          if (!stock.hasJumpDrive) {
+            const noJump = document.createElement('span');
+            noJump.className = 'escort-warn-tag';
+            noJump.textContent = 'No Jump Drive';
+            meta.appendChild(noJump);
+          }
+
+          info.appendChild(titleEl);
+          info.appendChild(meta);
+          left.appendChild(thumb);
+          left.appendChild(info);
+
+          const actions = document.createElement('div');
+          actions.className = 'trade-row-actions';
+
+          const hireBtn = document.createElement('button');
+          hireBtn.type = 'button';
+          hireBtn.className = 'btn-hire-escort';
+          hireBtn.textContent = 'Hire';
+          hireBtn.disabled = !canAfford;
+          if (typeof hireBtn.setAttribute === 'function') {
+            hireBtn.setAttribute('data-hire-hull', hull.name);
+          }
+          hireBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            hireEscort(planet, hull.name);
+          });
+
+          actions.appendChild(hireBtn);
+          row.appendChild(left);
+          row.appendChild(actions);
+          hireListEl.appendChild(row);
+        }
+      }
+    }
+
+    // Right column: Currently Hired Fleet Escorts
+    const fleetListEl = document.getElementById('escorts-fleet-list');
+    if (fleetListEl) {
+      fleetListEl.innerHTML = '';
+      if (fleetEscorts.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'trade-empty-msg';
+        empty.textContent = 'No escorts hired. Hire combat or cargo ships to expand your fleet.';
+        fleetListEl.appendChild(empty);
+      } else {
+        for (let i = 0; i < fleetEscorts.length; i++) {
+          const esc = fleetEscorts[i];
+          const es = esc.data ? esc.data : esc;
+          const escId = es.id;
+          const hullName = es.hull ? es.hull.name : (es.hullName || 'Ship');
+          const hullObj = es.hull || HULLS_DATA.find((h) => h && h.name === hullName);
+          const dailyCost = getEscortTotalDailyCost(esc);
+          const escCargoMass = Math.round(getEntityCargoMass(esc));
+          const escCargoCap = Math.round(getEntityCargoCapacity(esc));
+          const curFuel = Math.round(es.jumpFuel != null ? es.jumpFuel : 0);
+          const maxFuel = Math.round(es.maxJumpFuel != null ? es.maxJumpFuel : 0);
+          const escSysId = esc.data ? currentSystemId : (es.systemId || currentSystemId);
+
+          const row = document.createElement('div');
+          row.className = 'trade-row';
+
+          const info = document.createElement('div');
+          info.className = 'trade-row-info';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'trade-good-name';
+          titleEl.textContent = `${es.shipName || hullName} (${hullName})`;
+
+          const meta = document.createElement('div');
+          meta.className = 'trade-good-meta';
+
+          const costSpan = document.createElement('span');
+          costSpan.className = 'trade-price-tag';
+          costSpan.textContent = `${dailyCost.toLocaleString()} cr/day`;
+          meta.appendChild(costSpan);
+
+          const cargoSpan = document.createElement('span');
+          cargoSpan.textContent = `Hold: ${escCargoMass}/${escCargoCap} kg`;
+          meta.appendChild(cargoSpan);
+
+          const fuelSpan = document.createElement('span');
+          fuelSpan.textContent = es.hasJumpDrive ? `Fuel: ${curFuel}/${maxFuel}` : 'No Jump Drive';
+          meta.appendChild(fuelSpan);
+
+          if (escSysId !== currentSystemId) {
+            const locSys = getSystemByIdLocal(escSysId);
+            const locSpan = document.createElement('span');
+            locSpan.className = 'escort-warn-tag';
+            locSpan.textContent = `In ${locSys ? locSys.name : escSysId}`;
+            meta.appendChild(locSpan);
+          }
+
+          info.appendChild(titleEl);
+          info.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'trade-row-actions';
+
+          const dismissBtn = document.createElement('button');
+          dismissBtn.type = 'button';
+          dismissBtn.className = 'btn-dismiss-escort';
+          dismissBtn.textContent = 'Dismiss';
+          if (typeof dismissBtn.setAttribute === 'function') {
+            dismissBtn.setAttribute('data-dismiss-escort-id', String(escId));
+          }
+          dismissBtn.addEventListener('click', (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            dismissEscort(escId, planet);
+          });
+
+          actions.appendChild(dismissBtn);
+          row.appendChild(info);
+          row.appendChild(actions);
+          fleetListEl.appendChild(row);
+        }
+      }
+    }
   }
 
   function renderOutfitterTab(planet) {
@@ -11041,7 +12655,7 @@ function setup() {
             buyBtn.type = 'button';
             buyBtn.className = 'trade-btn';
             buyBtn.textContent = atMax ? 'Installed' : (overMass ? 'Over Mass' : 'Buy');
-            buyBtn.disabled = atMax || overMass || credits < price;
+            buyBtn.disabled = atMax || overMass || credits < 0 || credits < price;
             buyBtn.addEventListener('click', (event) => {
               if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
               buyOutfit(planet, spec.id, 1);
@@ -11117,7 +12731,7 @@ function setup() {
               buyBtn.disabled = true;
             } else {
               buyBtn.textContent = 'Buy';
-              buyBtn.disabled = credits < price;
+              buyBtn.disabled = credits < 0 || credits < price;
             }
             buyBtn.addEventListener('click', (event) => {
               if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
@@ -11190,7 +12804,7 @@ function setup() {
             buyBtn.type = 'button';
             buyBtn.className = 'trade-btn';
             buyBtn.textContent = isCurrent ? 'Installed' : (overMass ? 'Over Mass' : 'Install');
-            buyBtn.disabled = isCurrent || overMass || credits < swap.netCost;
+            buyBtn.disabled = isCurrent || overMass || credits < 0 || credits < swap.netCost;
             buyBtn.addEventListener('click', (event) => {
               if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
               buyEngine(planet, eng.name);
@@ -11500,7 +13114,7 @@ function setup() {
         const netCost = stock.stockPrice - tradeIn;
         const newCargoCap = stock.cargoCapacity;
         const cargoOverflow = currentCargoMass > newCargoCap;
-        const canAfford = credits >= netCost;
+        const canAfford = credits >= 0 && credits >= netCost;
 
         // Hero card
         const hero = document.createElement('div');
@@ -11679,6 +13293,37 @@ function setup() {
           if (se.engineReverseSprite) se.engineReverseSprite.visible = false;
         }
       }
+
+      // Dock all live non-disabled player escorts onto this planet and refuel them at player's expense on settled ports
+      const livePlayerEscorts = ships.filter((s) =>
+        s && s.data && !s.data.isDestroyed && !s.data.isDisabled && s.data.escortOwnerId === playerShip.data.id
+      );
+      for (let i = 0; i < livePlayerEscorts.length; i++) {
+        const esc = livePlayerEscorts[i];
+        const rec = serializeLiveNpcToRecord(esc, currentSystemId);
+        rec.systemId = currentSystemId;
+        rec.worldX = planet.data ? (planet.data.x || 0) : 0;
+        rec.worldY = planet.data ? (planet.data.y || 0) : 0;
+        rec.vx = 0;
+        rec.vy = 0;
+        rec.tradeState = createInitialTradeState({
+          activity: 'LANDED',
+          landedPlanetName: planet.data ? planet.data.name : null,
+          pausedUntilDay: null,
+          pendingAction: 'TAKE_OFF',
+        });
+        galaxyNpcRegistry.set(rec.id, rec);
+        removeShipFromActiveSpace(esc);
+      }
+
+      if (planet.data && planet.data.settled === true) {
+        const dockedEscorts = getFleetEscortsForLeader(playerShip.data.id, currentSystemId, true);
+        if (dockedEscorts.length > 0) {
+          refuelFleetEscortsOnPlanet(playerShip, dockedEscorts, planet.data);
+        }
+      }
+
+      updateShipCount();
       updatePlayerStatusUI();
     }
 
@@ -11729,9 +13374,35 @@ function setup() {
     }
 
     if (wasLanded && departedPlanet && departedPlanet.data && departedPlanet.data.name) {
+      // Refuel any landed player escorts on settled ports before departure if affordable
+      const localEscorts = getFleetEscortsForLeader(playerShip.data.id, currentSystemId, true);
+      if (departedPlanet.data.settled === true && localEscorts.length > 0) {
+        refuelFleetEscortsOnPlanet(playerShip, localEscorts, departedPlanet.data);
+      }
+
+      // Deduct crew wages and hired fleet daily costs upon departing a planet
+      const allPlayerEscorts = getFleetEscortsForLeader(playerShip.data.id, null, true);
+      const wagePayment = payDailyCrewAndFleetWages(playerShip, allPlayerEscorts);
+
+      // Mark remaining docked player escorts at this planet to take off alongside the player
+      const nextDay = galacticDayCount + 1;
+      for (const rec of galaxyNpcRegistry.values()) {
+        if (!rec || rec.isDestroyed) continue;
+        if (rec.escortOwnerId !== playerShip.data.id || rec.systemId !== currentSystemId) continue;
+        if (!rec.tradeState) rec.tradeState = createInitialTradeState();
+        if (rec.tradeState.activity === 'LANDED') {
+          rec.tradeState.pausedUntilDay = nextDay;
+          rec.tradeState.landedPlanetName = departedPlanet.data.name;
+        }
+      }
+
       const newDate = advanceGalacticDate(1);
+      organizeFleets([playerShip, ...ships]);
       updatePlayerStatusUI();
-      showGameNotification(`Taking off from ${departedPlanet.data.name} on ${newDate}`);
+
+      const baseMsg = `Taking off from ${departedPlanet.data.name} on ${newDate}`;
+      const payMsg = formatPlayerWagePaymentNotice(wagePayment);
+      showGameNotification(payMsg ? `${baseMsg}. ${payMsg}` : baseMsg);
     }
   }
 
@@ -11856,11 +13527,54 @@ function setup() {
     if (!destSys) return false;
 
     playerShip.data.jumpFuel = Math.max(0, currentFuel - fuelCost);
+
+    // Prepare jump-capable player escorts with enough fuel to jump through the wormhole with the player
+    const jumpingEscortIds = [];
+    const liveEscortsToJump = ships.filter((s) =>
+      s && s.data && !s.data.isDestroyed && !s.data.isDisabled &&
+      s.data.escortOwnerId === playerShip.data.id &&
+      hasShipJumpDrive(s) &&
+      (Number(s.data.jumpFuel) || 0) >= fuelCost
+    );
+    const arrivalDay = galacticDayCount + 1;
+    for (let i = 0; i < liveEscortsToJump.length; i++) {
+      const esc = liveEscortsToJump[i];
+      esc.data.jumpFuel = Math.max(0, (Number(esc.data.jumpFuel) || 0) - fuelCost);
+      const rec = serializeLiveNpcToRecord(esc, destId);
+      rec.systemId = destId;
+      rec.worldX = 0;
+      rec.worldY = 0;
+      rec.vx = 0;
+      rec.vy = 0;
+      rec.tradeState = createInitialTradeState({
+        activity: 'JUMPING',
+        landedPlanetName: null,
+        pausedUntilDay: arrivalDay,
+        pendingAction: 'EMERGE_FROM_WORMHOLE',
+        pendingJumpFromSystemId: fromId,
+      });
+      galaxyNpcRegistry.set(rec.id, rec);
+      jumpingEscortIds.push(rec.id);
+      removeShipFromActiveSpace(esc);
+    }
+
     const transitioned = loadSystem(destId, fromId);
     if (transitioned) {
       const newDate = advanceGalacticDate(1);
+
+      // Deduct crew wages and hired fleet daily costs upon exiting the wormhole
+      const allPlayerEscorts = getFleetEscortsForLeader(playerShip.data.id, null, true);
+      const wagePayment = payDailyCrewAndFleetWages(playerShip, allPlayerEscorts);
+      organizeFleets([playerShip, ...ships]);
+
+      // If any ship in the player's fleet now has 0 jump fuel after exiting the wormhole,
+      // dispatch a fleetmate with >= 2 jump fuel to dock and transfer fuel!
+      dispatchFleetFuelTransfers(playerShip);
+
       updatePlayerStatusUI();
-      showGameNotification(`Entering the ${destSys.name} system on ${newDate}`);
+      const baseMsg = `Entering the ${destSys.name} system on ${newDate}`;
+      const payMsg = formatPlayerWagePaymentNotice(wagePayment);
+      showGameNotification(payMsg ? `${baseMsg}. ${payMsg}` : baseMsg);
     }
     return transitioned;
   }
@@ -13956,6 +15670,14 @@ function setup() {
     });
   }
 
+  const planetTabEscortsBtn = document.getElementById('planet-tab-escorts');
+  if (planetTabEscortsBtn) {
+    planetTabEscortsBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPlanetTab('escorts');
+    });
+  }
+
   const planetModal = document.getElementById('planet-modal');
   if (planetModal) {
     planetModal.addEventListener('click', (event) => {
@@ -14321,6 +16043,34 @@ function setup() {
     window.renderPlanetModal = renderPlanetModal;
     window.renderOutfitterTab = renderOutfitterTab;
     window.renderShipyardTab = renderShipyardTab;
+    window.renderEscortsTab = renderEscortsTab;
+    window.hireEscort = hireEscort;
+    window.dismissEscort = dismissEscort;
+    window.CREW_DAILY_WAGE = CREW_DAILY_WAGE;
+    window.ESCORT_HIRE_FEE_RATIO = ESCORT_HIRE_FEE_RATIO;
+    window.ESCORT_DAILY_FEE_RATIO = ESCORT_DAILY_FEE_RATIO;
+    window.getHullCrew = getHullCrew;
+    window.getLeadShipCrewWage = getLeadShipCrewWage;
+    window.getEscortHireCost = getEscortHireCost;
+    window.getEscortDailyShipFee = getEscortDailyShipFee;
+    window.getEscortDailyCrewWage = getEscortDailyCrewWage;
+    window.getEscortTotalDailyCost = getEscortTotalDailyCost;
+    window.getFleetEscortsForLeader = getFleetEscortsForLeader;
+    window.getFleetCargoCapacity = getFleetCargoCapacity;
+    window.getFleetCargoMass = getFleetCargoMass;
+    window.getFleetFreeCargoSpace = getFleetFreeCargoSpace;
+    window.getFleetCargoEntries = getFleetCargoEntries;
+    window.loadCargoIntoFleet = loadCargoIntoFleet;
+    window.unloadCargoFromFleet = unloadCargoFromFleet;
+    window.getFleetDailyUpkeep = getFleetDailyUpkeep;
+    window.payDailyCrewAndFleetWages = payDailyCrewAndFleetWages;
+    window.refuelFleetEscortsOnPlanet = refuelFleetEscortsOnPlanet;
+    window.dispatchFleetFuelTransfers = dispatchFleetFuelTransfers;
+    window.resolveOffscreenFleetFuelTransfer = resolveOffscreenFleetFuelTransfer;
+    window.getFleetGunsPerCargoRatio = getFleetGunsPerCargoRatio;
+    window.tryNpcHireEscortOnPlanet = tryNpcHireEscortOnPlanet;
+    window.findBestOutboundGoodFromPlanet = findBestOutboundGoodFromPlanet;
+    window.generateIdealGunsPerCargo = generateIdealGunsPerCargo;
     window.getPlanetAvailableOutfits = getPlanetAvailableOutfits;
     window.getPlanetAvailableShips = getPlanetAvailableShips;
     window.OUTFIT_SELL_RATIO = OUTFIT_SELL_RATIO;
@@ -15744,6 +17494,7 @@ function setup() {
   function shipHasPotentialHostiles(ship, factionEntry) {
     if (!ship || !ship.data) return false;
     if (!activeSimCtx && ship === playerShip) return true;
+    if (!activeSimCtx && playerShip && playerShip.data && ship.data.escortOwnerId === playerShip.data.id) return true;
     if (factionEntry && factionEntry.hasAnyFactionHostile) return true;
     if (!activeSimCtx && ship.data.hostileToPlayer && !isGodMode && playerShip && playerShip.sprite && playerShip.data && !playerShip.data.isDestroyed) {
       return true;
@@ -16363,6 +18114,106 @@ function setup() {
                 const repName = shipData.shipName || (shipData.hull && shipData.hull.name) || 'Allied vessel';
                 showGameNotification(`${repName} completed emergency hull repairs — your engines are back online!`);
               }
+            }
+          }
+          continue;
+        }
+      }
+
+      // 1b. Fleet mid-space jump fuel transfer (donor with >=2 fuel flies to dock with 0-fuel fleetmate,
+      // or 0-fuel escort flies to dock with player/donor to receive 1 jump fuel)
+      if (shipData.fuelTransferTarget) {
+        const fTarget = shipData.fuelTransferTarget;
+        const donorFuel = Math.floor(Number(shipData.jumpFuel) || 0);
+        const targetFuel = fTarget && fTarget.data ? Math.floor(Number(fTarget.data.jumpFuel) || 0) : -1;
+        if (
+          !fTarget ||
+          !fTarget.sprite ||
+          fTarget.sprite.destroyed ||
+          !fTarget.data ||
+          fTarget.data.isDestroyed ||
+          !areShipsInSameHiredFleet(ship, fTarget) ||
+          !hasShipJumpDrive(fTarget) ||
+          targetFuel > 0 ||
+          donorFuel < 2
+        ) {
+          shipData.fuelTransferTarget = null;
+        } else {
+          const dtSec = delta * (60 / 1000);
+          const myR = (shipData.hull && shipData.hull.hullRadius) || 7;
+          const targetR = (fTarget.data.hull && fTarget.data.hull.hullRadius) || 7;
+          const overlapR = myR + targetR;
+          const completeTransfer = () => {
+            shipData.jumpFuel = Math.max(0, donorFuel - 1);
+            const maxTargetFuel = Math.max(1, Math.floor(Number(fTarget.data.maxJumpFuel) || 1));
+            fTarget.data.jumpFuel = Math.min(maxTargetFuel, targetFuel + 1);
+            shipData.fuelTransferTarget = null;
+            shipData.aiState = 'APPROACH';
+            if (fTarget === playerShip) {
+              updatePlayerStatusUI();
+              const dName = shipData.shipName || (shipData.hull && shipData.hull.name) || 'Your escort';
+              showGameNotification(`${dName} docked and transferred 1 jump fuel to your ship.`);
+            }
+          };
+          const preVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, fTarget.sprite.x, fTarget.sprite.y, wrapOriginX, wrapOriginY);
+          const preRelSpeed = Math.hypot((shipData.vx || 0) - (fTarget.data.vx || 0), (shipData.vy || 0) - (fTarget.data.vy || 0));
+          if (preVec.distSq <= overlapR * overlapR && preRelSpeed < LANDING_SPEED_LIMIT) {
+            completeTransfer();
+          } else {
+            const nav = steerNpcTowardPoint(ship, fTarget.sprite.x, fTarget.sprite.y, true, overlapR, delta, dtSec, wrapOriginX, wrapOriginY);
+            shipData.aiState = 'FUEL_TRANSFER';
+            const postRelSpeed = Math.hypot((shipData.vx || 0) - (fTarget.data.vx || 0), (shipData.vy || 0) - (fTarget.data.vy || 0));
+            if (nav.dist <= overlapR && postRelSpeed < LANDING_SPEED_LIMIT) {
+              completeTransfer();
+            }
+          }
+          continue;
+        }
+      }
+
+      if (shipData.fuelRequestDonor) {
+        const donor = shipData.fuelRequestDonor;
+        const myFuel = Math.floor(Number(shipData.jumpFuel) || 0);
+        const donorFuel = donor && donor.data ? Math.floor(Number(donor.data.jumpFuel) || 0) : 0;
+        if (
+          !donor ||
+          !donor.sprite ||
+          donor.sprite.destroyed ||
+          !donor.data ||
+          donor.data.isDestroyed ||
+          !areShipsInSameHiredFleet(ship, donor) ||
+          !hasShipJumpDrive(ship) ||
+          myFuel > 0 ||
+          donorFuel < 2
+        ) {
+          shipData.fuelRequestDonor = null;
+        } else {
+          const dtSec = delta * (60 / 1000);
+          const myR = (shipData.hull && shipData.hull.hullRadius) || 7;
+          const donorR = (donor.data.hull && donor.data.hull.hullRadius) || 7;
+          const overlapR = myR + donorR;
+          const completeRequestTransfer = () => {
+            donor.data.jumpFuel = Math.max(0, donorFuel - 1);
+            const maxMyFuel = Math.max(1, Math.floor(Number(shipData.maxJumpFuel) || 1));
+            shipData.jumpFuel = Math.min(maxMyFuel, myFuel + 1);
+            shipData.fuelRequestDonor = null;
+            shipData.aiState = 'APPROACH';
+            if (donor === playerShip) {
+              updatePlayerStatusUI();
+              const rName = shipData.shipName || (shipData.hull && shipData.hull.name) || 'Your escort';
+              showGameNotification(`Transferred 1 jump fuel to ${rName}.`);
+            }
+          };
+          const preVec = getShortestWrappedVector(shipSprite.x, shipSprite.y, donor.sprite.x, donor.sprite.y, wrapOriginX, wrapOriginY);
+          const preRelSpeed = Math.hypot((shipData.vx || 0) - (donor.data.vx || 0), (shipData.vy || 0) - (donor.data.vy || 0));
+          if (preVec.distSq <= overlapR * overlapR && preRelSpeed < LANDING_SPEED_LIMIT) {
+            completeRequestTransfer();
+          } else {
+            const nav = steerNpcTowardPoint(ship, donor.sprite.x, donor.sprite.y, true, overlapR, delta, dtSec, wrapOriginX, wrapOriginY);
+            shipData.aiState = 'FUEL_TRANSFER';
+            const postRelSpeed = Math.hypot((shipData.vx || 0) - (donor.data.vx || 0), (shipData.vy || 0) - (donor.data.vy || 0));
+            if (nav.dist <= overlapR && postRelSpeed < LANDING_SPEED_LIMIT) {
+              completeRequestTransfer();
             }
           }
           continue;

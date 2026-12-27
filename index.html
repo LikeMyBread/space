@@ -668,6 +668,89 @@
       padding-right: 2px;
     }
 
+    .escort-fleet-summary {
+      background: #0a1628;
+      border: 1px solid #1a2d47;
+      border-radius: 6px;
+      padding: 6px 8px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      flex-shrink: 0;
+    }
+
+    .escort-fleet-summary strong {
+      color: #38bdf8;
+    }
+
+    .escort-fleet-summary .escort-cost-val {
+      color: #fbbf24;
+    }
+
+    .escort-row-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .escort-warn-tag {
+      color: #f87171;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .btn-hire-escort {
+      background: #0f3d64;
+      border: 1px solid #38bdf8;
+      color: #e0f2fe;
+      border-radius: 4px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.12s ease;
+    }
+
+    .btn-hire-escort:hover:not(:disabled) {
+      background: #0284c7;
+      color: #ffffff;
+    }
+
+    .btn-hire-escort:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-dismiss-escort {
+      background: #450a0a;
+      border: 1px solid #ef4444;
+      color: #fecaca;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.12s ease;
+    }
+
+    .btn-dismiss-escort:hover:not(:disabled) {
+      background: #7f1d1d;
+      color: #ffffff;
+    }
+
+    .btn-dismiss-escort:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
     .trade-row {
       display: flex;
       flex-shrink: 0;
@@ -3076,7 +3159,8 @@
       }
 
       #trade-player-column,
-      #outfitter-installed-column {
+      #outfitter-installed-column,
+      #escorts-fleet-column {
         order: -1;
       }
 
@@ -3339,6 +3423,7 @@
             <button id="planet-tab-trade" class="planet-tab-btn" type="button" role="tab" data-tab="trade">Trade</button>
             <button id="planet-tab-outfitter" class="planet-tab-btn" type="button" role="tab" data-tab="outfitter">Outfitter</button>
             <button id="planet-tab-shipyard" class="planet-tab-btn" type="button" role="tab" data-tab="shipyard">Shipyard</button>
+            <button id="planet-tab-escorts" class="planet-tab-btn" type="button" role="tab" data-tab="escorts">Hire Escort</button>
           </div>
           <div id="planet-panel-overview" class="planet-tab-panel" role="tabpanel">
             <div class="planet-modal-body">
@@ -3389,6 +3474,25 @@
                 <span id="shipyard-tradein-header">Trade-In: 75%</span>
               </div>
               <div id="shipyard-list" class="trade-list shipyard-accordion-list"></div>
+            </div>
+          </div>
+          <div id="planet-panel-escorts" class="planet-tab-panel hidden" role="tabpanel">
+            <div class="trade-columns">
+              <div id="escorts-hire-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Available Escorts</span>
+                  <span>5% Upfront / Daily</span>
+                </div>
+                <div id="escorts-hire-list" class="trade-list"></div>
+              </div>
+              <div id="escorts-fleet-column" class="trade-column">
+                <div class="trade-column-header">
+                  <span>Your Fleet</span>
+                  <span id="escorts-daily-header">Daily Cost</span>
+                </div>
+                <div id="escorts-fleet-summary" class="escort-fleet-summary"></div>
+                <div id="escorts-fleet-list" class="trade-list"></div>
+              </div>
             </div>
           </div>
           <div class="planet-modal-footer">

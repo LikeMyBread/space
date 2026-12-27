@@ -47,6 +47,10 @@
   const STARTING_CREDITS = 2000; // starting player credit balance
   const DEFAULT_FUEL_PRICE = 60; // default credits per jump fuel unit on settled planets
   const DEFAULT_PLAYER_SHIP_NAME = 'SS Wanderer'; // default player ship name
+  const CREW_DAILY_WAGE = 100; // credits per day per crew member beyond the lead captain
+  const ESCORT_HIRE_FEE_RATIO = 0.05; // 5% of stock purchase price upfront to hire an escort
+  const ESCORT_DAILY_FEE_RATIO = 0.005; // 0.5% of stock purchase price per day plus crew wages
+  const MAX_NPC_FLEET_ESCORTS = 4; // cap on escorts hired by a single NPC trade leader
 
   // Galactic Date (starts on GD 2943-Mar-30)
   const GALACTIC_START_YEAR = 2943;
@@ -111,6 +115,10 @@
     STARTING_CREDITS,
     DEFAULT_FUEL_PRICE,
     DEFAULT_PLAYER_SHIP_NAME,
+    CREW_DAILY_WAGE,
+    ESCORT_HIRE_FEE_RATIO,
+    ESCORT_DAILY_FEE_RATIO,
+    MAX_NPC_FLEET_ESCORTS,
     GALACTIC_START_YEAR,
     GALACTIC_START_MONTH,
     GALACTIC_START_DAY,

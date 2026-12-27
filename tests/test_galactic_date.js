@@ -219,6 +219,11 @@ const { setup } = runCode();
 setup();
 
 const playerShip = global.window.playerShip;
+// Pin to a 1-crew hull for baseline date notification checks (crew>1 hulls append crew wage payment text)
+const anvilHull = hullsMod.HULLS_DATA.find((h) => h.name === 'Anvil');
+if (anvilHull && playerShip && playerShip.data) {
+  playerShip.data.hull = anvilHull;
+}
 const dateValEl = document.getElementById('status-date-val');
 const notifEl = document.getElementById('game-notification');
 const departBtn = document.getElementById('planet-depart-btn');
