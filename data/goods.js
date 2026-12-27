@@ -354,9 +354,9 @@
 
   const PRICE_TIER_LOW_RATIO = 0.9;
   const PRICE_TIER_HIGH_RATIO = 1.15;
-  const PLANET_PRICE_MIN_RATIO = 0.4;
-  const PLANET_PRICE_MAX_RATIO = 2.2;
+  const PLANET_PRICE_MIN = 0; // Uncapped prices above a 0 cr lower bound
   const PLANET_DAILY_PRICE_STEP = 0.025; // 2.5% daily shift on met/unmet supply & demand
+  const PLANET_PRODUCER_STOCKPILE_DAYS = 5; // Non-consumer producers aim to maintain 5 days of output stock
 
   function getGoodById(id) {
     return GOODS_BY_ID[id] || null;
@@ -394,9 +394,9 @@
     getIndustryById,
     PRICE_TIER_LOW_RATIO,
     PRICE_TIER_HIGH_RATIO,
-    PLANET_PRICE_MIN_RATIO,
-    PLANET_PRICE_MAX_RATIO,
+    PLANET_PRICE_MIN,
     PLANET_DAILY_PRICE_STEP,
+    PLANET_PRODUCER_STOCKPILE_DAYS,
     getGoodById,
     getGalacticPriceRating,
   };

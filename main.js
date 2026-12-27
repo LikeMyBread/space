@@ -1259,9 +1259,9 @@ const INDUSTRIES_DATA = (typeof globalThis.INDUSTRIES_DATA !== 'undefined' && Ar
 const INDUSTRIES_BY_ID = (typeof globalThis.INDUSTRIES_BY_ID !== 'undefined' && globalThis.INDUSTRIES_BY_ID)
   ? globalThis.INDUSTRIES_BY_ID
   : {};
-const PLANET_PRICE_MIN_RATIO = typeof globalThis.PLANET_PRICE_MIN_RATIO !== 'undefined' ? globalThis.PLANET_PRICE_MIN_RATIO : 0.4;
-const PLANET_PRICE_MAX_RATIO = typeof globalThis.PLANET_PRICE_MAX_RATIO !== 'undefined' ? globalThis.PLANET_PRICE_MAX_RATIO : 2.2;
+const PLANET_PRICE_MIN = typeof globalThis.PLANET_PRICE_MIN !== 'undefined' ? globalThis.PLANET_PRICE_MIN : 0;
 const PLANET_DAILY_PRICE_STEP = typeof globalThis.PLANET_DAILY_PRICE_STEP !== 'undefined' ? globalThis.PLANET_DAILY_PRICE_STEP : 0.025;
+const PLANET_PRODUCER_STOCKPILE_DAYS = typeof globalThis.PLANET_PRODUCER_STOCKPILE_DAYS !== 'undefined' ? globalThis.PLANET_PRODUCER_STOCKPILE_DAYS : 5;
 const PLANETS_DATA = (typeof globalThis.PLANETS_DATA !== 'undefined') ? globalThis.PLANETS_DATA : [];
 const DEFAULT_SYSTEM_ID = (typeof globalThis.DEFAULT_SYSTEM_ID !== 'undefined') ? globalThis.DEFAULT_SYSTEM_ID : 'spice';
 const SYSTEMS_DATA = (typeof globalThis.SYSTEMS_DATA !== 'undefined' && Array.isArray(globalThis.SYSTEMS_DATA) && globalThis.SYSTEMS_DATA.length > 0)
@@ -5830,14 +5830,12 @@ function setup() {
   function adjustPlanetItemPrice(item, good, direction) {
     if (!item || !direction) return;
     const base = (good && good.basePrice > 0) ? good.basePrice : Math.max(10, Number(item.price) || 50);
-    const minP = Math.max(5, Math.round(base * PLANET_PRICE_MIN_RATIO));
-    const maxP = Math.max(minP + 1, Math.round(base * PLANET_PRICE_MAX_RATIO));
-    const current = Number(item.price) || base;
+    const current = item.price != null ? Number(item.price) : base;
     const step = Math.max(1, Math.round(current * PLANET_DAILY_PRICE_STEP));
     if (direction > 0) {
-      item.price = Math.min(maxP, current + step);
+      item.price = current + step; // Uncapped upper price
     } else {
-      item.price = Math.max(minP, current - step);
+      item.price = Math.max(PLANET_PRICE_MIN, current - step); // 0 cr lower bound
     }
   }
 
@@ -5897,18 +5895,23 @@ function setup() {
       const outGood = getGoodByIdLocal(ind.outputGoodId);
       const outItem = getOrCreateMarketEntry(liveMarket, ind.outputGoodId);
       const outPerBatch = Math.max(1, Number(ind.outputQuantity) || 1);
-      const maxStock = Math.max(180, targetBatches * outPerBatch * 8);
+      const dailyTargetOutput = targetBatches * outPerBatch;
+      const stockpileTarget = dailyTargetOutput * PLANET_PRODUCER_STOCKPILE_DAYS;
+      const maxStock = Math.max(240, dailyTargetOutput * 10);
+      const isNonConsumerOutput = !(outGood && outGood.isConsumerGood);
 
       if (ind.tier === 'primary' || !Array.isArray(ind.inputs) || ind.inputs.length === 0) {
-        const produced = targetBatches * outPerBatch;
+        const produced = dailyTargetOutput;
         outItem.quantity = Math.min(maxStock, (outItem.quantity || 0) + produced);
         summary.actualBatches = targetBatches;
         summary.producedUnits = produced;
-        // Abundant primary production eases price downward; drained export stock nudges price up
-        if (outItem.quantity >= produced * 2) {
-          adjustPlanetItemPrice(outItem, outGood, -1);
-        } else if (outItem.quantity < produced) {
-          adjustPlanetItemPrice(outItem, outGood, +1);
+        // Non-consumer producers aim to hold a 5-day stockpile: price rises below target, falls above target
+        if (isNonConsumerOutput) {
+          if (outItem.quantity < stockpileTarget) {
+            adjustPlanetItemPrice(outItem, outGood, +1);
+          } else if (outItem.quantity > stockpileTarget) {
+            adjustPlanetItemPrice(outItem, outGood, -1);
+          }
         }
       } else {
         // Secondary manufacturing: compute achievable batches from available input stock
@@ -5937,8 +5940,17 @@ function setup() {
         outItem.quantity = Math.min(maxStock, (outItem.quantity || 0) + produced);
         summary.actualBatches = actualBatches;
         summary.producedUnits = produced;
-        // Full-capacity output softens output price; input-starved shortage raises output price
-        adjustPlanetItemPrice(outItem, outGood, actualBatches >= targetBatches ? -1 : +1);
+        if (isNonConsumerOutput) {
+          // Non-consumer manufacturers aim for a 5-day stockpile of their output
+          if (outItem.quantity < stockpileTarget) {
+            adjustPlanetItemPrice(outItem, outGood, +1);
+          } else if (outItem.quantity > stockpileTarget) {
+            adjustPlanetItemPrice(outItem, outGood, -1);
+          }
+        } else {
+          // Consumer manufacturers soften output price at full capacity and raise it when input-starved
+          adjustPlanetItemPrice(outItem, outGood, actualBatches >= targetBatches ? -1 : +1);
+        }
       }
     }
 
@@ -6149,7 +6161,7 @@ function setup() {
     const candidates = [];
     for (let m = 0; m < originMarket.length; m++) {
       const item = originMarket[m];
-      if (!item || item.quantity <= 0 || item.price <= 0) continue;
+      if (!item || item.quantity <= 0 || item.price < 0) continue;
       const good = getGoodByIdLocal(item.goodId);
       const unitMass = good && good.unitMass != null ? good.unitMass : 0;
 
@@ -6176,7 +6188,7 @@ function setup() {
         const expectedRouteCost = Math.round(wageCost + jumpFuelCost);
         // Keep enough cash on hand to pay crew wages, escort upkeep, and fuel for the planned route
         const routeBudget = Math.max(0, credits - expectedRouteCost);
-        const maxByBudget = Math.floor(routeBudget / item.price);
+        const maxByBudget = item.price > 0 ? Math.floor(routeBudget / item.price) : item.quantity;
         const qty = Math.min(item.quantity, maxByBudget, maxByMass);
         if (qty <= 0) continue;
 
@@ -6382,7 +6394,7 @@ function setup() {
 
     // 4b. If surrounded by systems that refuse landing, search wider for a friendly/neutral port to jump toward
     if (hasJumpDrive && jumpFuel >= WORMHOLE_FUEL_COST) {
-      const wider = findReachableSystemsBFS(systemId, Math.max(maxHops, 50));
+      const wider = findReachableSystemsBFS(systemId, Math.max(maxHops, SYSTEMS_DATA.length));
       for (let r = 0; r < wider.length; r++) {
         const entry = wider[r];
         if (!entry.firstHopSystemId) continue;
@@ -8902,7 +8914,7 @@ function setup() {
     }
 
     // 2. BFS across connected systems for the nearest planet with a shipyard that permits landing
-    const reachable = findReachableSystemsBFS(systemId, 50);
+    const reachable = findReachableSystemsBFS(systemId, SYSTEMS_DATA.length);
     let fallbackAnyRemote = null;
     for (let i = 0; i < reachable.length; i++) {
       const entry = reachable[i];
@@ -14894,13 +14906,20 @@ function setup() {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
+  function isEmptySystem(sys) {
+    return !!(sys && (sys.isEmpty || !sys.faction || !Array.isArray(sys.planets) || sys.planets.length === 0));
+  }
+
   function renderGalaxyMapLegend() {
     const legendEl = document.getElementById('galaxy-map-legend');
     if (!legendEl || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
 
     const counts = {};
+    let emptyCount = 0;
     for (const s of SYSTEMS_DATA) {
-      if (s && s.faction) {
+      if (isEmptySystem(s)) {
+        emptyCount++;
+      } else if (s && s.faction) {
         counts[s.faction] = (counts[s.faction] || 0) + 1;
       }
     }
@@ -14945,13 +14964,46 @@ function setup() {
       listEl.appendChild(itemEl);
     }
 
+    if (emptyCount > 0) {
+      const emptyItemEl = document.createElement('div');
+      emptyItemEl.className = 'galaxy-map-legend-item';
+      if (typeof emptyItemEl.setAttribute === 'function') {
+        emptyItemEl.setAttribute('data-faction', 'Empty');
+      }
+
+      const leftEl = document.createElement('div');
+      leftEl.className = 'galaxy-map-legend-left';
+
+      const swatchEl = document.createElement('span');
+      swatchEl.className = 'galaxy-map-legend-swatch';
+      if (swatchEl.style) {
+        swatchEl.style.backgroundColor = '#091124';
+        swatchEl.style.border = '1.5px solid #94a3b8';
+      }
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'galaxy-map-legend-name';
+      nameEl.textContent = 'Empty / Unclaimed';
+
+      leftEl.appendChild(swatchEl);
+      leftEl.appendChild(nameEl);
+
+      const countEl = document.createElement('span');
+      countEl.className = 'galaxy-map-legend-count';
+      countEl.textContent = String(emptyCount);
+
+      emptyItemEl.appendChild(leftEl);
+      emptyItemEl.appendChild(countEl);
+      listEl.appendChild(emptyItemEl);
+    }
+
     legendEl.appendChild(listEl);
   }
 
   const GALAXY_MAP_BASE_WIDTH = 680;
   const GALAXY_MAP_BASE_HEIGHT = 360;
   const GALAXY_MAP_MIN_ZOOM = 1.0;
-  const GALAXY_MAP_MAX_ZOOM = 3.0;
+  const GALAXY_MAP_MAX_ZOOM = 4.0;
   const GALAXY_MAP_ZOOM_STEP = 0.25;
   let galaxyMapZoom = 1.0;
 
@@ -15091,15 +15143,18 @@ function setup() {
 
     if (nameEl) {
       nameEl.textContent = sys.name.toUpperCase();
-      if (nameEl.style && factionPaint && factionPaint.hex) {
-        nameEl.style.color = factionPaint.hex;
+      if (nameEl.style) {
+        nameEl.style.color = (factionPaint && factionPaint.hex) ? factionPaint.hex : '#94a3b8';
       }
     }
     if (metaEl) {
       const statusTag = isCurrent
         ? 'CURRENT SYSTEM'
         : (isConnectedToCurrent ? 'DIRECT WORMHOLE (1 FUEL)' : 'CHARTED SYSTEM');
-      metaEl.textContent = `${factionLabel.toUpperCase()} • ${statusTag} • ${planetCount} PLANET${planetCount === 1 ? '' : 'S'}`;
+      const planetLabel = planetCount === 0
+        ? 'EMPTY (0 PLANETS)'
+        : `${planetCount} PLANET${planetCount === 1 ? '' : 'S'}`;
+      metaEl.textContent = `${factionLabel.toUpperCase()} • ${statusTag} • ${planetLabel}`;
     }
     if (descEl) {
       descEl.textContent = sys.description || '';
@@ -15165,7 +15220,8 @@ function setup() {
         const p2 = proj.toCanvas(other.x, other.y);
 
         const touchesCurrent = sys.id === currentSystemId || other.id === currentSystemId;
-        const sameFaction = sys.faction && other.faction && sys.faction === other.faction;
+        const touchesEmpty = isEmptySystem(sys) || isEmptySystem(other);
+        const sameFaction = !touchesEmpty && sys.faction && other.faction && sys.faction === other.faction;
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(p1.cx, p1.cy);
@@ -15177,6 +15233,9 @@ function setup() {
         } else if (sameFaction) {
           ctx.strokeStyle = hexToRgba(getSystemFactionColor(sys), 0.42);
           ctx.lineWidth = 1.3;
+        } else if (touchesEmpty) {
+          ctx.strokeStyle = 'rgba(100, 116, 139, 0.24)';
+          ctx.lineWidth = 0.95;
         } else {
           ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
           ctx.lineWidth = 1;
@@ -15191,17 +15250,20 @@ function setup() {
     const pulseNorm = (getCurrentSystemRingRadius(nowMs) - MAP_CURRENT_RING_MIN_RADIUS) / Math.max(0.001, MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
     const currentRingAlpha = 0.95 - pulseNorm * 0.35;
 
-    // Draw star system nodes in their controlling faction's color
+    // Draw star system nodes (filled faction-colored stars for settled systems, hollow muted rings for empty systems)
     for (const sys of SYSTEMS_DATA) {
       const { cx, cy } = proj.toCanvas(sys.x, sys.y);
       const isCurrent = sys.id === currentSystemId;
       const isSelected = sys.id === selectedMapSystemId;
+      const emptySys = isEmptySystem(sys);
       const factionColor = getSystemFactionColor(sys);
 
-      // Soft faction territory halo
+      // Soft territory / star halo
       ctx.beginPath();
-      ctx.arc(cx, cy, (isCurrent ? 11.5 : 8) * uiScale, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(factionColor, isCurrent ? 0.32 : 0.16);
+      ctx.arc(cx, cy, (emptySys ? (isCurrent ? 9.5 : 5.5) : (isCurrent ? 11.5 : 8)) * uiScale, 0, Math.PI * 2);
+      ctx.fillStyle = emptySys
+        ? `rgba(100, 116, 139, ${isCurrent ? 0.26 : 0.11})`
+        : hexToRgba(factionColor, isCurrent ? 0.32 : 0.16);
       ctx.fill();
 
       // Slowly expanding and contracting white circle around the current system
@@ -15227,28 +15289,28 @@ function setup() {
         ctx.stroke();
       }
 
-      // System core dot colored by controlling faction
-      const coreRadius = (isCurrent ? 5.2 : 4.2) * uiScale;
+      // System core dot (hollow muted ring for empty systems, solid faction dot for settled systems)
+      const coreRadius = (emptySys ? (isCurrent ? 4.4 : 3.2) : (isCurrent ? 5.2 : 4.2)) * uiScale;
       ctx.beginPath();
       ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-      ctx.fillStyle = factionColor;
+      ctx.fillStyle = emptySys ? '#091124' : factionColor;
       ctx.fill();
 
       // Crisp outline for contrast on dark space
       ctx.beginPath();
       ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
-      ctx.lineWidth = 0.85;
+      ctx.strokeStyle = emptySys ? 'rgba(148, 163, 184, 0.85)' : 'rgba(248, 250, 252, 0.55)';
+      ctx.lineWidth = emptySys ? 1.2 : 0.85;
       ctx.stroke();
 
       // System name label
-      const labelFontPx = ((isCurrent || isSelected) ? 9.5 : 8.5) * uiScale;
+      const labelFontPx = ((isCurrent || isSelected) ? 9.5 : (emptySys ? 7.8 : 8.5)) * uiScale;
       ctx.font = (isCurrent || isSelected)
         ? `bold ${labelFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`
         : `${labelFontPx.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillStyle = (isCurrent || isSelected) ? '#f8fafc' : '#cbd5e1';
-      ctx.fillText(sys.name, cx, cy + 16 * uiScale);
+      ctx.fillStyle = (isCurrent || isSelected) ? '#f8fafc' : (emptySys ? '#94a3b8' : '#cbd5e1');
+      ctx.fillText(sys.name, cx, cy + (emptySys ? 14 : 16) * uiScale);
 
       if (isCurrent) {
         const badgeFontPx = 8 * uiScale;

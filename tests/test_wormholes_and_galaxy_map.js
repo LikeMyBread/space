@@ -47,14 +47,16 @@ Object.assign(globalThis, paintsMod);
 Object.assign(globalThis, assetsMod);
 
 const { SYSTEMS_DATA, DEFAULT_SYSTEM_ID, getSystemById, computeWormholePosition } = systemsMod;
-assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 50, `SYSTEMS_DATA must define exactly 50 star systems (got ${SYSTEMS_DATA.length})`);
+assert(Array.isArray(SYSTEMS_DATA) && SYSTEMS_DATA.length === 95, `SYSTEMS_DATA must define exactly 95 star systems (got ${SYSTEMS_DATA.length})`);
 const startSys = getSystemById(DEFAULT_SYSTEM_ID);
 assert(startSys, 'Starting system must exist');
 assert(startSys.connections.length >= 2, 'Starting system must connect to at least 2 other systems');
 
-// Verify unique IDs, valid controlling factions, single-planet center majority, and global connectivity
+// Verify unique IDs, 70 settled faction systems + 25 empty unclaimed systems, single-planet center majority, and global connectivity
 const validFactionNames = new Set(paintsMod.FACTION_PAINTS.map((p) => p.name));
 const systemsByFaction = new Map();
+let settledCount = 0;
+let emptyCount = 0;
 let singleCenterPlanetCount = 0;
 let multiPlanetCount = 0;
 const seenIds = new Set();
@@ -62,24 +64,34 @@ const seenIds = new Set();
 for (const sys of SYSTEMS_DATA) {
   assert(!seenIds.has(sys.id), `Duplicate system id: ${sys.id}`);
   seenIds.add(sys.id);
-  assert(validFactionNames.has(sys.faction), `System ${sys.id} must be controlled by a valid faction (got ${sys.faction})`);
-  if (!systemsByFaction.has(sys.faction)) systemsByFaction.set(sys.faction, []);
-  systemsByFaction.get(sys.faction).push(sys);
 
-  assert(Array.isArray(sys.planets) && sys.planets.length >= 1, `System ${sys.id} must have at least 1 planet`);
-  if (sys.planets.length === 1) {
-    assert.strictEqual(sys.planets[0].x, constantsMod.GAME_WIDTH / 2, `Single-planet system ${sys.id} planet must be centered horizontally`);
-    assert.strictEqual(sys.planets[0].y, constantsMod.GAME_HEIGHT / 2, `Single-planet system ${sys.id} planet must be centered vertically`);
-    singleCenterPlanetCount++;
+  if (sys.isEmpty) {
+    emptyCount++;
+    assert.strictEqual(sys.faction, null, `Empty system ${sys.id} must have faction === null`);
+    assert(Array.isArray(sys.planets) && sys.planets.length === 0, `Empty system ${sys.id} must have 0 planets`);
   } else {
-    multiPlanetCount++;
+    settledCount++;
+    assert(validFactionNames.has(sys.faction), `Settled system ${sys.id} must be controlled by a valid faction (got ${sys.faction})`);
+    if (!systemsByFaction.has(sys.faction)) systemsByFaction.set(sys.faction, []);
+    systemsByFaction.get(sys.faction).push(sys);
+
+    assert(Array.isArray(sys.planets) && sys.planets.length >= 1, `Settled system ${sys.id} must have at least 1 planet`);
+    if (sys.planets.length === 1) {
+      assert.strictEqual(sys.planets[0].x, constantsMod.GAME_WIDTH / 2, `Single-planet system ${sys.id} planet must be centered horizontally`);
+      assert.strictEqual(sys.planets[0].y, constantsMod.GAME_HEIGHT / 2, `Single-planet system ${sys.id} planet must be centered vertically`);
+      singleCenterPlanetCount++;
+    } else {
+      multiPlanetCount++;
+    }
   }
 }
 
-assert(singleCenterPlanetCount >= 40, `Most systems must have a single centered planet (got ${singleCenterPlanetCount}/50)`);
-assert(multiPlanetCount >= 4 && multiPlanetCount <= 10, `Multi-planet systems should be rare (got ${multiPlanetCount}/50)`);
+assert.strictEqual(settledCount, 70, `Galaxy must have 70 settled systems (got ${settledCount})`);
+assert.strictEqual(emptyCount, 25, `Galaxy must have 25 empty systems (got ${emptyCount})`);
+assert(singleCenterPlanetCount >= 60, `Most settled systems must have a single centered planet (got ${singleCenterPlanetCount}/${settledCount})`);
+assert(multiPlanetCount >= 4 && multiPlanetCount <= 10, `Multi-planet systems should be rare (got ${multiPlanetCount}/${settledCount})`);
 
-// Verify entire 50-system graph is connected from DEFAULT_SYSTEM_ID
+// Verify entire 95-system graph is connected from DEFAULT_SYSTEM_ID
 const globalVisited = new Set([DEFAULT_SYSTEM_ID]);
 const globalQueue = [DEFAULT_SYSTEM_ID];
 while (globalQueue.length > 0) {
@@ -91,12 +103,33 @@ while (globalQueue.length > 0) {
     }
   }
 }
-assert.strictEqual(globalVisited.size, 50, `All 50 systems must form one connected galaxy (reached ${globalVisited.size})`);
+assert.strictEqual(globalVisited.size, 95, `All 95 systems must form one connected galaxy (reached ${globalVisited.size})`);
+
+// Verify radial structure: tighter, denser, more connected settled core vs sparser, longer-jump, emptier outer frontier
+const sortedByRadius = [...SYSTEMS_DATA].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+const coreSlice = sortedByRadius.slice(0, 32);
+const outerSlice = sortedByRadius.slice(63);
+const avgEmptyFrac = (arr) => arr.filter((s) => s.isEmpty).length / arr.length;
+const avgDeg = (arr) => arr.reduce((sum, s) => sum + s.connections.length, 0) / arr.length;
+const avgNeighborDist = (arr) => arr.reduce((sum, s) => {
+  const d = s.connections.reduce((ds, cid) => {
+    const o = getSystemById(cid);
+    return ds + Math.hypot(s.x - o.x, s.y - o.y);
+  }, 0) / s.connections.length;
+  return sum + d;
+}, 0) / arr.length;
+
+assert(avgEmptyFrac(outerSlice) > avgEmptyFrac(coreSlice) + 0.4,
+  `Outer frontier must have far more empty systems than core (outer=${avgEmptyFrac(outerSlice).toFixed(2)}, core=${avgEmptyFrac(coreSlice).toFixed(2)})`);
+assert(avgDeg(coreSlice) > avgDeg(outerSlice) + 1.5,
+  `Core must have significantly more wormholes per system than outer frontier (core=${avgDeg(coreSlice).toFixed(2)}, outer=${avgDeg(outerSlice).toFixed(2)})`);
+assert(avgNeighborDist(outerSlice) > avgNeighborDist(coreSlice) * 1.75,
+  `Outer frontier must have visually longer neighbor distances than core (outer=${avgNeighborDist(outerSlice).toFixed(1)}, core=${avgNeighborDist(coreSlice).toFixed(1)})`);
 
 // Verify every one of the 8 factions controls a contiguous connected territory
 for (const fp of paintsMod.FACTION_PAINTS) {
   const owned = systemsByFaction.get(fp.name) || [];
-  assert(owned.length >= 6, `Faction ${fp.name} must control at least 6 systems (got ${owned.length})`);
+  assert(owned.length >= 8, `Faction ${fp.name} must control at least 8 systems (got ${owned.length})`);
   const ownedIds = new Set(owned.map((s) => s.id));
   const visited = new Set([owned[0].id]);
   const q = [owned[0].id];
@@ -111,7 +144,7 @@ for (const fp of paintsMod.FACTION_PAINTS) {
   }
   assert.strictEqual(visited.size, owned.length, `Faction ${fp.name} territory must be contiguous (visited ${visited.size}/${owned.length})`);
 }
-console.log(`✓ 50 organically scattered systems verified: all 8 factions control contiguous territories; ${singleCenterPlanetCount} single-center-planet and ${multiPlanetCount} multi-planet systems`);
+console.log(`✓ 95 systems verified (70 settled + 25 empty): all 8 factions contiguous, radial core-to-frontier spacing/density/connectivity gradients confirmed`);
 
 for (const sys of SYSTEMS_DATA) {
   assert(sys.id && sys.name && typeof sys.x === 'number' && typeof sys.y === 'number', `System ${sys.id} must have id, name, x, y`);
@@ -598,20 +631,27 @@ assert.strictEqual(playerShip.data.jumpFuel, 0, 'Return jump consumes 1 unit of 
 
 console.log('✓ Wormhole entry consumes 1 jump fuel, blocks at 0 fuel, and transitions smoothly between systems');
 
-// 8. Verify faction-colored map nodes and right-side Faction Key legend
+// 8. Verify faction-colored map nodes, empty-system styling, and right-side Faction Key legend
 const legendEl = document.getElementById('galaxy-map-legend');
 assert(legendEl, '#galaxy-map-legend must exist');
 global.window.drawGalaxyMap();
 for (const sys of SYSTEMS_DATA) {
-  const fp = paintsMod.FACTION_PAINTS.find((p) => p.name === sys.faction);
-  assert.strictEqual(global.window.getSystemFactionColor(sys), fp.hex,
-    `System ${sys.id} must be colored with controlling faction ${sys.faction} hex (${fp.hex})`);
+  if (sys.isEmpty) {
+    assert.strictEqual(global.window.getSystemFactionColor(sys), sys.starColor,
+      `Empty system ${sys.id} must use muted empty starColor (${sys.starColor})`);
+  } else {
+    const fp = paintsMod.FACTION_PAINTS.find((p) => p.name === sys.faction);
+    assert.strictEqual(global.window.getSystemFactionColor(sys), fp.hex,
+      `System ${sys.id} must be colored with controlling faction ${sys.faction} hex (${fp.hex})`);
+  }
 }
 assert(legendEl.children.length >= 2, 'Faction key legend must render title and faction list');
 const legendList = legendEl.children[1];
-assert.strictEqual(legendList.children.length, paintsMod.FACTION_PAINTS.length,
-  `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions`);
-console.log('✓ Galaxy Map colors every system by controlling faction and renders Faction Key legend to the right');
+assert.strictEqual(legendList.children.length, paintsMod.FACTION_PAINTS.length + 1,
+  `Faction key must list all ${paintsMod.FACTION_PAINTS.length} factions plus Empty / Unclaimed`);
+const emptyLegendItem = legendList.children[legendList.children.length - 1];
+assert.strictEqual(emptyLegendItem.children[1].textContent, '25', 'Empty / Unclaimed legend count must equal 25');
+console.log('✓ Galaxy Map colors settled systems by faction, distinguishes empty systems, and lists Empty / Unclaimed (25) in Faction Key');
 
 // 9. Verify slowly expanding & contracting white ring around the current system
 const getCurrentSystemRingRadius = global.window.getCurrentSystemRingRadius;
@@ -666,10 +706,10 @@ zoomOutBtn.click();
 assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Second - click returns to 1.0x');
 assert.strictEqual(zoomOutBtn.disabled, true, 'Zoom out disables again at min zoom (1.0x)');
 
-// Clamp at max zoom (3.0x)
-global.window.setGalaxyMapZoom(5.0);
-assert.strictEqual(global.window.galaxyMapZoom, 3.0, 'Zoom clamps at max 3.0x');
-assert.strictEqual(zoomInBtn.disabled, true, 'Zoom in disables at max zoom (3.0x)');
+// Clamp at max zoom (4.0x)
+global.window.setGalaxyMapZoom(6.0);
+assert.strictEqual(global.window.galaxyMapZoom, 4.0, 'Zoom clamps at max 4.0x');
+assert.strictEqual(zoomInBtn.disabled, true, 'Zoom in disables at max zoom (4.0x)');
 global.window.setGalaxyMapZoom(1.0);
-console.log('✓ Galaxy Map zoom buttons (+ / −) and scrollable canvas scaling verified (100%–300%)');
+console.log('✓ Galaxy Map zoom buttons (+ / −) and scrollable canvas scaling verified (100%–400%)');
 console.log('\n--- All Wormhole & Galaxy Map tests passed! ---');

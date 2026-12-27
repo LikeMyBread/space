@@ -85,10 +85,18 @@ for (const g of goodsMod.GOODS_DATA) {
 }
 console.log(`✓ 1. All 6 core consumer goods, ${goodsMod.RAW_MATERIAL_IDS.length} raw materials, and ${goodsMod.INDUSTRIES_DATA.length} supply-chain industries verified (all chains lead to consumer goods)`);
 
-// 4. Verify every planet across all 50 star systems has a population estimate and a single valid industry
+// 4. Verify every planet across all settled star systems has a population estimate and a single valid industry
 const seenIndustries = new Set();
 let totalPlanets = 0;
+let settledSystems = 0;
+let emptySystems = 0;
 for (const sys of systemsMod.SYSTEMS_DATA) {
+  if (sys.isEmpty) {
+    emptySystems++;
+    assert.strictEqual(sys.planets.length, 0, `Empty system ${sys.id} must have 0 planets`);
+    continue;
+  }
+  settledSystems++;
   for (const pl of sys.planets) {
     totalPlanets++;
     assert(typeof pl.population === 'number' && pl.population > 0, `Planet ${pl.name} (${sys.id}) must have a positive population`);
@@ -99,7 +107,7 @@ for (const sys of systemsMod.SYSTEMS_DATA) {
 for (const ind of goodsMod.INDUSTRIES_DATA) {
   assert(seenIndustries.has(ind.id), `Industry ${ind.id} must be represented on at least one planet in the galaxy`);
 }
-console.log(`✓ 2. All ${totalPlanets} planets across 50 systems define population estimates and single industries covering all ${goodsMod.INDUSTRIES_DATA.length} industries`);
+console.log(`✓ 2. All ${totalPlanets} planets across ${settledSystems} settled systems (+ ${emptySystems} empty systems) define population estimates and single industries covering all ${goodsMod.INDUSTRIES_DATA.length} industries`);
 
 // 5. Setup headless runtime for live daily economy simulation tests
 function createMockEl(tag, id = '') {
@@ -350,6 +358,117 @@ const W = global.window;
   assert(indText.includes('Ice Harvesting') && indText.includes('Water Ice'), `Sugar industry readout must show Ice Harvesting / Water Ice (got "${indText}")`);
   W.departPlanet();
   console.log(`✓ 6. Planet Overview displays Population (${popText}) and Industry (${indText})`);
+}
+
+  // 10. Test uncapped prices (no upper cap; 0 cr lower bound)
+{
+  const uncappedPlanet = {
+    name: 'UncappedPriceWorld',
+    settled: true,
+    population: 1000,
+    industry: 'mining',
+    market: [
+      { goodId: 'food', price: 85, quantity: 0 }, // persistent shortage -> price rises past 2.2x basePrice (187 cr)
+      { goodId: 'water_ice', price: 30, quantity: 100000 }, // persistent surplus -> price drops all the way to 0 cr, never negative
+      { goodId: 'household_goods', price: 150, quantity: 10000 },
+      { goodId: 'electronics', price: 260, quantity: 10000 },
+      { goodId: 'medical', price: 220, quantity: 10000 },
+      { goodId: 'luxury_goods', price: 420, quantity: 10000 },
+      { goodId: 'ore', price: 90, quantity: 50000 },
+    ],
+  };
+
+  for (let d = 0; d < 80; d++) {
+    W.simulatePlanetEconomyDay('test_sys', uncappedPlanet);
+  }
+  const mkt = Object.fromEntries(W.getLivePlanetMarket('test_sys', uncappedPlanet).map((m) => [m.goodId, m]));
+  const foodBase = goodsMod.getGoodById('food').basePrice;
+  assert(
+    mkt.food.price > foodBase * 3.0,
+    `Sustained shortage must push price above old 2.2x cap (food=${mkt.food.price}, 3x base=${foodBase * 3})`
+  );
+  assert.strictEqual(
+    mkt.water_ice.price,
+    0,
+    `Sustained surplus must allow price to fall to 0 cr floor without going negative (got ${mkt.water_ice.price})`
+  );
+  console.log(`✓ 7. Uncapped pricing verified: scarce food rose to ${mkt.food.price} cr (>${foodBase * 3} cr), abundant water_ice bottomed at ${mkt.water_ice.price} cr`);
+}
+
+// 11. Test 5-day stockpile pricing target for non-consumer producers (primary & secondary)
+{
+  // Primary producer: mining at pop 1000 -> dailyTargetOutput = batchesPer1000Pop * outputQuantity (40 ore/day) -> 5-day stockpile target = 200 ore
+  const miningInd = goodsMod.getIndustryById('mining');
+  const mineDaily = miningInd.batchesPer1000Pop * miningInd.outputQuantity;
+  const mineTarget = mineDaily * goodsMod.PLANET_PRODUCER_STOCKPILE_DAYS;
+
+  const mineLow = {
+    name: 'MineLowStock',
+    settled: true,
+    population: 1000,
+    industry: 'mining',
+    market: [{ goodId: 'ore', price: 100, quantity: mineTarget - mineDaily - 20 }], // after +daily -> < 5-day target -> price rises
+  };
+  const mineExact = {
+    name: 'MineExactStock',
+    settled: true,
+    population: 1000,
+    industry: 'mining',
+    market: [{ goodId: 'ore', price: 100, quantity: mineTarget - mineDaily }], // after +daily -> exact 5-day target -> price holds steady
+  };
+  const mineHigh = {
+    name: 'MineHighStock',
+    settled: true,
+    population: 1000,
+    industry: 'mining',
+    market: [{ goodId: 'ore', price: 100, quantity: mineTarget - mineDaily + 20 }], // after +daily -> > 5-day target -> price falls
+  };
+
+  W.simulatePlanetEconomyDay('test_sys', mineLow);
+  W.simulatePlanetEconomyDay('test_sys', mineExact);
+  W.simulatePlanetEconomyDay('test_sys', mineHigh);
+
+  const pLow = W.getLivePlanetMarket('test_sys', mineLow).find((m) => m.goodId === 'ore');
+  const pExact = W.getLivePlanetMarket('test_sys', mineExact).find((m) => m.goodId === 'ore');
+  const pHigh = W.getLivePlanetMarket('test_sys', mineHigh).find((m) => m.goodId === 'ore');
+
+  assert(pLow.price > 100, `Primary producer with <5 days stock (${pLow.quantity} < ${mineTarget}) must raise price (got ${pLow.price})`);
+  assert.strictEqual(pExact.price, 100, `Primary producer with exact 5 days stock (${pExact.quantity} === ${mineTarget}) must hold price steady (got ${pExact.price})`);
+  assert(pHigh.price < 100, `Primary producer with >5 days stock (${pHigh.quantity} > ${mineTarget}) must lower price (got ${pHigh.price})`);
+
+  // Secondary non-consumer producer: smelting at pop 1000 -> dailyTargetOutput -> 5-day stockpile target
+  const smeltingInd = goodsMod.getIndustryById('smelting');
+  const smeltDaily = smeltingInd.batchesPer1000Pop * smeltingInd.outputQuantity;
+  const smeltTarget = smeltDaily * goodsMod.PLANET_PRODUCER_STOCKPILE_DAYS;
+
+  const smelterLow = {
+    name: 'SmelterLowStock',
+    settled: true,
+    population: 1000,
+    industry: 'smelting',
+    market: [
+      { goodId: 'ore', price: 90, quantity: 200 },
+      { goodId: 'refined_metals', price: 180, quantity: smeltTarget - smeltDaily - 20 }, // after +daily -> < 5-day target -> price rises even at full production!
+    ],
+  };
+  const smelterHigh = {
+    name: 'SmelterHighStock',
+    settled: true,
+    population: 1000,
+    industry: 'smelting',
+    market: [
+      { goodId: 'ore', price: 90, quantity: 200 },
+      { goodId: 'refined_metals', price: 180, quantity: smeltTarget - smeltDaily + 20 }, // after +daily -> > 5-day target -> price falls
+    ],
+  };
+  W.simulatePlanetEconomyDay('test_sys', smelterLow);
+  W.simulatePlanetEconomyDay('test_sys', smelterHigh);
+  const sLow = W.getLivePlanetMarket('test_sys', smelterLow).find((m) => m.goodId === 'refined_metals');
+  const sHigh = W.getLivePlanetMarket('test_sys', smelterHigh).find((m) => m.goodId === 'refined_metals');
+  assert(sLow.price > 180, `Secondary non-consumer producer with <5 days stock (${sLow.quantity} < ${smeltTarget}) must raise price (got ${sLow.price})`);
+  assert(sHigh.price < 180, `Secondary non-consumer producer with >5 days stock (${sHigh.quantity} > ${smeltTarget}) must lower price (got ${sHigh.price})`);
+
+  console.log(`✓ 8. Non-consumer 5-day stockpile pricing verified (mine target=${mineTarget}: <5d=${pLow.price}, =5d=${pExact.price}, >5d=${pHigh.price}; smelter target=${smeltTarget}: <5d=${sLow.price}, >5d=${sHigh.price})`);
 }
 
 console.log('\nALL PLANETARY ECONOMY TESTS PASSED!');
