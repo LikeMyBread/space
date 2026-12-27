@@ -1648,6 +1648,225 @@
       box-shadow: none;
     }
 
+    /* Spaceport Bar Panel */
+    .bar-panel-body {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 4px 2px;
+      min-height: 220px;
+    }
+
+    .bar-atmosphere-card {
+      background: #060d17;
+      border: 1px solid #162742;
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bar-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #fbbf24;
+    }
+
+    .bar-description {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      font-style: italic;
+    }
+
+    .bar-actions-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .bar-actions-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+
+    .bar-actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .btn-bar-action {
+      background: #0c223c;
+      border: 1px solid #38bdf8;
+      color: #e0f2fe;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      border-radius: 7px;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+      transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-bar-action:hover:not(:disabled) {
+      background: #15406e;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.42);
+    }
+
+    .btn-bar-action:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    /* Galactic News Report Modal */
+    #news-modal {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(3, 8, 20, 0.88);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 125;
+      box-sizing: border-box;
+      padding: 24px;
+    }
+
+    #news-modal.hidden {
+      display: none;
+    }
+
+    .news-modal-content {
+      background: #091220;
+      border: 1px solid #1e3a5f;
+      border-radius: 12px;
+      box-shadow: 0 8px 34px rgba(0, 0, 0, 0.85), 0 0 26px rgba(56, 189, 248, 0.22);
+      width: 540px;
+      max-width: 94%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 20px 24px 18px;
+      box-sizing: border-box;
+    }
+
+    .news-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #1a2942;
+      padding-bottom: 10px;
+      gap: 10px;
+    }
+
+    .news-kicker {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #38bdf8;
+    }
+
+    .news-date-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: #0f1f36;
+      border: 1px solid #264166;
+      border-radius: 4px;
+      padding: 3px 8px;
+      text-transform: uppercase;
+    }
+
+    .news-headline-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .news-category-badge {
+      align-self: flex-start;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: #172554;
+      border: 1px solid #38bdf8;
+      color: #bae6fd;
+    }
+
+    .news-category-badge.news-high {
+      background: #3b1708;
+      border-color: #f59e0b;
+      color: #fde68a;
+    }
+
+    .news-category-badge.news-low {
+      background: #0b2e22;
+      border-color: #34d399;
+      color: #a7f3d0;
+    }
+
+    .news-headline {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: #f8fafc;
+    }
+
+    .news-body {
+      background: #060d17;
+      border: 1px solid #15253e;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: #cbd5e1;
+    }
+
+    .news-meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px 14px;
+      background: #07101d;
+      border: 1px solid #162742;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .news-meta-strip strong {
+      color: #f8fafc;
+    }
+
+    .news-modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding-top: 4px;
+    }
+
     /* Ship Recovery Modal */
     #recovery-modal {
       position: absolute;
@@ -3478,6 +3697,7 @@
             <button id="planet-tab-outfitter" class="planet-tab-btn" type="button" role="tab" data-tab="outfitter">Outfitter</button>
             <button id="planet-tab-shipyard" class="planet-tab-btn" type="button" role="tab" data-tab="shipyard">Shipyard</button>
             <button id="planet-tab-escorts" class="planet-tab-btn" type="button" role="tab" data-tab="escorts">Hire Escort</button>
+            <button id="planet-tab-bar" class="planet-tab-btn" type="button" role="tab" data-tab="bar">Spaceport Bar</button>
           </div>
           <div id="planet-panel-overview" class="planet-tab-panel" role="tabpanel">
             <div class="planet-modal-body">
@@ -3550,6 +3770,20 @@
                 </div>
                 <div id="escorts-fleet-summary" class="escort-fleet-summary"></div>
                 <div id="escorts-fleet-list" class="trade-list"></div>
+              </div>
+            </div>
+          </div>
+          <div id="planet-panel-bar" class="planet-tab-panel hidden" role="tabpanel">
+            <div class="bar-panel-body">
+              <div class="bar-atmosphere-card">
+                <div id="bar-title" class="bar-title">Spaceport Lounge</div>
+                <p id="bar-description" class="bar-description"></p>
+              </div>
+              <div class="bar-actions-section">
+                <div class="bar-actions-label">Bar Interactions</div>
+                <div id="bar-actions" class="bar-actions-row">
+                  <button id="bar-galactic-news-btn" class="btn btn-bar-action" type="button">Galactic News</button>
+                </div>
               </div>
             </div>
           </div>
@@ -3887,6 +4121,25 @@
           <div id="recovery-summary-grid" class="recovery-summary-grid"></div>
           <div class="recovery-modal-footer">
             <button id="recovery-continue-btn" class="btn btn-depart" type="button">Launch Ship</button>
+          </div>
+        </div>
+      </div>
+      <!-- Galactic News Report Modal -->
+      <div id="news-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="news-headline">
+        <div class="news-modal-content">
+          <div class="news-modal-header">
+            <span class="news-kicker">Galactic News Network</span>
+            <span id="news-date-badge" class="news-date-badge">Mar 30, 2943</span>
+          </div>
+          <div class="news-headline-row">
+            <span id="news-category-badge" class="news-category-badge">Market Bulletin</span>
+            <h3 id="news-headline" class="news-headline">Galactic Market Report</h3>
+          </div>
+          <div id="news-body" class="news-body"></div>
+          <div id="news-meta-strip" class="news-meta-strip"></div>
+          <div class="news-modal-footer">
+            <button id="news-next-btn" class="btn btn-bar-action" type="button">Read Another Story</button>
+            <button id="news-close-btn" class="btn btn-depart" type="button">Close</button>
           </div>
         </div>
       </div>

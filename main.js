@@ -119,11 +119,13 @@ let isLanded = false;
 let isHailing = false;
 let isRecovering = false;
 let isBoarding = false;
+let isReadingNews = false;
 let isGamePaused = false;
 let activePauseTab = 'controls';
 let currentLandedPlanet = null;
 let currentHailedShip = null;
 let currentBoardedShip = null;
+let currentNewsStory = null;
 let boardingViewMode = 'choice';
 let lastRecoveryReport = null;
 
@@ -275,6 +277,9 @@ function activateHighlightedModalButton() {
   } else if (isHailing) {
     modalEl = document.getElementById('hail-modal');
     fallbackBtnId = 'hail-close-btn';
+  } else if (isReadingNews) {
+    modalEl = document.getElementById('news-modal');
+    fallbackBtnId = 'news-close-btn';
   } else if (isLanded) {
     modalEl = document.getElementById('planet-modal');
     fallbackBtnId = 'planet-depart-btn';
@@ -381,6 +386,17 @@ function closeBoardingModal() {
   }
 }
 
+function closeNewsModal() {
+  isReadingNews = false;
+  for (const k in keyState) {
+    keyState[k] = false;
+  }
+  const modal = document.getElementById('news-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+  }
+}
+
 if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isLanded', {
     get: () => isLanded,
@@ -400,6 +416,15 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'isBoarding', {
     get: () => isBoarding,
     set: (val) => { isBoarding = !!val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'isReadingNews', {
+    get: () => isReadingNews,
+    set: (val) => { isReadingNews = !!val; },
+    configurable: true
+  });
+  Object.defineProperty(window, 'currentNewsStory', {
+    get: () => currentNewsStory,
     configurable: true
   });
   Object.defineProperty(window, 'currentBoardedShip', {
@@ -442,6 +467,7 @@ if (typeof window !== 'undefined') {
   window.unpauseGame = unpauseGame;
   window.togglePause = togglePause;
   window.closeHailModal = closeHailModal;
+  window.closeNewsModal = closeNewsModal;
 }
 
 const GAME_WIDTH = typeof globalThis.GAME_WIDTH !== 'undefined' ? globalThis.GAME_WIDTH : 1000;
@@ -998,6 +1024,21 @@ function handleKeydown(event) {
     return;
   }
 
+  // When Galactic News modal is open, Escape closes it and Enter activates its highlighted button
+  if (isReadingNews && !isGamePaused) {
+    if (code === 'Escape' || key === 'escape' || event.keyCode === 27) {
+      event.preventDefault();
+      closeNewsModal();
+      return;
+    }
+    if (code === 'Enter' || code === 'NumpadEnter' || key === 'enter' || event.keyCode === 13) {
+      event.preventDefault();
+      activateHighlightedModalButton();
+      return;
+    }
+    return;
+  }
+
   // Escape or P pauses or unpauses the game equivalently
   if (
     code === 'Escape' || key === 'escape' || event.keyCode === 27 ||
@@ -1065,6 +1106,13 @@ function handleKeydown(event) {
       event.preventDefault();
       if (typeof onPlanetTabRequested === 'function') {
         onPlanetTabRequested('shipyard');
+      }
+      return;
+    }
+    if (!hasModifier && (code === 'KeyB' || key === 'b' || event.keyCode === 66)) {
+      event.preventDefault();
+      if (typeof onPlanetTabRequested === 'function') {
+        onPlanetTabRequested('bar');
       }
       return;
     }
@@ -12100,7 +12148,7 @@ function setup() {
   }
 
   function setPlanetTab(tabName) {
-    const validTabs = ['overview', 'trade', 'outfitter', 'shipyard', 'escorts'];
+    const validTabs = ['overview', 'trade', 'outfitter', 'shipyard', 'escorts', 'bar'];
     const normalized = validTabs.includes(tabName) ? tabName : 'overview';
     activePlanetTab = normalized;
 
@@ -12110,6 +12158,7 @@ function setup() {
       outfitter: ['planet-tab-outfitter', 'planet-panel-outfitter'],
       shipyard: ['planet-tab-shipyard', 'planet-panel-shipyard'],
       escorts: ['planet-tab-escorts', 'planet-panel-escorts'],
+      bar: ['planet-tab-bar', 'planet-panel-bar'],
     };
 
     for (let i = 0; i < validTabs.length; i++) {
@@ -12538,6 +12587,331 @@ function setup() {
     renderOutfitterTab(planet);
     renderShipyardTab(planet);
     renderEscortsTab(planet);
+    renderBarTab(planet);
+  }
+
+  function getSpaceportBarInfo(planet, sys = currentSystem) {
+    const pData = planet && planet.data ? planet.data : planet;
+    const pName = (pData && pData.name) ? pData.name : 'this port';
+    const isSettled = !!(pData && pData.settled);
+    const industryId = pData && pData.industry ? pData.industry : null;
+    const factionPaint = sys ? getSystemFactionPaint(sys) : null;
+    const factionName = factionPaint ? (factionPaint.label || factionPaint.name) : null;
+
+    if (!isSettled) {
+      return {
+        title: `${pName} Pad Cantina`,
+        description: `A cramped pressurized prefab tucked beside the landing beacons on ${pName}. Wildcatters, prospectors, and tramp freighter crews gather here over warm synth-caf to trade spare parts and catch the latest subspace bulletins.`,
+      };
+    }
+
+    const BAR_BY_INDUSTRY = {
+      ice_harvesting: {
+        title: 'The Frostline Lounge',
+        desc: `Condensation beads on the reinforced viewports overlooking ${pName}'s glacier docks. Ice-hauler crews thaw out over spiced cider while holoscreens flicker with market tickers from across the lanes.`,
+      },
+      farming: {
+        title: 'The Greenleaf Tavern',
+        desc: `Warm timber paneling and the scent of real roasted grain greet captains fresh off ${pName}'s cargo pads, while freighter brokers argue loudly over harvest futures at the bar.`,
+      },
+      mining: {
+        title: 'The Orehouse Taproom',
+        desc: `Heavy boots clatter across grated steel floors as ore-barge pilots and dockhands swap salvage yarns on ${pName} beneath a haze of welder smoke and clinking mugs.`,
+      },
+      bio_harvesting: {
+        title: 'The Conservatory Bar',
+        desc: `Hanging moss lanterns cast an emerald glow over ${pName}'s spaceport lounge, where biotech couriers and botanical haulers unwind between long-range jumps.`,
+      },
+      silicate_mining: {
+        title: 'The Quartz & Tumbler',
+        desc: `Dusty survey pilots and bulk-cargo skippers crowd the slate bar counter on ${pName}, comparing hyperlane hazards while waiting for silicate hoppers to clear customs.`,
+      },
+      crystal_mining: {
+        title: 'The Prism Den',
+        desc: `Dim amber sconces catch rough crystal shards set into the bar top on ${pName}. Frontier runners, smugglers, and escort pilots speak in low voices near the back booths.`,
+      },
+      smelting: {
+        title: 'The Foundry Canteen',
+        desc: `Low rumbles from ${pName}'s orbital smelters vibrate through the floorboards as alloy haulers and mechanics trade gossip over cold brews and sizzling ration plates.`,
+      },
+      chemical_refining: {
+        title: 'The Alembic Lounge',
+        desc: `Steel-and-glass booths line the bustling concourse bar on ${pName}, where tanker captains and refinery engineers watch commodity prices tick across overhead displays.`,
+      },
+      semiconductors: {
+        title: 'The Relay Room',
+        desc: `Clean neon light reflects off polished counters on ${pName} as fast couriers and cleanroom logistics officers compare route timings over glowing glass tumblers.`,
+      },
+      heavy_manufacturing: {
+        title: 'The Gantry Pub',
+        desc: `Beneath huge windows framing ${pName}'s assembly yards, shipwrights and heavy-freight captains swap stories of escort runs and stalled supply convoys.`,
+      },
+      consumer_manufacturing: {
+        title: 'The Exchange Atrium',
+        desc: `Merchant skippers, dock clerks, and independent brokers pack the lively mezzanine bar on ${pName}, chasing rumors of booming demand across neighboring systems.`,
+      },
+      electronics_manufacturing: {
+        title: 'The Signal Lounge',
+        desc: `Live star-chart feeds and subspace news reels wrap around the upper walls of ${pName}'s starport bar, drawing couriers and data-runners from across the sector.`,
+      },
+      pharmaceuticals: {
+        title: 'The Apothecary Club',
+        desc: `Quiet brass booths and immaculate glassware make ${pName}'s spaceport lounge a favorite stop for medical couriers and guild representatives checking regional dispatches.`,
+      },
+      luxury_manufacturing: {
+        title: 'The Gilded Starlight',
+        desc: `Velvet booths and panoramic orbital windows overlook ${pName}'s prestige berths, where wealthy trade captains and fleet contractors mingle over vintage spirits.`,
+      },
+    };
+
+    const chosen = (industryId && BAR_BY_INDUSTRY[industryId]) || {
+      title: `${pName} Spaceport Bar`,
+      desc: `A lively concourse lounge beside ${pName}'s main landing bays, filled with merchant crews, escort pilots, and off-duty dockhands catching up on galactic news.`,
+    };
+    const factionClause = factionName ? ` Banners of the ${factionName} hang above the main subspace newsboard.` : '';
+    return {
+      title: chosen.title,
+      description: `${chosen.desc}${factionClause}`,
+    };
+  }
+
+  function renderBarTab(planet) {
+    if (!planet || !planet.data) return;
+    const titleEl = document.getElementById('bar-title');
+    const descEl = document.getElementById('bar-description');
+    const newsBtn = document.getElementById('bar-galactic-news-btn');
+    const info = getSpaceportBarInfo(planet, currentSystem);
+    if (titleEl) titleEl.textContent = info.title;
+    if (descEl) descEl.textContent = info.description;
+    if (newsBtn) newsBtn.disabled = false;
+  }
+
+  function getGalaxyCommodityExtremes() {
+    const extremesByGood = new Map();
+    if (!Array.isArray(GOODS_DATA) || !Array.isArray(SYSTEMS_DATA)) return extremesByGood;
+
+    for (let gIdx = 0; gIdx < GOODS_DATA.length; gIdx++) {
+      const good = GOODS_DATA[gIdx];
+      if (!good || !good.id) continue;
+
+      let highest = null;
+      let lowestInStock = null;
+      let lowestAny = null;
+      let priceSum = 0;
+      let marketCount = 0;
+
+      for (let sIdx = 0; sIdx < SYSTEMS_DATA.length; sIdx++) {
+        const sys = SYSTEMS_DATA[sIdx];
+        if (!sys || !Array.isArray(sys.planets) || sys.planets.length === 0) continue;
+        const factionPaint = getSystemFactionPaint(sys);
+        const factionLabel = factionPaint ? (factionPaint.label || factionPaint.name) : (sys.faction || 'Independent');
+
+        for (let pIdx = 0; pIdx < sys.planets.length; pIdx++) {
+          const pl = sys.planets[pIdx];
+          if (!pl || !pl.name) continue;
+          const liveMarket = getLivePlanetMarket(sys.id, pl);
+          if (!Array.isArray(liveMarket)) continue;
+          const item = liveMarket.find((m) => m && m.goodId === good.id);
+          if (!item || typeof item.price !== 'number' || !Number.isFinite(item.price)) continue;
+
+          const entry = {
+            goodId: good.id,
+            goodName: good.name,
+            basePrice: good.basePrice != null ? good.basePrice : item.price,
+            price: Math.round(item.price),
+            quantity: Math.max(0, Math.round(item.quantity || 0)),
+            planetName: pl.name,
+            systemId: sys.id,
+            systemName: sys.name,
+            faction: sys.faction || null,
+            factionLabel,
+            settled: !!pl.settled,
+          };
+
+          priceSum += entry.price;
+          marketCount++;
+
+          if (!highest || entry.price > highest.price) {
+            highest = entry;
+          }
+          if (!lowestAny || entry.price < lowestAny.price) {
+            lowestAny = entry;
+          }
+          if (entry.quantity > 0 && (!lowestInStock || entry.price < lowestInStock.price)) {
+            lowestInStock = entry;
+          }
+        }
+      }
+
+      if (highest || lowestInStock || lowestAny) {
+        extremesByGood.set(good.id, {
+          good,
+          highest,
+          lowest: lowestInStock || lowestAny,
+          avgPrice: marketCount > 0 ? Math.round(priceSum / marketCount) : (good.basePrice || 0),
+          marketCount,
+        });
+      }
+    }
+
+    return extremesByGood;
+  }
+
+  function buildGalacticNewsStories() {
+    const extremesByGood = getGalaxyCommodityExtremes();
+    const stories = [];
+    let templateIdx = 0;
+
+    for (const data of extremesByGood.values()) {
+      const { good, highest, lowest, avgPrice } = data;
+      if (highest) {
+        const hiPrice = highest.price.toLocaleString();
+        const avgStr = avgPrice.toLocaleString();
+        const loc = `${highest.planetName} (${highest.systemName} system)`;
+        const stockNote = highest.quantity === 0
+          ? 'Local warehouses are completely tapped out, leaving merchants desperate for fresh deliveries.'
+          : `Only ${highest.quantity.toLocaleString()} units remain on local docks as buyers compete for every crate.`;
+        const hiTemplates = [
+          {
+            headline: `${good.name} Prices Hit Galactic Peak on ${highest.planetName}`,
+            body: `Subspace exchange monitors report that ${good.name} is commanding a galaxy-high ${hiPrice} cr per unit on ${loc} in ${highest.factionLabel} space—well above the galactic average of ${avgStr} cr. ${stockNote}`,
+          },
+          {
+            headline: `Bidding Frenzy Sends ${good.name} Soaring in ${highest.systemName}`,
+            body: `Freighter brokers across the lanes are buzzing after ${good.name} surged to ${hiPrice} cr on ${loc}, the highest rate recorded anywhere in charted space. ${stockNote}`,
+          },
+          {
+            headline: `Top Payout for ${good.name} Reported at ${highest.planetName}`,
+            body: `Captains hauling ${good.name} may want to plot a course for the ${highest.systemName} system, where buyers on ${highest.planetName} are paying a galaxy-leading ${hiPrice} cr per unit compared to the ${avgStr} cr galactic average. ${stockNote}`,
+          },
+        ];
+        const tpl = hiTemplates[templateIdx % hiTemplates.length];
+        stories.push({
+          id: `high:${good.id}`,
+          type: 'high',
+          categoryLabel: 'Galactic Price High',
+          goodId: good.id,
+          goodName: good.name,
+          price: highest.price,
+          avgPrice,
+          quantity: highest.quantity,
+          planetName: highest.planetName,
+          systemId: highest.systemId,
+          systemName: highest.systemName,
+          factionLabel: highest.factionLabel,
+          headline: tpl.headline,
+          body: tpl.body,
+        });
+      }
+
+      if (lowest) {
+        const loPrice = lowest.price.toLocaleString();
+        const avgStr = avgPrice.toLocaleString();
+        const loc = `${lowest.planetName} (${lowest.systemName} system)`;
+        const stockNote = lowest.quantity > 0
+          ? `Dockside depots currently list ${lowest.quantity.toLocaleString()} units ready for immediate loading.`
+          : 'Bargain hunters have already begun clearing out local stalls.';
+        const loTemplates = [
+          {
+            headline: `${good.name} Glut Drives Prices to Galactic Low on ${lowest.planetName}`,
+            body: `Market analysts note that ${good.name} can currently be picked up for just ${loPrice} cr per unit on ${loc} in ${lowest.factionLabel} space—the lowest price in the galaxy, far below the ${avgStr} cr average. ${stockNote}`,
+          },
+          {
+            headline: `Bargain ${good.name} Flooding Docks in ${lowest.systemName}`,
+            body: `Surplus output has pushed ${good.name} down to a galaxy-low ${loPrice} cr on ${loc}. ${stockNote} Independent haulers are already eyeing profitable outbound runs.`,
+          },
+          {
+            headline: `Cheapest ${good.name} in Charted Space Found at ${lowest.planetName}`,
+            body: `Trade syndicates report rock-bottom rates for ${good.name} in the ${lowest.systemName} system, where ${lowest.planetName} exchanges are quoting ${loPrice} cr per unit against a galactic average of ${avgStr} cr. ${stockNote}`,
+          },
+        ];
+        const tpl = loTemplates[templateIdx % loTemplates.length];
+        stories.push({
+          id: `low:${good.id}`,
+          type: 'low',
+          categoryLabel: 'Galactic Price Low',
+          goodId: good.id,
+          goodName: good.name,
+          price: lowest.price,
+          avgPrice,
+          quantity: lowest.quantity,
+          planetName: lowest.planetName,
+          systemId: lowest.systemId,
+          systemName: lowest.systemName,
+          factionLabel: lowest.factionLabel,
+          headline: tpl.headline,
+          body: tpl.body,
+        });
+      }
+
+      templateIdx++;
+    }
+
+    return stories;
+  }
+
+  function renderGalacticNewsStory(story) {
+    if (!story) return;
+    currentNewsStory = story;
+
+    const dateEl = document.getElementById('news-date-badge');
+    const catEl = document.getElementById('news-category-badge');
+    const headlineEl = document.getElementById('news-headline');
+    const bodyEl = document.getElementById('news-body');
+    const metaEl = document.getElementById('news-meta-strip');
+
+    if (dateEl) dateEl.textContent = formatGalacticDate(galacticDayCount);
+    if (catEl) {
+      catEl.textContent = story.categoryLabel || 'Market Bulletin';
+      catEl.className = `news-category-badge ${story.type === 'high' ? 'news-high' : 'news-low'}`;
+    }
+    if (headlineEl) headlineEl.textContent = story.headline;
+    if (bodyEl) bodyEl.textContent = story.body;
+    if (metaEl) {
+      metaEl.innerHTML = '';
+      if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        const items = [
+          ['COMMODITY', story.goodName],
+          ['LOCATION', `${story.planetName} (${story.systemName})`],
+          ['PRICE', `${story.price.toLocaleString()} cr`],
+        ];
+        for (let i = 0; i < items.length; i++) {
+          const span = document.createElement('span');
+          span.textContent = `${items[i][0]}: `;
+          const strong = document.createElement('strong');
+          strong.textContent = items[i][1];
+          span.appendChild(strong);
+          metaEl.appendChild(span);
+        }
+      } else {
+        metaEl.textContent = `COMMODITY: ${story.goodName} • LOCATION: ${story.planetName} (${story.systemName}) • PRICE: ${story.price.toLocaleString()} cr`;
+      }
+    }
+  }
+
+  function openGalacticNewsModal(excludeStoryId = null) {
+    const stories = buildGalacticNewsStories();
+    if (stories.length === 0) {
+      showGameNotification('No galactic news bulletins are available right now.');
+      return null;
+    }
+    const pool = (excludeStoryId && stories.length > 1)
+      ? stories.filter((s) => s.id !== excludeStoryId)
+      : stories;
+    const chosen = pool[Math.floor(Math.random() * pool.length)] || stories[0];
+
+    renderGalacticNewsStory(chosen);
+    isReadingNews = true;
+    for (const k in keyState) {
+      keyState[k] = false;
+    }
+
+    const modal = document.getElementById('news-modal');
+    if (modal && modal.classList) {
+      modal.classList.remove('hidden');
+    }
+    focusDefaultModalButton('news-close-btn');
+    return chosen;
   }
 
   function renderEscortsTab(planet) {
@@ -13567,6 +13941,7 @@ function setup() {
   function departPlanet() {
     const departedPlanet = currentLandedPlanet;
     const wasLanded = isLanded;
+    if (isReadingNews) closeNewsModal();
     isLanded = false;
     currentLandedPlanet = null;
 
@@ -16054,6 +16429,45 @@ function setup() {
     });
   }
 
+  const planetTabBarBtn = document.getElementById('planet-tab-bar');
+  if (planetTabBarBtn) {
+    planetTabBarBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      setPlanetTab('bar');
+    });
+  }
+
+  const barGalacticNewsBtn = document.getElementById('bar-galactic-news-btn');
+  if (barGalacticNewsBtn) {
+    barGalacticNewsBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      openGalacticNewsModal();
+    });
+  }
+
+  const newsModal = document.getElementById('news-modal');
+  if (newsModal) {
+    newsModal.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    });
+  }
+
+  const newsNextBtn = document.getElementById('news-next-btn');
+  if (newsNextBtn) {
+    newsNextBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      openGalacticNewsModal(currentNewsStory ? currentNewsStory.id : null);
+    });
+  }
+
+  const newsCloseBtn = document.getElementById('news-close-btn');
+  if (newsCloseBtn) {
+    newsCloseBtn.addEventListener('click', (event) => {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      closeNewsModal();
+    });
+  }
+
   const planetModal = document.getElementById('planet-modal');
   if (planetModal) {
     planetModal.addEventListener('click', (event) => {
@@ -16430,6 +16844,11 @@ function setup() {
     window.renderOutfitterTab = renderOutfitterTab;
     window.renderShipyardTab = renderShipyardTab;
     window.renderEscortsTab = renderEscortsTab;
+    window.renderBarTab = renderBarTab;
+    window.getSpaceportBarInfo = getSpaceportBarInfo;
+    window.getGalaxyCommodityExtremes = getGalaxyCommodityExtremes;
+    window.buildGalacticNewsStories = buildGalacticNewsStories;
+    window.openGalacticNewsModal = openGalacticNewsModal;
     window.hireEscort = hireEscort;
     window.dismissEscort = dismissEscort;
     window.dismissHailedEscort = dismissHailedEscort;
@@ -16530,6 +16949,7 @@ function setup() {
     window.hailTargetShip = hailTargetShip;
     window.openHailModal = openHailModal;
     window.closeHailModal = closeHailModal;
+  window.closeNewsModal = closeNewsModal;
     window.getHailDisposition = getHailDisposition;
     window.getHailMessage = getHailMessage;
     window.getTalkShopMessage = getTalkShopMessage;
