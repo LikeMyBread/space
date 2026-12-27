@@ -15000,12 +15000,37 @@ function setup() {
     legendEl.appendChild(listEl);
   }
 
-  const GALAXY_MAP_BASE_WIDTH = 680;
-  const GALAXY_MAP_BASE_HEIGHT = 360;
-  const GALAXY_MAP_MIN_ZOOM = 1.0;
-  const GALAXY_MAP_MAX_ZOOM = 4.0;
+  const GALAXY_MAP_VIEW_WIDTH = 680;
+  const GALAXY_MAP_VIEW_HEIGHT = 360;
+  const GALAXY_MAP_BASE_WIDTH = 1360;
+  const GALAXY_MAP_BASE_HEIGHT = 720;
+  const GALAXY_MAP_MIN_ZOOM = 0.5;
+  const GALAXY_MAP_MAX_ZOOM = 2.0;
   const GALAXY_MAP_ZOOM_STEP = 0.25;
   let galaxyMapZoom = 1.0;
+
+  function getGalaxyMapUiScale(canvasWidth) {
+    const effectiveScale = Math.max(1, (canvasWidth || Math.round(GALAXY_MAP_BASE_WIDTH * galaxyMapZoom)) / GALAXY_MAP_VIEW_WIDTH);
+    return 1 + Math.max(0, effectiveScale - 1) * 0.35;
+  }
+
+  function centerGalaxyMapOnSystem(sysId = currentSystemId) {
+    const sys = getSystemByIdLocal(sysId || currentSystemId);
+    const mapCanvas = document.getElementById('galaxy-map-canvas');
+    const viewport = document.getElementById('galaxy-map-viewport');
+    if (!sys || !mapCanvas || !viewport) return;
+
+    const canvasW = mapCanvas.width || Math.round(GALAXY_MAP_BASE_WIDTH * galaxyMapZoom);
+    const canvasH = mapCanvas.height || Math.round(GALAXY_MAP_BASE_HEIGHT * galaxyMapZoom);
+    const viewW = (viewport.clientWidth > 0) ? viewport.clientWidth : GALAXY_MAP_VIEW_WIDTH;
+    const viewH = (viewport.clientHeight > 0) ? viewport.clientHeight : GALAXY_MAP_VIEW_HEIGHT;
+    const proj = getGalaxyMapProjection(canvasW, canvasH);
+    const pt = proj.toCanvas(sys.x, sys.y);
+    const maxScrollX = Math.max(0, canvasW - viewW);
+    const maxScrollY = Math.max(0, canvasH - viewH);
+    viewport.scrollLeft = Math.max(0, Math.min(maxScrollX, Math.round(pt.cx - viewW / 2)));
+    viewport.scrollTop = Math.max(0, Math.min(maxScrollY, Math.round(pt.cy - viewH / 2)));
+  }
 
   const MAP_CURRENT_RING_MIN_RADIUS = 7.5;
   const MAP_CURRENT_RING_MAX_RADIUS = 15.5;
@@ -15035,7 +15060,7 @@ function setup() {
     }
   }
 
-  function setGalaxyMapZoom(targetZoom) {
+  function setGalaxyMapZoom(targetZoom, options = {}) {
     const clamped = Math.max(
       GALAXY_MAP_MIN_ZOOM,
       Math.min(GALAXY_MAP_MAX_ZOOM, Math.round(Number(targetZoom) * 100) / 100)
@@ -15047,13 +15072,21 @@ function setup() {
     const viewport = document.getElementById('galaxy-map-viewport');
     const oldW = (mapCanvas && mapCanvas.width) ? mapCanvas.width : Math.round(GALAXY_MAP_BASE_WIDTH * prevZoom);
     const oldH = (mapCanvas && mapCanvas.height) ? mapCanvas.height : Math.round(GALAXY_MAP_BASE_HEIGHT * prevZoom);
-    const viewW = (viewport && viewport.clientWidth > 0) ? viewport.clientWidth : GALAXY_MAP_BASE_WIDTH;
-    const viewH = (viewport && viewport.clientHeight > 0) ? viewport.clientHeight : GALAXY_MAP_BASE_HEIGHT;
+    const viewW = (viewport && viewport.clientWidth > 0) ? viewport.clientWidth : GALAXY_MAP_VIEW_WIDTH;
+    const viewH = (viewport && viewport.clientHeight > 0) ? viewport.clientHeight : GALAXY_MAP_VIEW_HEIGHT;
 
     // Determine normalized focus point (0..1) to preserve while zooming
     let focusRatioX = 0.5;
     let focusRatioY = 0.5;
-    if (prevZoom <= GALAXY_MAP_MIN_ZOOM + 1e-6 && clamped > prevZoom) {
+    if (options && options.centerOnSystemId) {
+      const focusSys = getSystemByIdLocal(options.centerOnSystemId);
+      if (focusSys) {
+        const prevProj = getGalaxyMapProjection(oldW, oldH);
+        const pt = prevProj.toCanvas(focusSys.x, focusSys.y);
+        focusRatioX = pt.cx / Math.max(1, oldW);
+        focusRatioY = pt.cy / Math.max(1, oldH);
+      }
+    } else if (prevZoom <= GALAXY_MAP_MIN_ZOOM + 1e-6 && clamped > prevZoom) {
       const focusSys = getSystemByIdLocal(selectedMapSystemId || currentSystemId);
       if (focusSys) {
         const prevProj = getGalaxyMapProjection(oldW, oldH);
@@ -15080,9 +15113,13 @@ function setup() {
     }
 
     updateGalaxyMapZoomUI();
-    drawGalaxyMap();
+    if (!options || !options.skipDraw) {
+      drawGalaxyMap();
+    }
 
-    if (viewport) {
+    if (options && options.centerOnSystemId) {
+      centerGalaxyMapOnSystem(options.centerOnSystemId);
+    } else if (viewport) {
       const maxScrollX = Math.max(0, newW - viewW);
       const maxScrollY = Math.max(0, newH - viewH);
       viewport.scrollLeft = Math.max(0, Math.min(maxScrollX, Math.round(focusRatioX * newW - viewW / 2)));
@@ -15108,7 +15145,7 @@ function setup() {
       if (s.y < minY) minY = s.y;
       if (s.y > maxY) maxY = s.y;
     }
-    const zoomScale = Math.max(1, width / GALAXY_MAP_BASE_WIDTH);
+    const zoomScale = Math.max(1, width / GALAXY_MAP_VIEW_WIDTH);
     const padX = 44 * zoomScale;
     const padY = 30 * zoomScale;
     const spanX = Math.max(1, maxX - minX);
@@ -15182,8 +15219,8 @@ function setup() {
     const ctx = mapCanvas.getContext && mapCanvas.getContext('2d');
     if (!ctx) return;
 
-    const width = mapCanvas.width || 680;
-    const height = mapCanvas.height || 360;
+    const width = mapCanvas.width || GALAXY_MAP_BASE_WIDTH;
+    const height = mapCanvas.height || GALAXY_MAP_BASE_HEIGHT;
     const proj = getGalaxyMapProjection(width, height);
 
     ctx.clearRect(0, 0, width, height);
@@ -15245,7 +15282,7 @@ function setup() {
       }
     }
 
-    const uiScale = 1 + Math.max(0, galaxyMapZoom - 1) * 0.35;
+    const uiScale = getGalaxyMapUiScale(width);
     const currentRingRadius = getCurrentSystemRingRadius(nowMs) * uiScale;
     const pulseNorm = (getCurrentSystemRingRadius(nowMs) - MAP_CURRENT_RING_MIN_RADIUS) / Math.max(0.001, MAP_CURRENT_RING_MAX_RADIUS - MAP_CURRENT_RING_MIN_RADIUS);
     const currentRingAlpha = 0.95 - pulseNorm * 0.35;
@@ -15328,10 +15365,12 @@ function setup() {
 
   onPauseMapOpened = () => {
     selectedMapSystemId = currentSystemId;
-    updateGalaxyMapZoomUI();
-    drawGalaxyMap();
+    setGalaxyMapZoom(galaxyMapZoom, { centerOnSystemId: currentSystemId });
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => centerGalaxyMapOnSystem(currentSystemId));
+    }
   };
-  updateGalaxyMapZoomUI();
+  setGalaxyMapZoom(galaxyMapZoom, { centerOnSystemId: currentSystemId, skipDraw: true });
   renderGalaxyMapLegend();
 
   // === PAUSE MENU: PLAYER SHIP SHEET ===
@@ -15817,7 +15856,7 @@ function setup() {
 
       const proj = getGalaxyMapProjection(width, height);
       let closest = null;
-      const hitRadius = 24 * (1 + Math.max(0, galaxyMapZoom - 1) * 0.35);
+      const hitRadius = 24 * getGalaxyMapUiScale(width);
       let bestDistSq = hitRadius * hitRadius;
       for (const sys of SYSTEMS_DATA) {
         const { cx, cy } = proj.toCanvas(sys.x, sys.y);
@@ -16244,6 +16283,8 @@ function setup() {
     window.setGalaxyMapZoom = setGalaxyMapZoom;
     window.zoomGalaxyMapIn = zoomGalaxyMapIn;
     window.zoomGalaxyMapOut = zoomGalaxyMapOut;
+    window.centerGalaxyMapOnSystem = centerGalaxyMapOnSystem;
+    window.getGalaxyMapProjection = getGalaxyMapProjection;
     Object.defineProperty(window, 'galaxyMapZoom', {
       get: () => galaxyMapZoom,
       set: (val) => { setGalaxyMapZoom(val); },

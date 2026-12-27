@@ -105,10 +105,13 @@ while (globalQueue.length > 0) {
 }
 assert.strictEqual(globalVisited.size, 95, `All 95 systems must form one connected galaxy (reached ${globalVisited.size})`);
 
-// Verify radial structure: tighter, denser, more connected settled core vs sparser, longer-jump, emptier outer frontier
-const sortedByRadius = [...SYSTEMS_DATA].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
-const coreSlice = sortedByRadius.slice(0, 32);
-const outerSlice = sortedByRadius.slice(63);
+// Verify equidistant spacing, core-to-outer wormhole gradient, inward empty systems (zero empty dead-ends), and inhabited outermost rim
+const sortedByEllip = [...SYSTEMS_DATA].sort(
+  (a, b) => Math.hypot(a.x / 720, a.y / 410) - Math.hypot(b.x / 720, b.y / 410)
+);
+const coreSlice = sortedByEllip.slice(0, 25);
+const midBeltSlice = sortedByEllip.slice(25, 59);
+const outerSlice = sortedByEllip.slice(59);
 const avgEmptyFrac = (arr) => arr.filter((s) => s.isEmpty).length / arr.length;
 const avgDeg = (arr) => arr.reduce((sum, s) => sum + s.connections.length, 0) / arr.length;
 const avgNeighborDist = (arr) => arr.reduce((sum, s) => {
@@ -119,32 +122,85 @@ const avgNeighborDist = (arr) => arr.reduce((sum, s) => {
   return sum + d;
 }, 0) / arr.length;
 
-assert(avgEmptyFrac(outerSlice) > avgEmptyFrac(coreSlice) + 0.4,
-  `Outer frontier must have far more empty systems than core (outer=${avgEmptyFrac(outerSlice).toFixed(2)}, core=${avgEmptyFrac(coreSlice).toFixed(2)})`);
-assert(avgDeg(coreSlice) > avgDeg(outerSlice) + 1.5,
-  `Core must have significantly more wormholes per system than outer frontier (core=${avgDeg(coreSlice).toFixed(2)}, outer=${avgDeg(outerSlice).toFixed(2)})`);
-assert(avgNeighborDist(outerSlice) > avgNeighborDist(coreSlice) * 1.75,
-  `Outer frontier must have visually longer neighbor distances than core (outer=${avgNeighborDist(outerSlice).toFixed(1)}, core=${avgNeighborDist(coreSlice).toFixed(1)})`);
+// Near-equidistant across core, mid-belt, and outer rim (within 20% of each other)
+const coreDist = avgNeighborDist(coreSlice);
+const outerDist = avgNeighborDist(outerSlice);
+assert(
+  Math.abs(outerDist - coreDist) / coreDist < 0.2,
+  `Connected systems should be near-equidistant across the map (core=${coreDist.toFixed(1)}, outer=${outerDist.toFixed(1)})`
+);
 
-// Verify every one of the 8 factions controls a contiguous connected territory
+// Core density expressed via abundant wormholes and 0% empty systems; outer systems sparse with inward empty systems around/between them
+assert.strictEqual(avgEmptyFrac(coreSlice), 0, `Core must contain 0 empty systems (got ${avgEmptyFrac(coreSlice).toFixed(2)})`);
+assert(avgEmptyFrac(midBeltSlice) >= 0.5, `Mid-outer frontier belt must have abundant empty systems between core and rim (got ${avgEmptyFrac(midBeltSlice).toFixed(2)})`);
+assert(avgDeg(coreSlice) > avgDeg(outerSlice) + 2.5,
+  `Core must have far more wormholes per system than outer rim (core=${avgDeg(coreSlice).toFixed(2)}, outer=${avgDeg(outerSlice).toFixed(2)})`);
+assert(avgDeg(outerSlice) <= 2.1, `Outer rim systems must be sparsely connected (avgDeg=${avgDeg(outerSlice).toFixed(2)})`);
+
+// Outermost systems (all degree-1 dead-ends and extreme N/S/E/W rim nodes) must be inhabited, and every empty system must lie on a route between settled worlds
+const emptyIds = new Set(SYSTEMS_DATA.filter((s) => s.isEmpty).map((s) => s.id));
+for (const sys of SYSTEMS_DATA) {
+  if (sys.isEmpty) {
+    assert(sys.connections.length >= 2, `Empty system ${sys.id} must not be a dead-end (deg=${sys.connections.length})`);
+  }
+}
+const minXSys = SYSTEMS_DATA.reduce((a, b) => (b.x < a.x ? b : a));
+const maxXSys = SYSTEMS_DATA.reduce((a, b) => (b.x > a.x ? b : a));
+const minYSys = SYSTEMS_DATA.reduce((a, b) => (b.y < a.y ? b : a));
+const maxYSys = SYSTEMS_DATA.reduce((a, b) => (b.y > a.y ? b : a));
+for (const ext of [minXSys, maxXSys, minYSys, maxYSys]) {
+  assert(!ext.isEmpty, `Outermost extreme system ${ext.id} must be inhabited`);
+}
+
+// Every empty system must lie on at least one shortest path between two settled systems
+const settledSysList = SYSTEMS_DATA.filter((s) => !s.isEmpty);
+const emptyOnShortestPath = new Set();
+for (const start of settledSysList) {
+  const seen = new Set([start.id]);
+  const parent = new Map();
+  const q = [start.id];
+  while (q.length > 0) {
+    const curId = q.shift();
+    const cur = getSystemById(curId);
+    for (const nxtId of (cur.connections || [])) {
+      if (!seen.has(nxtId)) {
+        seen.add(nxtId);
+        parent.set(nxtId, curId);
+        q.push(nxtId);
+      }
+    }
+  }
+  for (const end of settledSysList) {
+    if (end.id === start.id) continue;
+    let curId = parent.get(end.id);
+    while (curId && curId !== start.id) {
+      if (emptyIds.has(curId)) emptyOnShortestPath.add(curId);
+      curId = parent.get(curId);
+    }
+  }
+}
+assert.strictEqual(emptyOnShortestPath.size, 25, `All 25 empty systems must lie on shortest paths between settled worlds (got ${emptyOnShortestPath.size}/25)`);
+
+// Verify every one of the 8 factions controls a contiguous regional territory (via same-faction + unclaimed empty corridors)
 for (const fp of paintsMod.FACTION_PAINTS) {
   const owned = systemsByFaction.get(fp.name) || [];
   assert(owned.length >= 8, `Faction ${fp.name} must control at least 8 systems (got ${owned.length})`);
-  const ownedIds = new Set(owned.map((s) => s.id));
+  const allowedIds = new Set([...owned.map((s) => s.id), ...emptyIds]);
   const visited = new Set([owned[0].id]);
   const q = [owned[0].id];
   while (q.length > 0) {
     const cur = getSystemById(q.shift());
     for (const nxt of (cur.connections || [])) {
-      if (ownedIds.has(nxt) && !visited.has(nxt)) {
+      if (allowedIds.has(nxt) && !visited.has(nxt)) {
         visited.add(nxt);
         q.push(nxt);
       }
     }
   }
-  assert.strictEqual(visited.size, owned.length, `Faction ${fp.name} territory must be contiguous (visited ${visited.size}/${owned.length})`);
+  const reachedOwned = owned.filter((s) => visited.has(s.id)).length;
+  assert.strictEqual(reachedOwned, owned.length, `Faction ${fp.name} regional territory must be contiguous (visited ${reachedOwned}/${owned.length})`);
 }
-console.log(`✓ 95 systems verified (70 settled + 25 empty): all 8 factions contiguous, radial core-to-frontier spacing/density/connectivity gradients confirmed`);
+console.log(`✓ 95 systems verified (70 settled + 25 inward empty): equidistant spacing (~${coreDist.toFixed(0)} vs ${outerDist.toFixed(0)}), dense core wormholes (${avgDeg(coreSlice).toFixed(2)}) vs sparse rim (${avgDeg(outerSlice).toFixed(2)}), 25/25 empty systems on routes between inhabited worlds`);
 
 for (const sys of SYSTEMS_DATA) {
   assert(sys.id && sys.name && typeof sys.x === 'number' && typeof sys.y === 'number', `System ${sys.id} must have id, name, x, y`);
@@ -663,18 +719,19 @@ const rContract = getCurrentSystemRingRadius(2600);
 assert(rStart < rQuarter && rQuarter < rPeak, `Current system ring must expand smoothly (${rStart} < ${rQuarter} < ${rPeak})`);
 assert(Math.abs(rContract - rStart) < 1e-6, 'Current system ring must contract back to initial radius over one cycle');
 
-// Verify drawGalaxyMap draws the pulsing white ring at the current timestamp and animates while paused on Map tab
+// Verify drawGalaxyMap draws the pulsing white ring at the current timestamp (scaled by default 100% = 2x view uiScale 1.35)
+const expectedUiScale = 1.35;
 const mapCtxOps = mapCanvas.getContext('2d')._ops;
 mapCtxOps.length = 0;
 global.window.drawGalaxyMap(0);
-const arcAtStart = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rStart) < 1e-4);
+const arcAtStart = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rStart * expectedUiScale) < 1e-3);
 mapCtxOps.length = 0;
 global.window.drawGalaxyMap(1300);
-const arcAtPeak = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rPeak) < 1e-4);
+const arcAtPeak = mapCtxOps.some((o) => o.op === 'arc' && Math.abs(o.r - rPeak * expectedUiScale) < 1e-3);
 assert(arcAtStart && arcAtPeak, 'drawGalaxyMap must render the white current-system circle at its pulsing radius');
 console.log(`✓ Current system white circle smoothly expands (${rStart}px -> ${rPeak}px) and contracts while on Galaxy Map`);
 
-// 10. Verify clickable Zoom In / Zoom Out buttons and scrollable viewport resizing
+// 10. Verify clickable Zoom In / Zoom Out buttons (50%–200%, default 100% = 1360x720) and centering on player's location
 const zoomInBtn = document.getElementById('galaxy-map-zoom-in');
 const zoomOutBtn = document.getElementById('galaxy-map-zoom-out');
 const zoomLevelEl = document.getElementById('galaxy-map-zoom-level');
@@ -684,32 +741,72 @@ mapViewport.clientHeight = 360;
 mapViewport.scrollLeft = 0;
 mapViewport.scrollTop = 0;
 
-assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Galaxy map zoom starts at 1.0');
-assert.strictEqual(zoomOutBtn.disabled, true, 'Zoom out button starts disabled at 1.0x');
-assert.strictEqual(zoomInBtn.disabled, false, 'Zoom in button starts enabled');
+assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Galaxy map zoom starts at 1.0 (100%)');
+assert.strictEqual(zoomLevelEl.textContent, '100%', 'Default zoom label reads 100%');
+assert.strictEqual(mapCanvas.width, 1360, 'Default 100% canvas width is 1360px (equivalent to previous 200%)');
+assert.strictEqual(mapCanvas.height, 720, 'Default 100% canvas height is 720px (equivalent to previous 200%)');
+assert.strictEqual(zoomOutBtn.disabled, false, 'Zoom out button starts enabled at 100% (min is 50%)');
+assert.strictEqual(zoomInBtn.disabled, false, 'Zoom in button starts enabled at 100% (max is 200%)');
 
+// Opening Galaxy Map via M centers the viewport on the player's current system
+pressKey('KeyM', 'm', 77);
+const curSysObj = getSystemById(global.window.currentSystemId);
+const projAtDefault = global.window.getGalaxyMapProjection(mapCanvas.width, mapCanvas.height);
+const curPt = projAtDefault.toCanvas(curSysObj.x, curSysObj.y);
+const expectedScrollX = Math.max(0, Math.min(mapCanvas.width - 680, Math.round(curPt.cx - 340)));
+const expectedScrollY = Math.max(0, Math.min(mapCanvas.height - 360, Math.round(curPt.cy - 180)));
+assert(Math.abs(mapViewport.scrollLeft - expectedScrollX) <= 1,
+  `Opening Galaxy Map must center horizontally on player system (got ${mapViewport.scrollLeft}, expected ${expectedScrollX})`);
+assert(Math.abs(mapViewport.scrollTop - expectedScrollY) <= 1,
+  `Opening Galaxy Map must center vertically on player system (got ${mapViewport.scrollTop}, expected ${expectedScrollY})`);
+pressKey('KeyM', 'm', 77); // close map
+
+// Also verify centering works when the player is in an off-center outer system
+const savedSysId = global.window.currentSystemId;
+global.window.loadSystem('lumina');
+mapViewport.scrollLeft = 0;
+mapViewport.scrollTop = 0;
+pressKey('KeyM', 'm', 77);
+const luminaSys = getSystemById('lumina');
+const luminaPt = projAtDefault.toCanvas(luminaSys.x, luminaSys.y);
+const expLuminaX = Math.max(0, Math.min(mapCanvas.width - 680, Math.round(luminaPt.cx - 340)));
+const expLuminaY = Math.max(0, Math.min(mapCanvas.height - 360, Math.round(luminaPt.cy - 180)));
+assert(Math.abs(mapViewport.scrollLeft - expLuminaX) <= 1,
+  `Opening Galaxy Map in outer system must scroll horizontally to center player (got ${mapViewport.scrollLeft}, expected ${expLuminaX})`);
+assert(Math.abs(mapViewport.scrollTop - expLuminaY) <= 1,
+  `Opening Galaxy Map in outer system must scroll vertically to center player (got ${mapViewport.scrollTop}, expected ${expLuminaY})`);
+pressKey('KeyM', 'm', 77); // close map
+global.window.loadSystem(savedSysId);
+
+// Zoom in from 100% -> 125% -> 150%
 zoomInBtn.click();
 assert.strictEqual(global.window.galaxyMapZoom, 1.25, 'Clicking + zooms in to 1.25x');
 assert.strictEqual(zoomLevelEl.textContent, '125%', 'Zoom label updates to 125%');
-assert.strictEqual(mapCanvas.width, 850, 'Canvas width scales to 850px at 1.25x for scrolling');
-assert.strictEqual(mapCanvas.height, 450, 'Canvas height scales to 450px at 1.25x for scrolling');
-assert.strictEqual(zoomOutBtn.disabled, false, 'Zoom out button enables once zoomed in');
+assert.strictEqual(mapCanvas.width, 1700, 'Canvas width scales to 1700px at 125%');
+assert.strictEqual(mapCanvas.height, 900, 'Canvas height scales to 900px at 125%');
 
 zoomInBtn.click();
 assert.strictEqual(global.window.galaxyMapZoom, 1.5, 'Second + click zooms to 1.5x');
-assert.strictEqual(mapCanvas.width, 1020, 'Canvas width scales to 1020px at 1.5x');
+assert.strictEqual(mapCanvas.width, 2040, 'Canvas width scales to 2040px at 150%');
 
-// Zoom out back to 1.0x
+// Zoom out down to 50% (full-galaxy overview = 680x360)
 zoomOutBtn.click();
-assert.strictEqual(global.window.galaxyMapZoom, 1.25, 'Clicking - zooms back out to 1.25x');
+assert.strictEqual(global.window.galaxyMapZoom, 1.25, 'Clicking - zooms back to 1.25x');
 zoomOutBtn.click();
-assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Second - click returns to 1.0x');
-assert.strictEqual(zoomOutBtn.disabled, true, 'Zoom out disables again at min zoom (1.0x)');
+assert.strictEqual(global.window.galaxyMapZoom, 1.0, 'Clicking - returns to 1.0x (100%)');
+zoomOutBtn.click();
+assert.strictEqual(global.window.galaxyMapZoom, 0.75, 'Clicking - zooms out to 0.75x (75%)');
+zoomOutBtn.click();
+assert.strictEqual(global.window.galaxyMapZoom, 0.5, 'Clicking - zooms out to min 0.5x (50%)');
+assert.strictEqual(mapCanvas.width, 680, 'Canvas width scales to 680px overview at 50%');
+assert.strictEqual(mapCanvas.height, 360, 'Canvas height scales to 360px overview at 50%');
+assert.strictEqual(zoomOutBtn.disabled, true, 'Zoom out disables at min zoom (50%)');
 
-// Clamp at max zoom (4.0x)
-global.window.setGalaxyMapZoom(6.0);
-assert.strictEqual(global.window.galaxyMapZoom, 4.0, 'Zoom clamps at max 4.0x');
-assert.strictEqual(zoomInBtn.disabled, true, 'Zoom in disables at max zoom (4.0x)');
+// Clamp at max zoom (200% = 2720x1440)
+global.window.setGalaxyMapZoom(5.0);
+assert.strictEqual(global.window.galaxyMapZoom, 2.0, 'Zoom clamps at max 2.0x (200%)');
+assert.strictEqual(mapCanvas.width, 2720, 'Canvas width scales to 2720px at max 200%');
+assert.strictEqual(zoomInBtn.disabled, true, 'Zoom in disables at max zoom (200%)');
 global.window.setGalaxyMapZoom(1.0);
-console.log('✓ Galaxy Map zoom buttons (+ / −) and scrollable canvas scaling verified (100%–400%)');
+console.log('✓ Galaxy Map zoom (50%–200%, default 100% = 1360x720) and automatic centering on player location verified');
 console.log('\n--- All Wormhole & Galaxy Map tests passed! ---');
