@@ -133,9 +133,77 @@ assert(
 // Core density expressed via abundant wormholes and 0% empty systems; outer systems sparse with inward empty systems around/between them
 assert.strictEqual(avgEmptyFrac(coreSlice), 0, `Core must contain 0 empty systems (got ${avgEmptyFrac(coreSlice).toFixed(2)})`);
 assert(avgEmptyFrac(midBeltSlice) >= 0.5, `Mid-outer frontier belt must have abundant empty systems between core and rim (got ${avgEmptyFrac(midBeltSlice).toFixed(2)})`);
-assert(avgDeg(coreSlice) > avgDeg(outerSlice) + 2.5,
-  `Core must have far more wormholes per system than outer rim (core=${avgDeg(coreSlice).toFixed(2)}, outer=${avgDeg(outerSlice).toFixed(2)})`);
-assert(avgDeg(outerSlice) <= 2.1, `Outer rim systems must be sparsely connected (avgDeg=${avgDeg(outerSlice).toFixed(2)})`);
+assert(avgDeg(coreSlice) >= avgDeg(outerSlice) * 2.0,
+  `Core must have at least 2x as many wormholes per system as outer rim (core=${avgDeg(coreSlice).toFixed(2)}, outer=${avgDeg(outerSlice).toFixed(2)})`);
+assert(avgDeg(outerSlice) <= 1.8, `Outer rim systems must be sparsely connected (avgDeg=${avgDeg(outerSlice).toFixed(2)})`);
+
+// Verify trimmed planar hyperlanes (0 crossing edges) and counterclockwise spiral tendency from core to outer rim
+const uniqueEdges = [];
+const seenEdgeKeys = new Set();
+for (const s of SYSTEMS_DATA) {
+  for (const cid of s.connections) {
+    const k = [s.id, cid].sort().join('--');
+    if (seenEdgeKeys.has(k)) continue;
+    seenEdgeKeys.add(k);
+    uniqueEdges.push([s, getSystemById(cid)]);
+  }
+}
+const ccwOrient = (A, B, C) => (C.y - A.y) * (B.x - A.x) > (B.y - A.y) * (C.x - A.x);
+const segsCross = (A, B, C, D) => {
+  if (A === C || A === D || B === C || B === D) return false;
+  return (ccwOrient(A, C, D) !== ccwOrient(B, C, D)) && (ccwOrient(A, B, C) !== ccwOrient(A, B, D));
+};
+let edgeCrossings = 0;
+for (let i = 0; i < uniqueEdges.length; i++) {
+  for (let j = i + 1; j < uniqueEdges.length; j++) {
+    if (segsCross(uniqueEdges[i][0], uniqueEdges[i][1], uniqueEdges[j][0], uniqueEdges[j][1])) {
+      edgeCrossings++;
+    }
+  }
+}
+assert.strictEqual(edgeCrossings, 0, `Galaxy hyperlanes must be planar with 0 crossings (got ${edgeCrossings})`);
+assert(uniqueEdges.length <= 135, `Trimmed galaxy should keep <= 135 hyperlane edges (got ${uniqueEdges.length})`);
+
+// Shortest-path counterclockwise angular sweep from Spice to outer rim systems (canvas y-down: N -> W -> S -> E is +CCW)
+const spParentFromStart = new Map();
+const spVisitedFromStart = new Set([DEFAULT_SYSTEM_ID]);
+const spQueueFromStart = [DEFAULT_SYSTEM_ID];
+while (spQueueFromStart.length > 0) {
+  const curId = spQueueFromStart.shift();
+  const cur = getSystemById(curId);
+  for (const nxtId of (cur.connections || [])) {
+    if (!spVisitedFromStart.has(nxtId)) {
+      spVisitedFromStart.add(nxtId);
+      spParentFromStart.set(nxtId, curId);
+      spQueueFromStart.push(nxtId);
+    }
+  }
+}
+let totalCcwSweepDeg = 0;
+for (const outerSys of outerSlice) {
+  const pathNodes = [];
+  let curId = outerSys.id;
+  while (curId) {
+    pathNodes.push(getSystemById(curId));
+    curId = spParentFromStart.get(curId);
+  }
+  pathNodes.reverse();
+  let sweepRad = 0;
+  for (let i = 1; i < pathNodes.length - 1; i++) {
+    const u = pathNodes[i];
+    const v = pathNodes[i + 1];
+    if (Math.hypot(u.x, u.y) < 15 || Math.hypot(v.x, v.y) < 15) continue;
+    const cross = u.x * v.y - u.y * v.x;
+    const dot = u.x * v.x + u.y * v.y;
+    sweepRad += Math.atan2(-cross, dot);
+  }
+  totalCcwSweepDeg += (sweepRad * 180) / Math.PI;
+}
+const avgCcwSweepDeg = totalCcwSweepDeg / outerSlice.length;
+assert(
+  avgCcwSweepDeg >= 20,
+  `Paths from core to outer rim must follow a counterclockwise spiral on average (got ${avgCcwSweepDeg.toFixed(1)}°)`
+);
 
 // Outermost systems (all degree-1 dead-ends and extreme N/S/E/W rim nodes) must be inhabited, and every empty system must lie on a route between settled worlds
 const emptyIds = new Set(SYSTEMS_DATA.filter((s) => s.isEmpty).map((s) => s.id));
